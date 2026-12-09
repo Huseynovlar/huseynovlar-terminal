@@ -105,10 +105,10 @@ export function InfraEtcAndWikiPanel() {
   return (
     <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-12">
       {/* Wiki / База знаний терминала (Full CRUD) */}
-      <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-12">
+      <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-12">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-            <BookOpen className="size-3.5 text-[var(--accent-amber)]" />
+            <BookOpen className="size-3.5 text-[var(--color-warning)]" />
             Wiki / База знаний терминала ({articles.length})
           </div>
           <Button
@@ -127,7 +127,7 @@ export function InfraEtcAndWikiPanel() {
           {creating && (
             <form
               onSubmit={(e) => void handleSaveArticle(e)}
-              className="space-y-2 rounded-[4px] border border-[var(--accent-blue)]/40 bg-[var(--bg-canvas)] p-2.5"
+              className="space-y-2 rounded-[4px] border border-[var(--color-primary)]/40 bg-[var(--bg-workspace)] p-2.5"
             >
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
@@ -135,7 +135,7 @@ export function InfraEtcAndWikiPanel() {
                   value={draftTitle}
                   onChange={(e) => setDraftTitle(e.target.value)}
                   placeholder="Заголовок статьи..."
-                  className="h-8 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11.5px] focus:border-[var(--accent-blue)] focus:outline-none"
+                  className="h-8 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11.5px] focus:border-[var(--color-primary)] focus:outline-none"
                 />
                 <SearchSelect
                   value={draftCat}
@@ -147,7 +147,7 @@ export function InfraEtcAndWikiPanel() {
                 value={draftTags}
                 onChange={(e) => setDraftTags(e.target.value)}
                 placeholder="Теги через запятую (mt5, bridge, xauusd)..."
-                className="h-7 w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] focus:border-[var(--accent-blue)] focus:outline-none"
+                className="h-[var(--control-sm)] w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] focus:border-[var(--color-primary)] focus:outline-none"
               />
               <textarea
                 required
@@ -155,9 +155,9 @@ export function InfraEtcAndWikiPanel() {
                 value={draftBody}
                 onChange={(e) => setDraftBody(e.target.value)}
                 placeholder="Содержание в Markdown..."
-                className="w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 font-mono text-[11px] focus:border-[var(--accent-blue)] focus:outline-none"
+                className="w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 font-mono text-[11px] focus:border-[var(--color-primary)] focus:outline-none"
               />
-              <Button type="submit" size="sm" className="h-7 text-[11px]">
+              <Button type="submit" size="sm" className="h-[var(--control-sm)] text-[11px]">
                 Сохранить статью
               </Button>
             </form>
@@ -166,12 +166,12 @@ export function InfraEtcAndWikiPanel() {
           {/* Filter bar */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[180px] flex-1">
-              <Search className="pointer-events-none absolute top-2 left-2 size-3.5 text-[var(--text-muted)]" />
+              <Search className="pointer-events-none absolute top-2 left-2 size-3.5 text-[var(--text-secondary)]" />
               <input
                 value={searchQ}
                 onChange={(e) => setSearchQ(e.target.value)}
                 placeholder="Поиск по заголовку и тегам..."
-                className="h-7 w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pr-2 pl-7 text-[11px] focus:border-[var(--accent-blue)] focus:outline-none"
+                className="h-[var(--control-sm)] w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] pr-2 pl-7 text-[11px] focus:border-[var(--color-primary)] focus:outline-none"
               />
             </div>
             <div className="w-48">
@@ -184,9 +184,9 @@ export function InfraEtcAndWikiPanel() {
           </div>
 
           <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
-            <div className="max-h-[260px] divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] md:col-span-5">
+            <div className="max-h-[260px] divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] md:col-span-5">
               {filteredArticles.length === 0 ? (
-                <div className="p-3 text-center text-[11px] text-[var(--text-muted)]">
+                <div className="p-3 text-center text-[11px] text-[var(--text-secondary)]">
                   Статей не найдено. Нажмите «Новая статья» для создания.
                 </div>
               ) : (
@@ -195,12 +195,12 @@ export function InfraEtcAndWikiPanel() {
                     key={a.id}
                     onClick={() => setSelected(a)}
                     className={`flex cursor-pointer items-center justify-between gap-1 px-2.5 py-2 transition-colors ${
-                      selected?.id === a.id ? "bg-[var(--accent-blue)]/15" : "hover:bg-[var(--bg-elevated)]"
+                      selected?.id === a.id ? "bg-[var(--color-primary)]/15" : "hover:bg-[var(--bg-toolbar)]"
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="truncate font-semibold text-[var(--text-primary)]">{a.title}</div>
-                      <div className="text-[10px] text-[var(--text-muted)]">{a.category}</div>
+                      <div className="text-[10px] text-[var(--text-secondary)]">{a.category}</div>
                     </div>
                     <button
                       type="button"
@@ -208,7 +208,7 @@ export function InfraEtcAndWikiPanel() {
                         e.stopPropagation();
                         void handleDeleteArticle(a.id);
                       }}
-                      className="p-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                      className="p-1 text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                     >
                       <Trash2 className="size-3" />
                     </button>
@@ -217,16 +217,16 @@ export function InfraEtcAndWikiPanel() {
               )}
             </div>
 
-            <div className="max-h-[260px] overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 md:col-span-7">
+            <div className="max-h-[260px] overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3 md:col-span-7">
               {selected ? (
                 <div className="space-y-1.5">
                   <div className="font-semibold text-[var(--text-primary)]">{selected.title}</div>
                   <div className="flex flex-wrap gap-1">
-                    <span className="rounded-[3px] bg-[var(--accent-blue)]/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--accent-blue)]">
+                    <span className="rounded-[3px] bg-[var(--color-primary)]/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--color-primary)]">
                       {selected.category}
                     </span>
                     {(selected.tags || []).map((t) => (
-                      <span key={t} className="rounded-[3px] border border-[var(--border-subtle)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--text-muted)]">
+                      <span key={t} className="rounded-[3px] border border-[var(--border-subtle)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--text-secondary)]">
                         #{t}
                       </span>
                     ))}
@@ -236,7 +236,7 @@ export function InfraEtcAndWikiPanel() {
                   </pre>
                 </div>
               ) : (
-                <div className="py-10 text-center text-[11px] text-[var(--text-muted)]">
+                <div className="py-10 text-center text-[11px] text-[var(--text-secondary)]">
                   Выберите статью слева для просмотра
                 </div>
               )}

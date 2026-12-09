@@ -93,7 +93,7 @@ function SettingsErrorsPage() {
         accessor: (row) => row.timestamp_utc,
         sortable: true,
         render: (row) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             {row.timestamp_utc.replace("T", " ").slice(0, 19)}
           </span>
         ),
@@ -107,10 +107,10 @@ function SettingsErrorsPage() {
           const cat = row.category;
           const cls =
             cat === "UI Crash" || cat === "Tauri Rust"
-              ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+              ? "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
               : cat === "API"
-                ? "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                : "border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] text-[var(--accent-blue)]";
+                ? "border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)] text-[var(--color-warning)]"
+                : "border-[var(--color-primary)]/40 bg-[var(--bg-toolbar)] text-[var(--color-primary)]";
           return (
             <span className={`inline-flex rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${cls}`}>
               {cat}
@@ -148,9 +148,9 @@ function SettingsErrorsPage() {
                   e.stopPropagation();
                   void handleCopy(item);
                 }}
-                className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
               >
-                {isCopied ? <Check className="ht-copy-morph size-3 text-[var(--bull)]" /> : <Copy className="size-3" />}
+                {isCopied ? <Check className="ht-copy-morph size-3 text-[var(--color-profit)]" /> : <Copy className="size-3" />}
                 <span>{isCopied ? "Скопировано" : "Копировать полную ошибку"}</span>
               </button>
             </div>
@@ -174,7 +174,7 @@ function SettingsErrorsPage() {
               type="button"
               onClick={() => void handleExportJson()}
               disabled={filtered.length === 0}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-45"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] disabled:opacity-45"
             >
               <Download className="size-3.5" />
               <span>Экспорт .json</span>
@@ -183,7 +183,7 @@ function SettingsErrorsPage() {
               type="button"
               onClick={() => void handleExportTxt()}
               disabled={filtered.length === 0}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-45"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] disabled:opacity-45"
             >
               <Download className="size-3.5" />
               <span>Экспорт .txt</span>
@@ -192,7 +192,7 @@ function SettingsErrorsPage() {
               type="button"
               onClick={handleClear}
               disabled={entries.length === 0}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 text-[11px] font-medium text-[var(--bear)] disabled:opacity-45"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-loss)]/50 bg-[var(--bg-flash-down)] px-2.5 text-[11px] font-medium text-[var(--color-loss)] disabled:opacity-45"
             >
               <Trash2 className="size-3.5" />
               <span>Очистить журнал</span>
@@ -208,10 +208,10 @@ function SettingsErrorsPage() {
               key={c.id}
               type="button"
               onClick={() => setCategory(c.id)}
-              className={`ht-pressable h-7 rounded-[4px] border px-2.5 text-[11px] font-medium ${
+              className={`ht-pressable h-[var(--control-sm)] rounded-[4px] border px-2.5 text-[11px] font-medium ${
                 category === c.id
-                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               {c.label}
@@ -219,13 +219,13 @@ function SettingsErrorsPage() {
           ))}
         </div>
         <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Поиск по тексту ошибки, маршруту..."
-            className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2.5 pl-8 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+            className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2.5 pl-8 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
           />
         </div>
       </div>
@@ -243,13 +243,13 @@ function SettingsErrorsPage() {
         </div>
 
         {expandedEntry ? (
-          <div className="flex min-w-0 flex-col gap-2.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+          <div className="flex min-w-0 flex-col gap-2.5 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
               <div className="min-w-0">
                 <div className="font-mono text-[11px] font-semibold text-[var(--text-primary)]">
                   Полная диагностика · {expandedEntry.category}
                 </div>
-                <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                <div className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
                   {expandedEntry.timestamp_utc} · {expandedEntry.route || "—"}
                 </div>
               </div>
@@ -257,7 +257,7 @@ function SettingsErrorsPage() {
                 <button
                   type="button"
                   onClick={() => void handleCopy(expandedEntry)}
-                  className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                  className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
                 >
                   {copiedId === expandedEntry.id ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                   <span>{copiedId === expandedEntry.id ? "Скопировано" : "Копировать полную ошибку"}</span>
@@ -267,23 +267,23 @@ function SettingsErrorsPage() {
                   onClick={() => setExpandedId(null)}
                   aria-label="Закрыть инспектор"
                   title="Закрыть (Esc)"
-                  className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                  className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                 >
                   <X className="size-3.5" />
                 </button>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                <div className="text-[10px] text-[var(--text-muted)]">Маршрут / Источник</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                <div className="text-[10px] text-[var(--text-secondary)]">Маршрут / Источник</div>
                 <div className="truncate font-mono text-[var(--text-primary)]">{expandedEntry.route || "—"}</div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                <div className="text-[10px] text-[var(--text-muted)]">ID события</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                <div className="text-[10px] text-[var(--text-secondary)]">ID события</div>
                 <div className="truncate font-mono text-[var(--text-primary)]">{expandedEntry.id}</div>
               </div>
             </div>
-            <pre className="max-h-[420px] flex-1 overflow-auto whitespace-pre-wrap break-words rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)] select-text">
+            <pre className="max-h-[420px] flex-1 overflow-auto whitespace-pre-wrap break-words rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)] select-text">
               {formatFullErrorReport(expandedEntry)}
             </pre>
           </div>

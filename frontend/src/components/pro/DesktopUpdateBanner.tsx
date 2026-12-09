@@ -90,7 +90,7 @@ export function DesktopUpdateBanner() {
       <button
         type="button"
         onClick={() => setModalOpen(true)}
-        className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2 font-mono text-[10.5px] font-semibold text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+        className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-toolbar)] px-2 font-mono text-[10.5px] font-semibold text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
         title={`Доступно обновление v${update.version}`}
       >
         <ArrowUpCircle className="size-3.5" />
@@ -102,7 +102,7 @@ export function DesktopUpdateBanner() {
         onClose={installing ? () => undefined : () => setModalOpen(false)}
         size="lg"
         title={`Доступно обновление v${update.version}`}
-        icon={<Download className="size-4 text-[var(--accent-blue)]" />}
+        icon={<Download className="size-4 text-[var(--color-primary)]" />}
         closeOnOverlayClick={!installing}
         closeOnEscape={!installing}
         footer={
@@ -111,7 +111,7 @@ export function DesktopUpdateBanner() {
               type="button"
               disabled={installing}
               onClick={() => setModalOpen(false)}
-              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
             >
               Позже
             </button>
@@ -119,7 +119,7 @@ export function DesktopUpdateBanner() {
               type="button"
               disabled={installing}
               onClick={() => void handleInstall()}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-55"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-55"
             >
               <RefreshCw className={`size-3.5 ${installing ? "animate-spin" : ""}`} />
               <span>{installing ? `Загрузка ${progress}%…` : "Обновить и перезапустить"}</span>
@@ -129,14 +129,14 @@ export function DesktopUpdateBanner() {
       >
         <div className="space-y-3">
           {installing ? (
-            <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+            <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3">
               <div className="flex items-center justify-between font-mono text-[11px] text-[var(--text-secondary)]">
                 <span>Загрузка и проверка подписи Ed25519…</span>
                 <span className="tabular-nums">{progress}%</span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+              <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-toolbar)]">
                 <div
-                  className="ht-bar-fill h-full bg-[var(--accent-blue)] transition-[width] duration-200"
+                  className="ht-bar-fill h-full bg-[var(--color-primary)] transition-[width] duration-200"
                   style={{ width: `${progress}%` }}
                 />
               </div>

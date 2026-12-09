@@ -836,7 +836,7 @@ function MultiChartCockpitPage() {
       >
         <div className="space-y-3">
           {/* Save new preset row */}
-          <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+          <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
             <input
               type="text"
               value={newPresetName}
@@ -845,12 +845,12 @@ function MultiChartCockpitPage() {
                 if (e.key === "Enter") handleSaveNewPreset();
               }}
               placeholder={`Название новой раскладки (${layout})...`}
-              className="h-7 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+              className="h-[var(--control-sm)] flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--color-primary)] focus:outline-none"
             />
             <button
               type="button"
               onClick={handleSaveNewPreset}
-              className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-semibold text-white hover:opacity-90"
+              className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] bg-[var(--color-primary)] px-2.5 text-xs font-semibold text-white hover:opacity-90"
             >
               <Plus className="size-3.5" />
               Сохранить текущий вид
@@ -858,7 +858,7 @@ function MultiChartCockpitPage() {
           </div>
 
           {/* List of presets */}
-          <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             {presets.map((p) => {
               const isSelected = p.id === selectedPresetId;
               const isRenaming = renamingId === p.id;
@@ -868,7 +868,7 @@ function MultiChartCockpitPage() {
                   className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)]">
+                    <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)]">
                       {p.layout}
                     </span>
                     {isRenaming ? (
@@ -882,12 +882,12 @@ function MultiChartCockpitPage() {
                             if (e.key === "Escape") setRenamingId(null);
                           }}
                           autoFocus
-                          className="h-6 flex-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-input)] px-2 text-xs text-[var(--text-primary)] focus:outline-none"
+                          className="h-6 flex-1 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)] focus:outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => handleConfirmRename(p.id)}
-                          className="inline-flex h-6 items-center gap-1 rounded-[4px] bg-[var(--bull)] px-2 text-[10.5px] font-semibold text-white"
+                          className="inline-flex h-6 items-center gap-1 rounded-[4px] bg-[var(--color-profit)] px-2 text-[10.5px] font-semibold text-white"
                         >
                           <Check className="size-3" />
                           OK
@@ -900,11 +900,11 @@ function MultiChartCockpitPage() {
                           handleApplyPreset(p.id);
                           setPresetModalOpen(false);
                         }}
-                        className="truncate text-left font-medium text-[var(--text-primary)] hover:text-[var(--accent-blue)]"
+                        className="truncate text-left font-medium text-[var(--text-primary)] hover:text-[var(--color-primary)]"
                       >
                         {p.label}
                         {isSelected && (
-                          <span className="ml-1.5 rounded-[2px] bg-[var(--accent-blue)]/15 px-1 py-0.5 font-mono text-[9px] font-bold text-[var(--accent-blue)]">
+                          <span className="ml-1.5 rounded-[2px] bg-[var(--color-primary)]/15 px-1 py-0.5 font-mono text-[9px] font-bold text-[var(--color-primary)]">
                             АКТИВЕН
                           </span>
                         )}
@@ -920,7 +920,7 @@ function MultiChartCockpitPage() {
                         setRenameDraft(p.label);
                       }}
                       title="Переименовать"
-                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
                       <Pencil className="size-3" />
                       <span>Переименовать</span>
@@ -929,7 +929,7 @@ function MultiChartCockpitPage() {
                       type="button"
                       onClick={() => handleUpdatePresetCurrentView(p.id)}
                       title="Обновить текущим видом"
-                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--accent-blue)]"
+                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--color-primary)]"
                     >
                       <RefreshCcw className="size-3" />
                       <span>Обновить</span>
@@ -938,7 +938,7 @@ function MultiChartCockpitPage() {
                       type="button"
                       onClick={() => setDeleteTarget(p)}
                       title="Удалить пресет"
-                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:border-[var(--color-loss)] hover:text-[var(--color-loss)]"
                     >
                       <Trash2 className="size-3" />
                       <span>Удалить</span>

@@ -218,7 +218,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
         sortable: true,
         render: (r) => (
           <span className="font-medium text-[var(--text-primary)]">
-            {r.country} <span className="font-mono text-[10px] text-[var(--text-muted)]">({r.iso3})</span>
+            {r.country} <span className="font-mono text-[10px] text-[var(--text-secondary)]">({r.iso3})</span>
           </span>
         ),
       },
@@ -229,7 +229,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
         mono: true,
         accessor: (r) => r.rate_pct,
         sortable: true,
-        render: (r) => <span className="font-semibold text-[var(--accent-blue)]">{r.rate_pct.toFixed(2)}%</span>,
+        render: (r) => <span className="font-semibold text-[var(--color-primary)]">{r.rate_pct.toFixed(2)}%</span>,
       },
       {
         id: "delta_bps",
@@ -242,7 +242,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
           <span
             className="font-semibold"
             style={{
-              color: r.delta_bps > 0 ? "var(--bear)" : r.delta_bps < 0 ? "var(--bull)" : "var(--text-muted)",
+              color: r.delta_bps > 0 ? "var(--color-loss)" : r.delta_bps < 0 ? "var(--color-profit)" : "var(--text-secondary)",
             }}
           >
             {r.delta_bps > 0 ? `+${r.delta_bps}` : r.delta_bps}
@@ -259,7 +259,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
         render: (r) => (
           <span
             className={r.credit_gap_pct >= 5 ? "font-semibold" : ""}
-            style={{ color: r.credit_gap_pct >= 5 ? "var(--accent-amber)" : "var(--text-primary)" }}
+            style={{ color: r.credit_gap_pct >= 5 ? "var(--color-warning)" : "var(--text-primary)" }}
           >
             {r.credit_gap_pct >= 0 ? "+" : ""}
             {r.credit_gap_pct.toFixed(1)}%
@@ -291,7 +291,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
         mono: true,
         accessor: (r) => r.neer,
         sortable: true,
-        render: (r) => <span className="text-[var(--text-muted)]">{r.neer.toFixed(1)}</span>,
+        render: (r) => <span className="text-[var(--text-secondary)]">{r.neer.toFixed(1)}</span>,
       },
     ],
     [],
@@ -302,7 +302,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
       { id: "region", header: "Регион", accessor: (r) => r.region, sortable: true, render: (r) => <span className="font-medium text-[var(--text-primary)]">{r.region}</span> },
       { id: "hicp", header: "HICP", align: "right", mono: true, accessor: (r) => r.hicp_yoy_pct, sortable: true, render: (r) => `${r.hicp_yoy_pct.toFixed(1)}%` },
       { id: "core", header: "Core", align: "right", mono: true, accessor: (r) => r.core_hicp_pct, sortable: true, render: (r) => `${r.core_hicp_pct.toFixed(1)}%` },
-      { id: "m1", header: "M1", align: "right", mono: true, accessor: (r) => r.m1_yoy_pct, sortable: true, render: (r) => <span style={{ color: "var(--bull)" }}>+{r.m1_yoy_pct.toFixed(1)}%</span> },
+      { id: "m1", header: "M1", align: "right", mono: true, accessor: (r) => r.m1_yoy_pct, sortable: true, render: (r) => <span style={{ color: "var(--color-profit)" }}>+{r.m1_yoy_pct.toFixed(1)}%</span> },
       { id: "m3", header: "M3", align: "right", mono: true, accessor: (r) => r.m3_yoy_pct, sortable: true, render: (r) => `+${r.m3_yoy_pct.toFixed(1)}%` },
     ],
     [],
@@ -312,7 +312,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
     () => [
       { id: "country", header: "Страна", accessor: (c) => c.country, sortable: true, render: (c) => <span className="font-medium text-[var(--text-primary)]">{c.country}</span> },
       { id: "gas", header: "ПХГ %", align: "right", mono: true, accessor: (c) => c.gas_full_pct, sortable: true, render: (c) => <span className="font-semibold">{c.gas_full_pct.toFixed(1)}%</span> },
-      { id: "delta", header: "Δ 1Д", align: "right", mono: true, accessor: (c) => c.delta_1d_pct, sortable: true, render: (c) => <span style={{ color: c.delta_1d_pct < 0 ? "var(--bear)" : "var(--bull)" }}>{c.delta_1d_pct.toFixed(2)}%</span> },
+      { id: "delta", header: "Δ 1Д", align: "right", mono: true, accessor: (c) => c.delta_1d_pct, sortable: true, render: (c) => <span style={{ color: c.delta_1d_pct < 0 ? "var(--color-loss)" : "var(--color-profit)" }}>{c.delta_1d_pct.toFixed(2)}%</span> },
       { id: "lng", header: "СПГ %", align: "right", mono: true, accessor: (c) => c.lng_full_pct, sortable: true, render: (c) => `${c.lng_full_pct.toFixed(1)}%` },
     ],
     [],
@@ -325,18 +325,18 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
       { id: "stocks", header: "Конечные запасы (Мт)", align: "right", mono: true, accessor: (c) => c.ending_stocks_mt, sortable: true, render: (c) => c.ending_stocks_mt.toFixed(1) },
       { id: "exports", header: "Экспорт (Мт)", align: "right", mono: true, accessor: (c) => c.exports_mt, sortable: true, render: (c) => c.exports_mt.toFixed(1) },
       { id: "stu", header: "Stocks/Use %", align: "right", mono: true, accessor: (c) => c.stocks_to_use_pct, sortable: true, render: (c) => `${c.stocks_to_use_pct.toFixed(1)}%` },
-      { id: "yoy", header: "Запасы YoY", align: "right", mono: true, accessor: (c) => c.yoy_stocks_pct, sortable: true, render: (c) => <span style={{ color: c.yoy_stocks_pct < 0 ? "var(--accent-amber)" : "var(--bull)" }}>{c.yoy_stocks_pct >= 0 ? "+" : ""}{c.yoy_stocks_pct.toFixed(1)}%</span> },
+      { id: "yoy", header: "Запасы YoY", align: "right", mono: true, accessor: (c) => c.yoy_stocks_pct, sortable: true, render: (c) => <span style={{ color: c.yoy_stocks_pct < 0 ? "var(--color-warning)" : "var(--color-profit)" }}>{c.yoy_stocks_pct >= 0 ? "+" : ""}{c.yoy_stocks_pct.toFixed(1)}%</span> },
     ],
     [],
   );
 
   const auctionColumns = useMemo<DataTableColumn<TreasuryAuctionRow>[]>(
     () => [
-      { id: "issue_date", header: "Дата", mono: true, accessor: (a) => a.issue_date, sortable: true, render: (a) => <span className="text-[var(--text-muted)]">{a.issue_date}</span> },
+      { id: "issue_date", header: "Дата", mono: true, accessor: (a) => a.issue_date, sortable: true, render: (a) => <span className="text-[var(--text-secondary)]">{a.issue_date}</span> },
       { id: "tenor", header: "Выпуск", accessor: (a) => a.tenor, sortable: true, render: (a) => <span className="font-medium text-[var(--text-primary)]">{a.tenor}</span> },
       { id: "btc", header: "Bid/Cover", align: "right", mono: true, accessor: (a) => a.bid_to_cover, sortable: true, render: (a) => <span className="font-semibold">{a.bid_to_cover.toFixed(2)}x</span> },
       { id: "yield", header: "High Yield", align: "right", mono: true, accessor: (a) => a.high_yield_pct, sortable: true, render: (a) => `${a.high_yield_pct.toFixed(3)}%` },
-      { id: "tail", header: "Tail (bps)", align: "right", mono: true, accessor: (a) => a.tail_bps, sortable: true, render: (a) => <span style={{ color: a.tail_bps > 0 ? "var(--bear)" : "var(--bull)" }}>{a.tail_bps > 0 ? `+${a.tail_bps.toFixed(1)}` : a.tail_bps.toFixed(1)}</span> },
+      { id: "tail", header: "Tail (bps)", align: "right", mono: true, accessor: (a) => a.tail_bps, sortable: true, render: (a) => <span style={{ color: a.tail_bps > 0 ? "var(--color-loss)" : "var(--color-profit)" }}>{a.tail_bps > 0 ? `+${a.tail_bps.toFixed(1)}` : a.tail_bps.toFixed(1)}</span> },
       { id: "indirect", header: "Indirect %", align: "right", mono: true, accessor: (a) => a.indirect_pct, sortable: true, render: (a) => `${a.indirect_pct.toFixed(1)}%` },
       { id: "offering", header: "Объём", align: "right", mono: true, accessor: (a) => a.offering_b, sortable: true, render: (a) => `$${a.offering_b.toFixed(0)}B` },
     ],
@@ -347,8 +347,8 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
     () => [
       { id: "name", header: "Показатель", accessor: (s) => s.name, sortable: true, render: (s) => <span className="font-medium text-[var(--text-primary)]">{s.name}</span> },
       { id: "value", header: "Текущее", align: "right", mono: true, accessor: (s) => s.value, sortable: true, render: (s) => <span className="font-semibold">{s.value}</span> },
-      { id: "prev", header: "Пред.", align: "right", mono: true, accessor: (s) => s.prev, render: (s) => <span className="text-[var(--text-muted)]">{s.prev}</span> },
-      { id: "period", header: "Период", align: "right", mono: true, accessor: (s) => s.period, sortable: true, render: (s) => <span className="text-[var(--text-muted)]">{s.period}</span> },
+      { id: "prev", header: "Пред.", align: "right", mono: true, accessor: (s) => s.prev, render: (s) => <span className="text-[var(--text-secondary)]">{s.prev}</span> },
+      { id: "period", header: "Период", align: "right", mono: true, accessor: (s) => s.period, sortable: true, render: (s) => <span className="text-[var(--text-secondary)]">{s.period}</span> },
     ],
     [],
   );
@@ -357,8 +357,8 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
     () => [
       { id: "name", header: "Депозитарий", accessor: (d) => d.name, sortable: true, render: (d) => <span className="font-medium text-[var(--text-primary)]">{d.name}</span> },
       { id: "registered", header: "Registered (oz)", align: "right", mono: true, accessor: (d) => d.registered_oz, sortable: true, render: (d) => d.registered_oz.toLocaleString("en-US") },
-      { id: "eligible", header: "Eligible (oz)", align: "right", mono: true, accessor: (d) => d.eligible_oz, sortable: true, render: (d) => <span className="text-[var(--text-muted)]">{d.eligible_oz.toLocaleString("en-US")}</span> },
-      { id: "delta", header: "Δ 1Д", align: "right", mono: true, accessor: (d) => d.delta_1d_oz, sortable: true, render: (d) => <span style={{ color: d.delta_1d_oz < 0 ? "var(--bear)" : "var(--bull)" }}>{d.delta_1d_oz >= 0 ? "+" : ""}{d.delta_1d_oz.toLocaleString("en-US")}</span> },
+      { id: "eligible", header: "Eligible (oz)", align: "right", mono: true, accessor: (d) => d.eligible_oz, sortable: true, render: (d) => <span className="text-[var(--text-secondary)]">{d.eligible_oz.toLocaleString("en-US")}</span> },
+      { id: "delta", header: "Δ 1Д", align: "right", mono: true, accessor: (d) => d.delta_1d_oz, sortable: true, render: (d) => <span style={{ color: d.delta_1d_oz < 0 ? "var(--color-loss)" : "var(--color-profit)" }}>{d.delta_1d_oz >= 0 ? "+" : ""}{d.delta_1d_oz.toLocaleString("en-US")}</span> },
     ],
     [],
   );
@@ -367,8 +367,8 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
     () => [
       { id: "country", header: "Страна", accessor: (h) => h.country, sortable: true, render: (h) => <span className="font-medium text-[var(--text-primary)]">{h.country}</span> },
       { id: "holdings", header: "Владение ($B)", align: "right", mono: true, accessor: (h) => h.holdings_b, sortable: true, render: (h) => <span className="font-semibold">${h.holdings_b.toFixed(1)}B</span> },
-      { id: "d1m", header: "Δ 1M ($B)", align: "right", mono: true, accessor: (h) => h.delta_1m_b, sortable: true, render: (h) => <span style={{ color: h.delta_1m_b < 0 ? "var(--bear)" : "var(--bull)" }}>{h.delta_1m_b >= 0 ? "+" : ""}${h.delta_1m_b.toFixed(1)}B</span> },
-      { id: "d12m", header: "Δ 12M ($B)", align: "right", mono: true, accessor: (h) => h.delta_12m_b, sortable: true, render: (h) => <span style={{ color: h.delta_12m_b < 0 ? "var(--bear)" : "var(--bull)" }}>{h.delta_12m_b >= 0 ? "+" : ""}${h.delta_12m_b.toFixed(1)}B</span> },
+      { id: "d1m", header: "Δ 1M ($B)", align: "right", mono: true, accessor: (h) => h.delta_1m_b, sortable: true, render: (h) => <span style={{ color: h.delta_1m_b < 0 ? "var(--color-loss)" : "var(--color-profit)" }}>{h.delta_1m_b >= 0 ? "+" : ""}${h.delta_1m_b.toFixed(1)}B</span> },
+      { id: "d12m", header: "Δ 12M ($B)", align: "right", mono: true, accessor: (h) => h.delta_12m_b, sortable: true, render: (h) => <span style={{ color: h.delta_12m_b < 0 ? "var(--color-loss)" : "var(--color-profit)" }}>{h.delta_12m_b >= 0 ? "+" : ""}${h.delta_12m_b.toFixed(1)}B</span> },
     ],
     [],
   );
@@ -562,7 +562,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
               <EChartBox option={ecbCurveOption} height={220} />
             </div>
 
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
               <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">Еврозона: HICP и Денежная масса M1 / M2 / M3 (ECB)</div>
               <DataTable<EcbHicpRow>
                 tableId="macro-ecb-hicp"
@@ -572,12 +572,12 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
                 emptyText="Нет данных ECB"
               />
               <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-2 text-[11px]">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">BIS Глобальный FX оборот</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">BIS Глобальный FX оборот</div>
                   <div className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">${desk.bis.fx_otc_turnover_daily_t.toFixed(1)}T / день</div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">BIS OTC-деривативы (Номинал)</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">BIS OTC-деривативы (Номинал)</div>
                   <div className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">${desk.bis.otc_derivatives_notional_t.toFixed(0)}T</div>
                 </div>
               </div>
@@ -586,7 +586,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
 
           <div className={`grid grid-cols-1 gap-3 ${selectedBis ? "lg:grid-cols-12 items-start" : ""}`}>
             <div
-              className={`min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
+              className={`min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
                 selectedBis ? "lg:col-span-8" : ""
               }`}
             >
@@ -602,7 +602,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
                 searchPlaceholder="Поиск страны (США, Япония, AZ…)"
                 emptyText="Нет данных BIS SDMX"
                 onRowClick={(row) => setSelectedBis(row)}
-                rowClassName={(r) => (selectedBis?.iso3 === r.iso3 ? "bg-[var(--bg-elevated)]" : "")}
+                rowClassName={(r) => (selectedBis?.iso3 === r.iso3 ? "bg-[var(--bg-toolbar)]" : "")}
               />
             </div>
 
@@ -618,76 +618,76 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
               >
                 <div className="space-y-3 text-[11.5px]">
                   <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                      <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Ключевая ставка</div>
-                      <div className="mt-0.5 text-[14px] font-bold text-[var(--accent-blue)]">
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                      <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Ключевая ставка</div>
+                      <div className="mt-0.5 text-[14px] font-bold text-[var(--color-primary)]">
                         {selectedBis.rate_pct.toFixed(2)}%
                       </div>
                     </div>
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                      <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Изменение (Δ bps)</div>
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                      <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Изменение (Δ bps)</div>
                       <div
                         className="mt-0.5 text-[14px] font-bold"
                         style={{
                           color:
                             selectedBis.delta_bps > 0
-                              ? "var(--bear)"
+                              ? "var(--color-loss)"
                               : selectedBis.delta_bps < 0
-                                ? "var(--bull)"
+                                ? "var(--color-profit)"
                                 : "var(--text-secondary)",
                         }}
                       >
                         {selectedBis.delta_bps > 0 ? `+${selectedBis.delta_bps}` : selectedBis.delta_bps} bps
                       </div>
                     </div>
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                      <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Credit-to-GDP Gap</div>
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                      <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Credit-to-GDP Gap</div>
                       <div
                         className="mt-0.5 text-[13px] font-bold"
-                        style={{ color: selectedBis.credit_gap_pct >= 5 ? "var(--accent-amber)" : "var(--text-primary)" }}
+                        style={{ color: selectedBis.credit_gap_pct >= 5 ? "var(--color-warning)" : "var(--text-primary)" }}
                       >
                         {selectedBis.credit_gap_pct >= 0 ? "+" : ""}
                         {selectedBis.credit_gap_pct.toFixed(1)}%
                       </div>
                     </div>
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                      <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Debt Service Ratio</div>
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                      <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Debt Service Ratio</div>
                       <div className="mt-0.5 text-[13px] font-bold text-[var(--text-primary)]">
                         {selectedBis.dsr_pct.toFixed(1)}%
                       </div>
                     </div>
                   </div>
 
-                  <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                  <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 text-[11px]">
                     <div className="flex justify-between gap-2">
-                      <span className="text-[var(--text-muted)]">Предыдущая ставка</span>
+                      <span className="text-[var(--text-secondary)]">Предыдущая ставка</span>
                       <span className="font-mono text-[var(--text-secondary)] tabular-nums">
                         {selectedBis.prev_pct.toFixed(2)}%
                       </span>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <span className="text-[var(--text-muted)]">REER (Реальный эфф. курс)</span>
+                      <span className="text-[var(--text-secondary)]">REER (Реальный эфф. курс)</span>
                       <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
                         {selectedBis.reer.toFixed(1)}
                       </span>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <span className="text-[var(--text-muted)]">NEER (Номинальный эфф. курс)</span>
+                      <span className="text-[var(--text-secondary)]">NEER (Номинальный эфф. курс)</span>
                       <span className="font-mono text-[var(--text-secondary)] tabular-nums">
                         {selectedBis.neer.toFixed(1)}
                       </span>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <span className="text-[var(--text-muted)]">Кредитный цикл BIS</span>
+                      <span className="text-[var(--text-secondary)]">Кредитный цикл BIS</span>
                       <span
                         className="font-medium"
                         style={{
                           color:
                             selectedBis.credit_gap_pct >= 10
-                              ? "var(--bear)"
+                              ? "var(--color-loss)"
                               : selectedBis.credit_gap_pct >= 5
-                                ? "var(--accent-amber)"
-                                : "var(--bull)",
+                                ? "var(--color-warning)"
+                                : "var(--color-profit)",
                         }}
                       >
                         {selectedBis.credit_gap_pct >= 10
@@ -741,7 +741,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
               <div className="mb-2 text-xs font-semibold">Запасы сырой нефти США (EIA) vs Цена WTI ($)</div>
               <EChartBox option={eiaChartOption} height={220} />
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
               <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">Хранилища газа и СПГ ЕС (GIE AGSI+ / ALSI)</div>
               <DataTable<GieCountryRow>
                 tableId="macro-gie-gas"
@@ -753,7 +753,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
             </div>
           </div>
 
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
             <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">Глобальный баланс агро-сырья (USDA FAS PSD)</div>
             <DataTable<UsdaRow>
               tableId="macro-usda-agro"
@@ -793,7 +793,7 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
           </div>
 
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-7">
               <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">Свежие аукционы Минфина США (2Y / 5Y / 10Y / 30Y)</div>
               <DataTable<TreasuryAuctionRow>
                 tableId="macro-treasury-auctions"
@@ -891,10 +891,10 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
               </div>
             </div>
 
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-7">
               <div className="mb-2 flex items-center justify-between">
                 <div className="text-xs font-semibold text-[var(--text-primary)]">Первоисточник рынка труда и цен США (BLS Public API v2)</div>
-                {desk.bls.note && <span className="text-[10px] text-[var(--accent-amber)]">Ключ BLS_API_KEY не задан</span>}
+                {desk.bls.note && <span className="text-[10px] text-[var(--color-warning)]">Ключ BLS_API_KEY не задан</span>}
               </div>
               <DataTable<BlsSeriesRow>
                 tableId="macro-bls-series"
@@ -967,15 +967,15 @@ export function OpenMacroDeskPanels({ us10yYield = 4.38 }: { us10yYield?: number
             </div>
 
             <div className="space-y-3 lg:col-span-6">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                 <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">Опережающие индикаторы G20 (OECD SDMX CLI)</div>
                 <EChartBox option={oecdChartOption} height={180} />
               </div>
 
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                 <div className="mb-2 flex items-center justify-between text-xs font-semibold text-[var(--text-primary)]">
                   <span>Иностранные держатели госдолга США (Treasury TIC)</span>
-                  <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">Всего: ${desk.tic_oecd.tic_total_foreign_b.toFixed(0)}B</span>
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">Всего: ${desk.tic_oecd.tic_total_foreign_b.toFixed(0)}B</span>
                 </div>
                 <DataTable<TicHolderRow>
                   tableId="macro-treasury-tic"

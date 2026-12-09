@@ -127,7 +127,7 @@ function getPresetRange(preset: PeriodPreset): { from: string; to: string } {
 
 function ImpactBars({ impact }: { impact: string }) {
   const lvl = impact.toLowerCase() === "high" ? 3 : impact.toLowerCase() === "medium" ? 2 : 1;
-  const activeColor = lvl === 3 ? "var(--bear)" : lvl === 2 ? "var(--accent-amber)" : "var(--text-muted)";
+  const activeColor = lvl === 3 ? "var(--color-loss)" : lvl === 2 ? "var(--color-warning)" : "var(--text-secondary)";
   return (
     <div className="inline-flex items-end gap-[2px]" title={impact}>
       {[1, 2, 3].map((bar) => (
@@ -360,9 +360,9 @@ function CalendarsHubPage() {
   const SortIcon = ({ col }: { col: string }) =>
     sortField === col ? (
       sortDir === "desc" ? (
-        <ArrowDown className="ml-0.5 inline size-3 text-[var(--accent-blue)]" />
+        <ArrowDown className="ml-0.5 inline size-3 text-[var(--color-primary)]" />
       ) : (
-        <ArrowUp className="ml-0.5 inline size-3 text-[var(--accent-blue)]" />
+        <ArrowUp className="ml-0.5 inline size-3 text-[var(--color-primary)]" />
       )
     ) : null;
 
@@ -401,7 +401,7 @@ function CalendarsHubPage() {
       meta={<LastUpdatedMeta updatedAt={lastUpdatedAt} />}
       actions={
         nextHighEvent ? (
-          <div className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums text-[var(--accent-amber)]">
+          <div className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums text-[var(--color-warning)]">
             <Clock className="size-3.5" />
             <span>
               До {nextHighEvent.currency} {nextHighEvent.title.slice(0, 22)}:{" "}
@@ -413,12 +413,12 @@ function CalendarsHubPage() {
     >
       <div className="space-y-3">
         {holidayWarning ? (
-          <div className="flex items-center justify-between gap-2 rounded-[4px] border border-[var(--accent-amber)]/50 bg-[var(--accent-amber)]/10 px-3 py-2 text-[11.5px] font-medium text-[var(--accent-amber)]">
+          <div className="flex items-center justify-between gap-2 rounded-[4px] border border-[var(--color-warning)]/50 bg-[var(--color-warning)]/10 px-3 py-2 text-[11.5px] font-medium text-[var(--color-warning)]">
             <span>{holidayWarning}</span>
             <button
               type="button"
               onClick={() => setParams({ tab: "holidays", sort: "date", dir: "desc" })}
-              className="shrink-0 rounded-[3px] border border-[var(--accent-amber)]/40 px-2 py-0.5 text-[10.5px] font-semibold hover:bg-[var(--accent-amber)]/15"
+              className="shrink-0 rounded-[3px] border border-[var(--color-warning)]/40 px-2 py-0.5 text-[10.5px] font-semibold hover:bg-[var(--color-warning)]/15"
             >
               Праздники и Экспирации →
             </button>
@@ -426,7 +426,7 @@ function CalendarsHubPage() {
         ) : null}
 
         {/* 4 Tabs + Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2">
           <SegmentedTabs<CalTab>
             value={tab}
             onChange={(nextTab) => {
@@ -449,7 +449,7 @@ function CalendarsHubPage() {
 
           {tab === "macro" ? (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+              <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5">
                 {PERIOD_PRESETS.map((p) => (
                   <button
                     key={p.id}
@@ -457,8 +457,8 @@ function CalendarsHubPage() {
                     onClick={() => setParams({ period: p.id })}
                     className={`h-6 rounded-[3px] px-2 text-[10px] font-medium ${
                       preset === p.id
-                        ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {p.label}
@@ -466,7 +466,7 @@ function CalendarsHubPage() {
                 ))}
               </div>
 
-              <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+              <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5">
                 {CURRENCY_FILTERS.map((c) => (
                   <button
                     key={c}
@@ -474,8 +474,8 @@ function CalendarsHubPage() {
                     onClick={() => setCurrency(c)}
                     className={`h-6 rounded-[3px] px-2 font-mono text-[10px] font-semibold ${
                       currency === c
-                        ? "bg-[var(--accent-blue)] text-white"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        ? "bg-[var(--color-primary)] text-white"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {c}
@@ -483,18 +483,18 @@ function CalendarsHubPage() {
                 ))}
               </div>
 
-              <label className="flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[10.5px] text-[var(--text-secondary)]">
+              <label className="flex h-[var(--control-sm)] cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[10.5px] text-[var(--text-secondary)]">
                 <input type="checkbox" checked={highOnly} onChange={(e) => setHighOnly(e.target.checked)} />
                 <span>High Impact</span>
               </label>
 
-              <label className="flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[10.5px] text-[var(--text-secondary)]">
+              <label className="flex h-[var(--control-sm)] cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[10.5px] text-[var(--text-secondary)]">
                 <input type="checkbox" checked={portfolioOnly} onChange={(e) => setPortfolioOnly(e.target.checked)} />
                 <span>Только мои активы</span>
               </label>
             </div>
           ) : tab === "earnings" ? (
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
               {[
                 { id: "earnings", label: "Отчётность (Earnings)" },
                 { id: "ipo", label: "IPO" },
@@ -506,8 +506,8 @@ function CalendarsHubPage() {
                   onClick={() => setEarningsSub(s.id as EarningsSubFilter)}
                   className={`h-6 rounded-[3px] px-2.5 font-semibold ${
                     earningsSub === s.id
-                      ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                      : "text-[var(--text-muted)]"
+                      ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)]"
                   }`}
                 >
                   {s.label}
@@ -515,7 +515,7 @@ function CalendarsHubPage() {
               ))}
             </div>
           ) : tab === "holidays" ? (
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
               {[
                 { id: "all", label: "Все" },
                 { id: "holiday", label: "Банковские выходные (Nager.Date)" },
@@ -527,8 +527,8 @@ function CalendarsHubPage() {
                   onClick={() => setHolidaySub(s.id as HolidaySubFilter)}
                   className={`h-6 rounded-[3px] px-2.5 font-semibold ${
                     holidaySub === s.id
-                      ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                      : "text-[var(--text-muted)]"
+                      ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)]"
                   }`}
                 >
                   {s.label}
@@ -543,13 +543,13 @@ function CalendarsHubPage() {
           <CalendarFdaNowcastStrip mode={tab} />
         ) : (
         <div className="flex flex-col gap-3 lg:flex-row">
-        <div className="min-w-0 flex-1 overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+        <div className="min-w-0 flex-1 overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           {loading ? (
             <TableSkeleton rows={10} columns={6} borderless showFilterBar={false} />
           ) : tab === "macro" ? (
             <table className="w-full border-collapse text-left text-[11px]">
               <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                   <th className="cursor-pointer px-3 hover:text-[var(--text-primary)]" onClick={() => toggleSort("event_time")}>
                     Дата / Время UTC <SortIcon col="event_time" />
                   </th>
@@ -570,7 +570,7 @@ function CalendarsHubPage() {
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {macroEvents.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-3 py-8 text-center text-[var(--text-muted)]">
+                    <td colSpan={7} className="px-3 py-8 text-center text-[var(--text-secondary)]">
                       Нет макроэкономических событий за выбранный период
                     </td>
                   </tr>
@@ -601,12 +601,12 @@ function CalendarsHubPage() {
                     return (
                       <Fragment key={ev.id}>
                         {crossesNow ? (
-                          <tr className="bg-[var(--accent-blue)]/10">
+                          <tr className="bg-[var(--color-primary)]/10">
                             <td colSpan={7} className="px-3 py-1">
-                              <div className="flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-blue)]">
-                                <span className="inline-block size-1.5 rounded-full bg-[var(--accent-blue)]" />
+                              <div className="flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+                                <span className="inline-block size-1.5 rounded-full bg-[var(--color-primary)]" />
                                 <span>Сейчас · {nowTimeLabel} UTC</span>
-                                <span className="h-px flex-1 bg-[var(--accent-blue)]/35" />
+                                <span className="h-px flex-1 bg-[var(--color-primary)]/35" />
                                 {nearestUpcoming ? (
                                   <span className="font-sans text-[10px] normal-case text-[var(--text-primary)]">
                                     Ближайшее: {nearestUpcoming.currency} {nearestUpcoming.title}
@@ -630,11 +630,11 @@ function CalendarsHubPage() {
                               source: "Экономический календарь",
                             })
                           }
-                          className={`h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40 ${
+                          className={`h-9 cursor-pointer hover:bg-[var(--bg-toolbar)]/40 ${
                             isSelectedRow
-                              ? "bg-[var(--accent-blue)]/12"
+                              ? "bg-[var(--color-primary)]/12"
                               : isNearest
-                                ? "bg-[var(--accent-amber)]/8"
+                                ? "bg-[var(--color-warning)]/8"
                                 : ""
                           }`}
                         >
@@ -648,7 +648,7 @@ function CalendarsHubPage() {
                           <td className="px-2 font-medium text-[var(--text-primary)]">
                             <span>{ev.title}</span>
                             {isNearest ? (
-                              <span className="ml-1.5 rounded-[2px] border border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[9px] font-semibold text-[var(--accent-amber)]">
+                              <span className="ml-1.5 rounded-[2px] border border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)] px-1 py-0.5 font-mono text-[9px] font-semibold text-[var(--color-warning)]">
                                 БЛИЖАЙШЕЕ
                               </span>
                             ) : null}
@@ -658,9 +658,9 @@ function CalendarsHubPage() {
                             style={{
                               color:
                                 ev.surprise_dir === "better"
-                                  ? "var(--bull)"
+                                  ? "var(--color-profit)"
                                   : ev.surprise_dir === "worse"
-                                    ? "var(--bear)"
+                                    ? "var(--color-loss)"
                                     : "var(--text-primary)",
                             }}
                           >
@@ -669,7 +669,7 @@ function CalendarsHubPage() {
                           <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                             {ev.forecast || "—"}
                           </td>
-                          <td className="px-3 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                          <td className="px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                             {ev.previous || "—"}
                           </td>
                         </tr>
@@ -682,7 +682,7 @@ function CalendarsHubPage() {
           ) : tab === "earnings" && earningsSub === "earnings" ? (
             <table className="w-full border-collapse text-left text-[11px]">
               <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                   <th className="cursor-pointer px-3 hover:text-[var(--text-primary)]" onClick={() => toggleSort("date")}>
                     Дата <SortIcon col="date" />
                   </th>
@@ -716,25 +716,25 @@ function CalendarsHubPage() {
                         description: `Квартальная отчётность ${e.company_name} (${e.symbol}). Сессия публикации: ${e.session}.`,
                       })
                     }
-                    className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40"
+                    className="h-9 cursor-pointer hover:bg-[var(--bg-toolbar)]/40"
                   >
                     <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">{e.date}</td>
                     <td className="px-2">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-blue)]">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--color-primary)]">
                         <AssetLogo symbol={e.symbol} size={18} />
                         <span className="font-mono">{e.symbol}</span>
-                        <span className="font-sans font-normal text-[var(--text-muted)]">{e.company_name}</span>
+                        <span className="font-sans font-normal text-[var(--text-secondary)]">{e.company_name}</span>
                       </span>
                     </td>
                     <td className="px-2">
-                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)]">
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)]">
                         {e.session}
                       </span>
                     </td>
                     <td className="px-2 text-right font-mono tabular-nums text-[var(--text-primary)]">
                       {e.eps_estimate !== null ? `$${e.eps_estimate.toFixed(2)}` : "—"}
                       {e.eps_actual !== null ? (
-                        <span className="ml-1 font-semibold text-[var(--bull)]">(${e.eps_actual.toFixed(2)})</span>
+                        <span className="ml-1 font-semibold text-[var(--color-profit)]">(${e.eps_actual.toFixed(2)})</span>
                       ) : null}
                     </td>
                     <td className="px-2 text-right font-mono tabular-nums text-[var(--text-primary)]">
@@ -745,7 +745,7 @@ function CalendarsHubPage() {
                         href={e.sec_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold text-[var(--accent-blue)] hover:underline"
+                        className="inline-flex items-center gap-1 font-semibold text-[var(--color-primary)] hover:underline"
                       >
                         SEC
                         <ExternalLink className="size-3" />
@@ -758,7 +758,7 @@ function CalendarsHubPage() {
           ) : tab === "earnings" ? (
             <table className="w-full border-collapse text-left text-[11px]">
               <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                   <th className="cursor-pointer px-3 hover:text-[var(--text-primary)]" onClick={() => toggleSort("date")}>
                     Дата <SortIcon col="date" />
                   </th>
@@ -787,19 +787,19 @@ function CalendarsHubPage() {
                         description: c.details,
                       })
                     }
-                    className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40"
+                    className="h-9 cursor-pointer hover:bg-[var(--bg-toolbar)]/40"
                   >
                     <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">{c.date}</td>
-                    <td className="px-2 font-mono font-semibold text-[var(--accent-blue)]">{c.symbol}</td>
+                    <td className="px-2 font-mono font-semibold text-[var(--color-primary)]">{c.symbol}</td>
                     <td className="px-2 font-medium text-[var(--text-primary)]">{c.company}</td>
-                    <td className="px-2 font-mono text-[var(--text-muted)]">{c.exchange}</td>
+                    <td className="px-2 font-mono text-[var(--text-secondary)]">{c.exchange}</td>
                     <td className="px-2 text-[var(--text-secondary)]">{c.details}</td>
                     <td className="px-3 text-right" onClick={(ev) => ev.stopPropagation()}>
                       <a
                         href={c.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold text-[var(--accent-blue)] hover:underline"
+                        className="inline-flex items-center gap-1 font-semibold text-[var(--color-primary)] hover:underline"
                       >
                         Открыть
                         <ExternalLink className="size-3" />
@@ -812,7 +812,7 @@ function CalendarsHubPage() {
           ) : tab === "unlocks" ? (
             <table className="w-full border-collapse text-left text-[11px]">
               <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                   <th className="cursor-pointer px-3 hover:text-[var(--text-primary)]" onClick={() => toggleSort("date")}>
                     Дата <SortIcon col="date" />
                   </th>
@@ -846,21 +846,21 @@ function CalendarsHubPage() {
                         description: `Разблокировка токенов ${u.token} (${u.symbol}): ${u.event_type}. Объём: ${fmtUsdCompact(u.unlock_usd)} (${u.pct_circulating.toFixed(2)}% от циркулирующего предложения).`,
                       })
                     }
-                    className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40"
+                    className="h-9 cursor-pointer hover:bg-[var(--bg-toolbar)]/40"
                   >
                     <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">{u.date}</td>
                     <td className="px-2 font-semibold text-[var(--text-primary)]">
                       <span className="inline-flex items-center gap-1.5">
                         <AssetLogo symbol={u.symbol} size={18} />
                         <span>{u.token}</span>
-                        <span className="font-mono text-[10px] text-[var(--accent-blue)]">({u.symbol})</span>
+                        <span className="font-mono text-[10px] text-[var(--color-primary)]">({u.symbol})</span>
                       </span>
                     </td>
                     <td className="px-2 text-[var(--text-secondary)]">{u.event_type}</td>
-                    <td className="px-2 text-right font-mono font-semibold tabular-nums text-[var(--accent-amber)]">
+                    <td className="px-2 text-right font-mono font-semibold tabular-nums text-[var(--color-warning)]">
                       {fmtUsdCompact(u.unlock_usd)}
                     </td>
-                    <td className="px-2 text-right font-mono tabular-nums text-[var(--bear)]">
+                    <td className="px-2 text-right font-mono tabular-nums text-[var(--color-loss)]">
                       {u.pct_circulating.toFixed(2)}%
                     </td>
                     <td className="px-3 text-right" onClick={(ev) => ev.stopPropagation()}>
@@ -868,7 +868,7 @@ function CalendarsHubPage() {
                         href={u.source_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold text-[var(--accent-blue)] hover:underline"
+                        className="inline-flex items-center gap-1 font-semibold text-[var(--color-primary)] hover:underline"
                       >
                         {u.source}
                         <ExternalLink className="size-3" />
@@ -882,7 +882,7 @@ function CalendarsHubPage() {
             /* TAB 4: Праздники и Экспирации (Nager.Date + OPEX / Quadruple Witching / CME / Deribit) */
             <table className="w-full border-collapse text-left text-[11px]">
               <thead>
-                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                   <th className="cursor-pointer px-3 hover:text-[var(--text-primary)]" onClick={() => toggleSort("date")}>
                     Дата <SortIcon col="date" />
                   </th>
@@ -913,7 +913,7 @@ function CalendarsHubPage() {
                           description: h.impact,
                         })
                       }
-                      className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/40"
+                      className="h-9 cursor-pointer hover:bg-[var(--bg-toolbar)]/40"
                     >
                       <td className="px-3 font-mono tabular-nums text-[var(--text-secondary)]">{h.date}</td>
                       <td className="px-2 font-semibold text-[var(--text-primary)]">{h.exchange}</td>
@@ -923,9 +923,9 @@ function CalendarsHubPage() {
                           className="rounded-[2px] px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase"
                           style={{
                             backgroundColor: isExp
-                              ? "color-mix(in srgb, var(--accent-blue) 16%, transparent)"
-                              : "color-mix(in srgb, var(--bear) 14%, transparent)",
-                            color: isExp ? "var(--accent-blue)" : "var(--bear)",
+                              ? "color-mix(in srgb, var(--color-primary) 16%, transparent)"
+                              : "color-mix(in srgb, var(--color-loss) 14%, transparent)",
+                            color: isExp ? "var(--color-primary)" : "var(--color-loss)",
                           }}
                         >
                           {h.status === "CLOSED"
@@ -962,7 +962,7 @@ function CalendarsHubPage() {
                 href={selectedEvent.sourceUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
               >
                 <span>Источник</span>
                 <ExternalLink className="size-3" />
@@ -974,24 +974,24 @@ function CalendarsHubPage() {
             <div className="space-y-3 text-[12px]">
               {selectedEvent.impact ? (
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[var(--text-muted)]">Важность</span>
+                  <span className="text-[var(--text-secondary)]">Важность</span>
                   <ImpactBars impact={selectedEvent.impact} />
                 </div>
               ) : null}
 
               {(selectedEvent.actual || selectedEvent.forecast || selectedEvent.previous) ? (
                 <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                    <div className="font-sans text-[10px] text-[var(--text-muted)]">Факт</div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                    <div className="font-sans text-[10px] text-[var(--text-secondary)]">Факт</div>
                     <div className="text-[12px] font-semibold text-[var(--text-primary)]">{selectedEvent.actual || "—"}</div>
                   </div>
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                    <div className="font-sans text-[10px] text-[var(--text-muted)]">Прогноз</div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                    <div className="font-sans text-[10px] text-[var(--text-secondary)]">Прогноз</div>
                     <div className="text-[12px] font-semibold text-[var(--text-secondary)]">{selectedEvent.forecast || "—"}</div>
                   </div>
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                    <div className="font-sans text-[10px] text-[var(--text-muted)]">Пред.</div>
-                    <div className="text-[12px] font-semibold text-[var(--text-muted)]">{selectedEvent.previous || "—"}</div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                    <div className="font-sans text-[10px] text-[var(--text-secondary)]">Пред.</div>
+                    <div className="text-[12px] font-semibold text-[var(--text-secondary)]">{selectedEvent.previous || "—"}</div>
                   </div>
                 </div>
               ) : null}
@@ -1001,7 +1001,7 @@ function CalendarsHubPage() {
               ) : null}
 
               <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
-                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   Связанные активы
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1019,7 +1019,7 @@ function CalendarsHubPage() {
                       key={sym}
                       to="/markets/$symbol"
                       params={{ symbol: sym }}
-                      className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                      className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--color-primary)] hover:border-[var(--color-primary)]"
                     >
                       <AssetLogo symbol={sym} size={15} />
                       <span>{sym} →</span>

@@ -76,7 +76,7 @@ function LoginHistoryListPage() {
         label: "ID",
         defaultWidth: 84,
         render: (entry) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             {String(entry.id).slice(0, 8)}
           </span>
         ),
@@ -88,7 +88,7 @@ function LoginHistoryListPage() {
         label: "Время UTC",
         sortable: true,
         render: (entry) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             {entry.created_at ? formatTerminalDateTime(entry.created_at) : "—"}
           </span>
         ),
@@ -105,7 +105,7 @@ function LoginHistoryListPage() {
             <div>
               <div className="font-medium text-[var(--text-primary)]">{userName}</div>
               {entry.username ? (
-                <div className="font-mono text-[10px] text-[var(--text-muted)]">@{entry.username}</div>
+                <div className="font-mono text-[10px] text-[var(--text-secondary)]">@{entry.username}</div>
               ) : null}
             </div>
           );
@@ -143,9 +143,9 @@ function LoginHistoryListPage() {
         sortable: true,
         render: (entry) => (
           <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-            <Globe className="size-3 text-[var(--text-muted)]" />
+            <Globe className="size-3 text-[var(--text-secondary)]" />
             {entry.ip_address || "—"}
-            <span className="text-[var(--text-muted)]">· {entry.client_type || "Сайт"}</span>
+            <span className="text-[var(--text-secondary)]">· {entry.client_type || "Сайт"}</span>
           </span>
         ),
         exportValue: (entry) => `${entry.ip_address || ""} (${entry.client_type || "Сайт"})`,
@@ -162,8 +162,8 @@ function LoginHistoryListPage() {
             <span
               className="inline-block rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
               style={{
-                color: denied ? "var(--bear)" : "var(--bull)",
-                backgroundColor: denied ? "var(--bear-bg)" : "var(--bull-bg)",
+                color: denied ? "var(--color-loss)" : "var(--color-profit)",
+                backgroundColor: denied ? "var(--bg-flash-down)" : "var(--bg-flash-up)",
               }}
             >
               {denied ? "Отклонено" : "Успешно"}
@@ -182,7 +182,7 @@ function LoginHistoryListPage() {
           <Link
             to="/dashboard/login-history/$entryId"
             params={{ entryId: entry.id }}
-            className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+            className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
           >
             <Eye className="size-3" />
             <span>Открыть</span>
@@ -213,10 +213,10 @@ function LoginHistoryListPage() {
         emptyText={t.common.noData}
         toolbarLeft={
           <div className="relative w-72 max-w-full">
-            <Search className="pointer-events-none absolute top-1.5 left-2.5 size-3.5 text-[var(--text-muted)]" />
+            <Search className="pointer-events-none absolute top-1.5 left-2.5 size-3.5 text-[var(--text-secondary)]" />
             <input
               type="search"
-              className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2.5 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2.5 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               placeholder="Поиск по пользователю, IP, событию…"
               value={ipFilter}
               onChange={(e) => {

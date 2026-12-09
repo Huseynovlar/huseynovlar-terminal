@@ -129,11 +129,11 @@ type SubTab = "chain" | "volatility" | "builder";
 type RangeFilter = "atm10" | "atm20" | "all";
 
 const FRESHNESS_LABELS: Record<string, { label: string; cls: string }> = {
-  live: { label: "LIVE", cls: "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]" },
-  indicative_live: { label: "INDICATIVE LIVE", cls: "border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] text-[var(--accent-blue)]" },
-  delayed_15m: { label: "15m DELAYED", cls: "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]" },
-  delayed_8h: { label: "OI 8h DELAYED", cls: "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]" },
-  eod: { label: "EOD / BSM", cls: "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]" },
+  live: { label: "LIVE", cls: "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]" },
+  indicative_live: { label: "INDICATIVE LIVE", cls: "border-[var(--color-primary)]/40 bg-[var(--bg-toolbar)] text-[var(--color-primary)]" },
+  delayed_15m: { label: "15m DELAYED", cls: "border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)] text-[var(--color-warning)]" },
+  delayed_8h: { label: "OI 8h DELAYED", cls: "border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)] text-[var(--color-warning)]" },
+  eod: { label: "EOD / BSM", cls: "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]" },
 };
 
 function fmtUsd(v: number | null | undefined, digits = 2): string {
@@ -576,7 +576,7 @@ function OptionsVolatilityPage() {
               {chain.field_freshness?.bybit_live_oi ? (
                 <FreshPill tag={chain.field_freshness.bybit_live_oi} prefix="Bybit OI" />
               ) : null}
-              <span className="font-mono text-[10px] text-[var(--text-muted)]">Источник: {chain.provider}</span>
+              <span className="font-mono text-[10px] text-[var(--text-secondary)]">Источник: {chain.provider}</span>
             </div>
           ) : null
         }
@@ -595,7 +595,7 @@ function OptionsVolatilityPage() {
       />
 
       {/* Filter & Sub-Tab Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="w-[210px]">
             <DropSelect
@@ -647,7 +647,7 @@ function OptionsVolatilityPage() {
 
       {/* Main Workspace */}
       <div className="flex min-h-0 flex-1 gap-1 overflow-hidden">
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           {loading ? (
             <div className="p-3">
               <TableSkeleton rows={12} columns={9} />
@@ -655,12 +655,12 @@ function OptionsVolatilityPage() {
           ) : subTab === "chain" ? (
             <div className="flex min-h-0 flex-1 flex-col overflow-auto">
               <table className="w-full border-collapse text-[11px]">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                <thead className="sticky top-0 z-10 bg-[var(--bg-toolbar)] text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
                   <tr className="border-b border-[var(--border-subtle)]">
                     <th
                       colSpan={7}
                       title="CALL-опционы — право купить актив по цене страйка до экспирации"
-                      className="cursor-help border-r border-[var(--border-subtle)] py-1 text-center font-semibold text-[var(--bull)]"
+                      className="cursor-help border-r border-[var(--border-subtle)] py-1 text-center font-semibold text-[var(--color-profit)]"
                     >
                       <span className="underline decoration-dotted underline-offset-2">Коллы (CALL)</span>
                     </th>
@@ -673,7 +673,7 @@ function OptionsVolatilityPage() {
                     <th
                       colSpan={7}
                       title="PUT-опционы — право продать актив по цене страйка до экспирации"
-                      className="cursor-help py-1 text-center font-semibold text-[var(--bear)]"
+                      className="cursor-help py-1 text-center font-semibold text-[var(--color-loss)]"
                     >
                       <span className="underline decoration-dotted underline-offset-2">Путы (PUT)</span>
                     </th>
@@ -717,7 +717,7 @@ function OptionsVolatilityPage() {
                     </th>
                     <th
                       title="Цена исполнения опциона (Страйк)"
-                      className="cursor-help border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-center"
+                      className="cursor-help border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-center"
                     >
                       Цена
                     </th>
@@ -784,50 +784,50 @@ function OptionsVolatilityPage() {
                           key={row.strike}
                           className={`h-[29px] border-b ${
                             isAtm
-                              ? "border-y border-[var(--accent-amber)]/75 bg-[var(--accent-amber)]/[0.06]"
+                              ? "border-y border-[var(--color-warning)]/75 bg-[var(--color-warning)]/[0.06]"
                               : "border-[var(--border-subtle)]/60"
                           }`}
                         >
                           {/* CALL SIDE */}
                           <td
                             onClick={() => c && setSelectedContract(c)}
-                            className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""} ${callSel ? "ring-1 ring-inset ring-[var(--accent-blue)]" : ""}`}
+                            className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${callItm ? "bg-[var(--bg-flash-up)]/45" : ""} ${callSel ? "ring-1 ring-inset ring-[var(--color-primary)]" : ""}`}
                           >
                             {c ? fmtNum(c.open_interest, 0) : "—"}
                           </td>
                           <td
                             onClick={() => c && setSelectedContract(c)}
-                            className={`cursor-pointer px-2 text-right text-[var(--text-muted)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                            className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${callItm ? "bg-[var(--bg-flash-up)]/45" : ""}`}
                           >
                             {c ? fmtNum(c.volume, 0) : "—"}
                           </td>
                           <td
                             onClick={() => c && setSelectedContract(c)}
-                            className={`cursor-pointer px-2 text-right text-[var(--bull)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                            className={`cursor-pointer px-2 text-right text-[var(--color-profit)] ${callItm ? "bg-[var(--bg-flash-up)]/45" : ""}`}
                           >
                             {c ? fmtNum(c.delta, 2) : "—"}
                           </td>
                           <td
                             onClick={() => c && setSelectedContract(c)}
-                            className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                            className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${callItm ? "bg-[var(--bg-flash-up)]/45" : ""}`}
                           >
                             {c ? `${fmtNum(c.iv, 1)}%` : "—"}
                           </td>
                           <td
                             onClick={() => c && setSelectedContract(c)}
-                            className={`cursor-pointer px-2 text-right ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                            className={`cursor-pointer px-2 text-right ${callItm ? "bg-[var(--bg-flash-up)]/45" : ""}`}
                           >
                             {c ? fmtUsd(c.bid) : "—"}
                           </td>
                           <td
                             onClick={() => c && setSelectedContract(c)}
-                            className={`cursor-pointer px-2 text-right ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                            className={`cursor-pointer px-2 text-right ${callItm ? "bg-[var(--bg-flash-up)]/45" : ""}`}
                           >
                             {c ? fmtUsd(c.ask) : "—"}
                           </td>
                           <td
                             onClick={() => c && setSelectedContract(c)}
-                            className={`cursor-pointer border-r border-[var(--border-subtle)] px-2 text-right font-semibold text-[var(--text-primary)] ${callItm ? "bg-[var(--bull-bg)]/45" : ""}`}
+                            className={`cursor-pointer border-r border-[var(--border-subtle)] px-2 text-right font-semibold text-[var(--text-primary)] ${callItm ? "bg-[var(--bg-flash-up)]/45" : ""}`}
                           >
                             {c ? fmtUsd(c.mark) : "—"}
                           </td>
@@ -836,14 +836,14 @@ function OptionsVolatilityPage() {
                           <td
                             className={`border-r border-[var(--border-subtle)] px-2.5 text-center font-semibold ${
                               isAtm
-                                ? "bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]"
-                                : "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                                ? "bg-[var(--color-warning)]/15 text-[var(--color-warning)]"
+                                : "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
                             }`}
                           >
                             <span className="inline-flex items-center justify-center gap-1 tabular-nums">
                               <span>{fmtNum(row.strike, row.strike >= 1000 ? 0 : 2)}</span>
                               {isAtm ? (
-                                <span className="rounded-[2px] border border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/20 px-1 text-[9px] font-bold tracking-wider text-[var(--accent-amber)]">
+                                <span className="rounded-[2px] border border-[var(--color-warning)]/60 bg-[var(--color-warning)]/20 px-1 text-[9px] font-bold tracking-wider text-[var(--color-warning)]">
                                   ATM
                                 </span>
                               ) : null}
@@ -853,43 +853,43 @@ function OptionsVolatilityPage() {
                         {/* PUT SIDE */}
                         <td
                           onClick={() => p && setSelectedContract(p)}
-                          className={`cursor-pointer px-2 text-right font-semibold text-[var(--text-primary)] ${putItm ? "bg-[var(--bear-bg)]/45" : ""} ${putSel ? "ring-1 ring-inset ring-[var(--accent-blue)]" : ""}`}
+                          className={`cursor-pointer px-2 text-right font-semibold text-[var(--text-primary)] ${putItm ? "bg-[var(--bg-flash-down)]/45" : ""} ${putSel ? "ring-1 ring-inset ring-[var(--color-primary)]" : ""}`}
                         >
                           {p ? fmtUsd(p.mark) : "—"}
                         </td>
                         <td
                           onClick={() => p && setSelectedContract(p)}
-                          className={`cursor-pointer px-2 text-right ${putItm ? "bg-[var(--bear-bg)]/45" : ""}`}
+                          className={`cursor-pointer px-2 text-right ${putItm ? "bg-[var(--bg-flash-down)]/45" : ""}`}
                         >
                           {p ? fmtUsd(p.bid) : "—"}
                         </td>
                         <td
                           onClick={() => p && setSelectedContract(p)}
-                          className={`cursor-pointer px-2 text-right ${putItm ? "bg-[var(--bear-bg)]/45" : ""}`}
+                          className={`cursor-pointer px-2 text-right ${putItm ? "bg-[var(--bg-flash-down)]/45" : ""}`}
                         >
                           {p ? fmtUsd(p.ask) : "—"}
                         </td>
                         <td
                           onClick={() => p && setSelectedContract(p)}
-                          className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${putItm ? "bg-[var(--bear-bg)]/45" : ""}`}
+                          className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${putItm ? "bg-[var(--bg-flash-down)]/45" : ""}`}
                         >
                           {p ? `${fmtNum(p.iv, 1)}%` : "—"}
                         </td>
                         <td
                           onClick={() => p && setSelectedContract(p)}
-                          className={`cursor-pointer px-2 text-right text-[var(--bear)] ${putItm ? "bg-[var(--bear-bg)]/45" : ""}`}
+                          className={`cursor-pointer px-2 text-right text-[var(--color-loss)] ${putItm ? "bg-[var(--bg-flash-down)]/45" : ""}`}
                         >
                           {p ? fmtNum(p.delta, 2) : "—"}
                         </td>
                         <td
                           onClick={() => p && setSelectedContract(p)}
-                          className={`cursor-pointer px-2 text-right text-[var(--text-muted)] ${putItm ? "bg-[var(--bear-bg)]/45" : ""}`}
+                          className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${putItm ? "bg-[var(--bg-flash-down)]/45" : ""}`}
                         >
                           {p ? fmtNum(p.volume, 0) : "—"}
                         </td>
                         <td
                           onClick={() => p && setSelectedContract(p)}
-                          className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${putItm ? "bg-[var(--bear-bg)]/45" : ""}`}
+                          className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${putItm ? "bg-[var(--bg-flash-down)]/45" : ""}`}
                         >
                           {p ? fmtNum(p.open_interest, 0) : "—"}
                         </td>
@@ -904,36 +904,36 @@ function OptionsVolatilityPage() {
             <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-2.5">
               {/* KPI Strip */}
               <div className="grid grid-cols-2 gap-1.5 md:grid-cols-5">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2">
-                  <div className="text-[10px] uppercase text-[var(--text-muted)]">Max Pain</div>
-                  <div className="font-mono text-[15px] font-semibold text-[var(--accent-amber)] tabular-nums">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2">
+                  <div className="text-[10px] uppercase text-[var(--text-secondary)]">Max Pain</div>
+                  <div className="font-mono text-[15px] font-semibold text-[var(--color-warning)] tabular-nums">
                     {chain?.analytics?.max_pain_strike ? fmtUsd(chain.analytics.max_pain_strike, 0) : "—"}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2">
-                  <div className="text-[10px] uppercase text-[var(--text-muted)]">Put/Call Ratio (OI)</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2">
+                  <div className="text-[10px] uppercase text-[var(--text-secondary)]">Put/Call Ratio (OI)</div>
                   <div className="font-mono text-[15px] font-semibold text-[var(--text-primary)] tabular-nums">
                     {fmtNum(chain?.analytics?.pcr_oi, 3)}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2">
-                  <div className="text-[10px] uppercase text-[var(--text-muted)]">Put/Call Ratio (Vol)</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2">
+                  <div className="text-[10px] uppercase text-[var(--text-secondary)]">Put/Call Ratio (Vol)</div>
                   <div className="font-mono text-[15px] font-semibold text-[var(--text-primary)] tabular-nums">
                     {fmtNum(chain?.analytics?.pcr_volume, 3)}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2">
-                  <div className="text-[10px] uppercase text-[var(--text-muted)]">Net GEX</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2">
+                  <div className="text-[10px] uppercase text-[var(--text-secondary)]">Net GEX</div>
                   <div
                     className={`font-mono text-[15px] font-semibold tabular-nums ${
-                      (chain?.analytics?.net_gex_total || 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                      (chain?.analytics?.net_gex_total || 0) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                     }`}
                   >
                     {fmtUsd(chain?.analytics?.net_gex_total, 0)}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2">
-                  <div className="text-[10px] uppercase text-[var(--text-muted)]">Call / Put OI</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2">
+                  <div className="text-[10px] uppercase text-[var(--text-secondary)]">Call / Put OI</div>
                   <div className="font-mono text-[13px] font-semibold text-[var(--text-primary)] tabular-nums">
                     {fmtNum(chain?.analytics?.call_oi_total, 0)} / {fmtNum(chain?.analytics?.put_oi_total, 0)}
                   </div>
@@ -942,13 +942,13 @@ function OptionsVolatilityPage() {
 
               {/* Charts Grid */}
               <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
                   <div className="mb-1 text-[11px] font-semibold text-[var(--text-primary)]">
                     IV Smile / Skew ({chain?.symbol} · {chain?.selected_expiry})
                   </div>
                   <EChartBox option={ivSmileOption} height={240} />
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
                   <div className="mb-1 text-[11px] font-semibold text-[var(--text-primary)]">
                     Gamma Exposure (GEX) по страйкам
                   </div>
@@ -957,7 +957,7 @@ function OptionsVolatilityPage() {
               </div>
 
               {/* Live DVOL / FRED Volatility Indices Strip */}
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
                 <div className="mb-1.5 text-[11px] font-semibold text-[var(--text-primary)]">
                   Индексы волатильности (Deribit Live DVOL & FRED EOD)
                 </div>
@@ -965,7 +965,7 @@ function OptionsVolatilityPage() {
                   {volIndices.map((vi) => (
                     <div
                       key={vi.code}
-                      className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5"
+                      className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-1.5"
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span className="font-mono text-[10.5px] font-semibold text-[var(--text-primary)]">{vi.code}</span>
@@ -976,7 +976,7 @@ function OptionsVolatilityPage() {
                       </div>
                       <div
                         className={`font-mono text-[10px] tabular-nums ${
-                          vi.change_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                          vi.change_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                         }`}
                       >
                         {vi.change_pct >= 0 ? "+" : ""}
@@ -992,7 +992,7 @@ function OptionsVolatilityPage() {
             <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-2.5">
               {/* 1-Click Templates */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-medium text-[var(--text-muted)]">Шаблоны:</span>
+                <span className="text-[11px] font-medium text-[var(--text-secondary)]">Шаблоны:</span>
                 {[
                   ["long_call", "Long Call"],
                   ["long_put", "Long Put"],
@@ -1006,7 +1006,7 @@ function OptionsVolatilityPage() {
                     key={id}
                     type="button"
                     onClick={() => applyTemplate(id)}
-                    className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                    className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                   >
                     {label}
                   </button>
@@ -1029,7 +1029,7 @@ function OptionsVolatilityPage() {
                       },
                     ])
                   }
-                  className="ht-pressable ml-auto inline-flex items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--accent-blue)]"
+                  className="ht-pressable ml-auto inline-flex items-center gap-1 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-toolbar)] px-2 py-1 text-[11px] font-medium text-[var(--color-primary)]"
                 >
                   <Plus className="size-3.5" /> Нога
                 </button>
@@ -1037,38 +1037,38 @@ function OptionsVolatilityPage() {
 
               {/* Payoff KPIs & Net Greeks */}
               <div className="grid grid-cols-2 gap-1.5 md:grid-cols-6">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
-                  <div className="text-[10px] text-[var(--text-muted)]">Макс. прибыль</div>
-                  <div className="font-mono text-[13px] font-semibold text-[var(--bull)] tabular-nums">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Макс. прибыль</div>
+                  <div className="font-mono text-[13px] font-semibold text-[var(--color-profit)] tabular-nums">
                     {payoff ? fmtUsd(payoff.max_profit) : "—"}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
-                  <div className="text-[10px] text-[var(--text-muted)]">Макс. убыток</div>
-                  <div className="font-mono text-[13px] font-semibold text-[var(--bear)] tabular-nums">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Макс. убыток</div>
+                  <div className="font-mono text-[13px] font-semibold text-[var(--color-loss)] tabular-nums">
                     {payoff ? fmtUsd(payoff.max_loss) : "—"}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
-                  <div className="text-[10px] text-[var(--text-muted)]">Безубыток (BE)</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Безубыток (BE)</div>
                   <div className="font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
                     {payoff?.breakevens?.length ? payoff.breakevens.map((b) => fmtUsd(b, 1)).join(" / ") : "—"}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
-                  <div className="text-[10px] text-[var(--text-muted)]">Net Delta</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Net Delta</div>
                   <div className="font-mono text-[13px] font-semibold text-[var(--text-primary)] tabular-nums">
                     {payoff ? fmtNum(payoff.net_greeks.delta, 3) : "—"}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
-                  <div className="text-[10px] text-[var(--text-muted)]">Theta / день</div>
-                  <div className="font-mono text-[13px] font-semibold text-[var(--accent-amber)] tabular-nums">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Theta / день</div>
+                  <div className="font-mono text-[13px] font-semibold text-[var(--color-warning)] tabular-nums">
                     {payoff ? fmtUsd(payoff.net_greeks.theta, 2) : "—"}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
-                  <div className="text-[10px] text-[var(--text-muted)]">Net Vega / Gamma</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Net Vega / Gamma</div>
                   <div className="font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
                     {payoff ? `${fmtNum(payoff.net_greeks.vega, 2)} / ${fmtNum(payoff.net_greeks.gamma, 4)}` : "—"}
                   </div>
@@ -1076,7 +1076,7 @@ function OptionsVolatilityPage() {
               </div>
 
               {/* Payoff Chart */}
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
                 {payoffLoading && !payoff ? (
                   <TableSkeleton rows={4} columns={4} />
                 ) : (
@@ -1087,7 +1087,7 @@ function OptionsVolatilityPage() {
               {/* Legs Table */}
               <div className="overflow-auto rounded-[4px] border border-[var(--border-subtle)]">
                 <table className="w-full border-collapse text-[11px]">
-                  <thead className="bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
+                  <thead className="bg-[var(--bg-toolbar)] text-[10px] uppercase text-[var(--text-secondary)]">
                     <tr className="border-b border-[var(--border-subtle)]">
                       <th className="px-2 py-1 text-left">Тип</th>
                       <th className="px-2 py-1 text-left">Сторона</th>
@@ -1110,7 +1110,7 @@ function OptionsVolatilityPage() {
                                 prev.map((l) => (l.id === leg.id ? { ...l, option_type: e.target.value as StrategyLeg["option_type"] } : l)),
                               )
                             }
-                            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)]"
+                            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)]"
                           >
                             <option value="call">Call</option>
                             <option value="put">Put</option>
@@ -1125,7 +1125,7 @@ function OptionsVolatilityPage() {
                                 prev.map((l) => (l.id === leg.id ? { ...l, side: e.target.value as "long" | "short" } : l)),
                               )
                             }
-                            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)]"
+                            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)]"
                           >
                             <option value="long">Long</option>
                             <option value="short">Short</option>
@@ -1138,7 +1138,7 @@ function OptionsVolatilityPage() {
                             onChange={(e) =>
                               setLegs((prev) => prev.map((l) => (l.id === leg.id ? { ...l, strike: Number(e.target.value) || 0 } : l)))
                             }
-                            className="w-24 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 text-right text-[11px]"
+                            className="w-24 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-right text-[11px]"
                           />
                         </td>
                         <td className="px-2 py-1 text-right">
@@ -1149,7 +1149,7 @@ function OptionsVolatilityPage() {
                             onChange={(e) =>
                               setLegs((prev) => prev.map((l) => (l.id === leg.id ? { ...l, premium: Number(e.target.value) || 0 } : l)))
                             }
-                            className="w-20 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 text-right text-[11px]"
+                            className="w-20 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-right text-[11px]"
                           />
                         </td>
                         <td className="px-2 py-1 text-right">
@@ -1160,7 +1160,7 @@ function OptionsVolatilityPage() {
                             onChange={(e) =>
                               setLegs((prev) => prev.map((l) => (l.id === leg.id ? { ...l, qty: Math.max(1, Number(e.target.value) || 1) } : l)))
                             }
-                            className="w-16 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 text-right text-[11px]"
+                            className="w-16 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-right text-[11px]"
                           />
                         </td>
                         <td className="px-2 py-1 text-right">
@@ -1170,7 +1170,7 @@ function OptionsVolatilityPage() {
                             onChange={(e) =>
                               setLegs((prev) => prev.map((l) => (l.id === leg.id ? { ...l, iv: Number(e.target.value) || 1 } : l)))
                             }
-                            className="w-16 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 text-right text-[11px]"
+                            className="w-16 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-right text-[11px]"
                           />
                         </td>
                         <td className="px-2 py-1 text-right">
@@ -1180,14 +1180,14 @@ function OptionsVolatilityPage() {
                             onChange={(e) =>
                               setLegs((prev) => prev.map((l) => (l.id === leg.id ? { ...l, dte_days: Math.max(1, Number(e.target.value) || 1) } : l)))
                             }
-                            className="w-14 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 text-right text-[11px]"
+                            className="w-14 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-right text-[11px]"
                           />
                         </td>
                         <td className="px-2 py-1 text-right">
                           <button
                             type="button"
                             onClick={() => setLegs((prev) => prev.filter((l) => l.id !== leg.id))}
-                            className="rounded-[4px] p-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                            className="rounded-[4px] p-1 text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                             title="Удалить ногу"
                           >
                             <Trash2 className="size-3.5" />
@@ -1228,16 +1228,16 @@ function OptionsVolatilityPage() {
               </div>
 
               <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">Bid</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Bid</div>
                   <div className="font-semibold text-[var(--text-primary)]">{fmtUsd(selectedContract.bid)}</div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">Mark</div>
-                  <div className="font-semibold text-[var(--accent-blue)]">{fmtUsd(selectedContract.mark)}</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Mark</div>
+                  <div className="font-semibold text-[var(--color-primary)]">{fmtUsd(selectedContract.mark)}</div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">Ask</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Ask</div>
                   <div className="font-semibold text-[var(--text-primary)]">{fmtUsd(selectedContract.ask)}</div>
                 </div>
               </div>
@@ -1253,16 +1253,16 @@ function OptionsVolatilityPage() {
                 const moneynessPct = spotPx > 0 ? Math.abs(selectedContract.strike - spotPx) / spotPx : 1;
                 const moneyness =
                   moneynessPct <= 0.015
-                    ? { code: "ATM", label: "Около денег (ATM)", color: "var(--accent-amber)" }
+                    ? { code: "ATM", label: "Около денег (ATM)", color: "var(--color-warning)" }
                     : (isCall && selectedContract.strike < spotPx) || (!isCall && selectedContract.strike > spotPx)
-                      ? { code: "ITM", label: "В деньгах (ITM)", color: "var(--bull)" }
-                      : { code: "OTM", label: "Вне денег (OTM)", color: "var(--text-muted)" };
+                      ? { code: "ITM", label: "В деньгах (ITM)", color: "var(--color-profit)" }
+                      : { code: "OTM", label: "Вне денег (OTM)", color: "var(--text-secondary)" };
                 const maxRiskUsd = prem * mult;
 
                 return (
-                  <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                  <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 text-[11px]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                         Расшифровка контракта
                       </span>
                       <span
@@ -1278,37 +1278,37 @@ function OptionsVolatilityPage() {
                         : `Ставка на падение / хедж ${selectedContract.underlying}: для прибыли цена к ${selectedContract.expiration_date} должна быть ниже ${fmtUsd(breakeven, 2)} (${distPct >= 0 ? "+" : ""}${distPct.toFixed(1)}% от спота).`}
                     </p>
                     <div className="grid grid-cols-2 gap-y-1 border-t border-[var(--border-subtle)] pt-1.5 font-mono tabular-nums">
-                      <span className="text-[var(--text-muted)]">Точка безубыточности</span>
+                      <span className="text-[var(--text-secondary)]">Точка безубыточности</span>
                       <span className="text-right font-semibold text-[var(--text-primary)]">
                         {fmtUsd(breakeven, 2)} ({distPct >= 0 ? "+" : ""}
                         {distPct.toFixed(1)}%)
                       </span>
-                      <span className="text-[var(--text-muted)]">Макс. риск (Long × {mult})</span>
-                      <span className="text-right font-semibold text-[var(--bear)]">{fmtUsd(maxRiskUsd, 2)}</span>
+                      <span className="text-[var(--text-secondary)]">Макс. риск (Long × {mult})</span>
+                      <span className="text-right font-semibold text-[var(--color-loss)]">{fmtUsd(maxRiskUsd, 2)}</span>
                     </div>
                   </div>
                 );
               })()}
 
               {/* All 5 Greeks */}
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
-                <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2.5">
+                <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                   Греки (Black-Scholes-Merton)
                 </div>
                 <div className="grid grid-cols-2 gap-y-1 font-mono text-[11px] tabular-nums">
-                  <span className="text-[var(--text-muted)]">Delta (Δ)</span>
+                  <span className="text-[var(--text-secondary)]">Delta (Δ)</span>
                   <span className="text-right font-semibold text-[var(--text-primary)]">{fmtNum(selectedContract.delta, 4)}</span>
-                  <span className="text-[var(--text-muted)]">Gamma (Γ)</span>
+                  <span className="text-[var(--text-secondary)]">Gamma (Γ)</span>
                   <span className="text-right text-[var(--text-primary)]">{fmtNum(selectedContract.gamma, 5)}</span>
-                  <span className="text-[var(--text-muted)]">Theta (Θ / день)</span>
-                  <span className="text-right text-[var(--bear)]">{fmtUsd(selectedContract.theta, 3)}</span>
-                  <span className="text-[var(--text-muted)]">Vega (ν / 1%)</span>
+                  <span className="text-[var(--text-secondary)]">Theta (Θ / день)</span>
+                  <span className="text-right text-[var(--color-loss)]">{fmtUsd(selectedContract.theta, 3)}</span>
+                  <span className="text-[var(--text-secondary)]">Vega (ν / 1%)</span>
                   <span className="text-right text-[var(--text-primary)]">{fmtNum(selectedContract.vega, 4)}</span>
-                  <span className="text-[var(--text-muted)]">Rho (ρ / 1%)</span>
+                  <span className="text-[var(--text-secondary)]">Rho (ρ / 1%)</span>
                   <span className="text-right text-[var(--text-primary)]">{fmtNum(selectedContract.rho, 4)}</span>
-                  <span className="text-[var(--text-muted)]">IV %</span>
-                  <span className="text-right font-semibold text-[var(--accent-amber)]">{fmtNum(selectedContract.iv, 2)}%</span>
-                  <span className="text-[var(--text-muted)]">Безубыток</span>
+                  <span className="text-[var(--text-secondary)]">IV %</span>
+                  <span className="text-right font-semibold text-[var(--color-warning)]">{fmtNum(selectedContract.iv, 2)}%</span>
+                  <span className="text-[var(--text-secondary)]">Безубыток</span>
                   <span className="text-right font-semibold text-[var(--text-primary)]">
                     {fmtUsd(
                       selectedContract.option_type === "call"
@@ -1323,7 +1323,7 @@ function OptionsVolatilityPage() {
                 <button
                   type="button"
                   onClick={() => handleAddContractToBuilder(selectedContract, "long")}
-                  className="ht-pressable w-full rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 py-1.5 text-[11.5px] font-medium text-white"
+                  className="ht-pressable w-full rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 py-1.5 text-[11.5px] font-medium text-white"
                 >
                   Добавить в конструктор стратегий
                 </button>
@@ -1335,7 +1335,7 @@ function OptionsVolatilityPage() {
                     setAddSide("long");
                     setPortfolioModalOpen(true);
                   }}
-                  className="ht-pressable w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                  className="ht-pressable w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
                 >
                   Добавить в портфель
                 </button>
@@ -1363,7 +1363,7 @@ function OptionsVolatilityPage() {
           }}
         >
           <div>
-            <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Счёт (Брокер)</label>
+            <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Счёт (Брокер)</label>
             <DropSelect
               value={targetPortfolioId}
               onValueChange={setTargetPortfolioId}
@@ -1376,7 +1376,7 @@ function OptionsVolatilityPage() {
           </div>
           <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Сторона</label>
+              <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Сторона</label>
               <DropSelect
                 value={addSide}
                 onValueChange={(v) => setAddSide(v as "long" | "short")}
@@ -1387,33 +1387,33 @@ function OptionsVolatilityPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Контрактов</label>
+              <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Контрактов</label>
               <input
                 type="number"
                 min="0.01"
                 step="1"
                 value={addQty}
                 onChange={(e) => setAddQty(e.target.value)}
-                className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 font-mono text-[12px] tabular-nums"
+                className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[12px] tabular-nums"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Премия ($)</label>
+              <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Премия ($)</label>
               <input
                 type="number"
                 step="0.01"
                 value={addPremium}
                 onChange={(e) => setAddPremium(e.target.value)}
-                className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 font-mono text-[12px] tabular-nums"
+                className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[12px] tabular-nums"
               />
             </div>
           </div>
-          {addMsg ? <div className="text-[11px] text-[var(--bull)]">{addMsg}</div> : null}
+          {addMsg ? <div className="text-[11px] text-[var(--color-profit)]">{addMsg}</div> : null}
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={() => setPortfolioModalOpen(false)}
-              className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1 text-[11.5px]"
+              className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-1 text-[11.5px]"
             >
               Отмена
             </button>
@@ -1421,7 +1421,7 @@ function OptionsVolatilityPage() {
               type="button"
               disabled={addSaving || !targetPortfolioId}
               onClick={() => void handleSaveToPortfolio()}
-              className="rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 py-1 text-[11.5px] font-medium text-white disabled:opacity-50"
+              className="rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 py-1 text-[11.5px] font-medium text-white disabled:opacity-50"
             >
               {addSaving ? "Сохранение..." : "Сохранить (⌘Enter)"}
             </button>

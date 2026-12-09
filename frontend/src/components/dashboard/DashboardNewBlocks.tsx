@@ -42,23 +42,23 @@ export function HighImpactTimerWidget({ events, nowMs }: { events: HighImpactEve
     .slice(0, 3);
 
   return (
-    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="mb-2 flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-          <Clock className="size-3.5 text-[var(--accent-amber)]" />
+        <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+          <Clock className="size-3.5 text-[var(--color-warning)]" />
           Ближайшие High-Impact
         </span>
         <button
           type="button"
           onClick={() => void navigate({ to: "/calendars" as never })}
-          className="text-[10px] font-medium text-[var(--accent-blue)] hover:underline"
+          className="text-[10px] font-medium text-[var(--color-primary)] hover:underline"
         >
           Календарь →
         </button>
       </div>
 
       {upcoming.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center text-[11px] text-[var(--text-muted)]">
+        <div className="flex flex-1 items-center justify-center text-[11px] text-[var(--text-secondary)]">
           Сегодня High-Impact релизов больше нет
         </div>
       ) : (
@@ -77,11 +77,11 @@ export function HighImpactTimerWidget({ events, nowMs }: { events: HighImpactEve
                 key={ev.id}
                 type="button"
                 onClick={() => void navigate({ to: "/calendars" as never })}
-                className="flex w-full items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 text-left text-[11px] transition-colors hover:border-[var(--border-strong)]"
+                className="flex w-full items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5 text-left text-[11px] transition-colors hover:border-[var(--border-active)]"
               >
                 <div className="min-w-0">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--text-primary)]">
+                    <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--text-primary)]">
                       {ev.currency || "USD"}
                     </span>
                     <span className="truncate font-medium text-[var(--text-primary)]">
@@ -91,12 +91,12 @@ export function HighImpactTimerWidget({ events, nowMs }: { events: HighImpactEve
                       )}
                     </span>
                   </div>
-                  <div className="mt-0.5 font-mono text-[9.5px] text-[var(--text-muted)] tabular-nums">
+                  <div className="mt-0.5 font-mono text-[9.5px] text-[var(--text-secondary)] tabular-nums">
                     {evTime}
                     {ev.source ? ` · ${ev.source}` : ""}
                   </div>
                 </div>
-                <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--accent-amber)] tabular-nums">
+                <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--color-warning)] tabular-nums">
                   {formatLiveCountdown(ev.event_time, nowMs)}
                 </span>
               </button>
@@ -150,14 +150,14 @@ export function TotalNetWorthGuardWidget({
   const ddRatio = Math.min(100, (dayDdPct / dailyDdLimitPct) * 100);
 
   return (
-    <div className="flex h-full flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="flex h-full flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div>
         <div className="mb-1 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            <Wallet className="size-3.5 text-[var(--accent-blue)]" />
+          <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+            <Wallet className="size-3.5 text-[var(--color-primary)]" />
             Совокупный капитал
           </span>
-          <span className="font-mono text-[10px] text-[var(--text-muted)]">USD</span>
+          <span className="font-mono text-[10px] text-[var(--text-secondary)]">USD</span>
         </div>
         <div className="font-mono text-[18px] font-bold text-[var(--text-primary)] tabular-nums">
           <AnimatedNumber value={totalNetWorth} format={(v) => formatUsd(v, 2, privacyMode)} />
@@ -171,24 +171,24 @@ export function TotalNetWorthGuardWidget({
 
       <div className="mt-2.5 space-y-1 border-t border-[var(--border-subtle)] pt-2">
         <div className="flex items-center justify-between font-mono text-[10px] tabular-nums">
-          <span className="text-[var(--text-muted)]">Daily DD Guard</span>
-          <span style={{ color: dayDdPct >= dailyDdLimitPct * 0.7 ? "var(--bear)" : "var(--text-primary)" }}>
+          <span className="text-[var(--text-secondary)]">Daily DD Guard</span>
+          <span style={{ color: dayDdPct >= dailyDdLimitPct * 0.7 ? "var(--color-loss)" : "var(--text-primary)" }}>
             -{dayDdPct.toFixed(2)}% / -{dailyDdLimitPct.toFixed(1)}%
           </span>
         </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+        <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-toolbar)]">
           <div
-            className="h-full transition-[width,background-color] duration-[280ms] ease-[var(--ease-pro)]"
+            className="h-full transition-[width,background-color] duration-[280ms] ease-[var(--ease-standard)]"
             style={{
               width: `${ddRatio}%`,
               backgroundColor:
-                ddRatio >= 75 ? "var(--bear)" : ddRatio >= 40 ? "var(--accent-amber)" : "var(--bull)",
+                ddRatio >= 75 ? "var(--color-loss)" : ddRatio >= 40 ? "var(--color-warning)" : "var(--color-profit)",
             }}
           />
         </div>
         <div className="flex items-center justify-between font-mono text-[10px] tabular-nums">
-          <span className="text-[var(--text-muted)]">PnL сегодня (00:00 UTC)</span>
-          <span style={{ color: todayPnlUsd >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="text-[var(--text-secondary)]">PnL сегодня (00:00 UTC)</span>
+          <span style={{ color: todayPnlUsd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             <AnimatedNumber value={todayPnlUsd} format={(v) => formatSignedUsd(v, 2, privacyMode)} />
           </span>
         </div>
@@ -269,23 +269,23 @@ export function HotSignalsWidget({
   const combined = [...arbSignals, ...moverSignals].slice(0, 4);
 
   return (
-    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="mb-2 flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-          <Activity className="size-3.5 text-[var(--bull)]" />
+        <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+          <Activity className="size-3.5 text-[var(--color-profit)]" />
           Горячие сигналы сейчас
         </span>
         <button
           type="button"
           onClick={() => void navigate({ to: "/stat-arb" as never })}
-          className="text-[10px] font-medium text-[var(--accent-blue)] hover:underline"
+          className="text-[10px] font-medium text-[var(--color-primary)] hover:underline"
         >
           Сканер →
         </button>
       </div>
 
       {combined.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center text-[11px] text-[var(--text-muted)]">
+        <div className="flex flex-1 items-center justify-center text-[11px] text-[var(--text-secondary)]">
           Нет экстремальных сигналов (|Z| ≥ 2.0)
         </div>
       ) : (
@@ -295,17 +295,17 @@ export function HotSignalsWidget({
               key={sig.id}
               type="button"
               onClick={() => void navigate({ to: sig.href as never })}
-              className="flex w-full items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 text-left text-[11px] transition-colors hover:border-[var(--border-strong)]"
+              className="flex w-full items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5 text-left text-[11px] transition-colors hover:border-[var(--border-active)]"
             >
               <div className="flex items-center gap-1.5">
-                <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1 py-0.5 text-[9.5px] font-semibold text-[var(--text-muted)]">
+                <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 py-0.5 text-[9.5px] font-semibold text-[var(--text-secondary)]">
                   {sig.tag}
                 </span>
                 <span className="font-mono font-semibold text-[var(--text-primary)]">{sig.label}</span>
               </div>
               <span
                 className="font-mono text-[11px] font-semibold tabular-nums"
-                style={{ color: sig.positive ? "var(--bull)" : "var(--bear)" }}
+                style={{ color: sig.positive ? "var(--color-profit)" : "var(--color-loss)" }}
               >
                 {sig.metric}
               </span>
@@ -333,36 +333,36 @@ export function OpenRiskGuardWidget({
   const estRiskSlUsd = Math.abs(Math.min(0, floatingPnlUsd));
 
   return (
-    <div className="flex h-full flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="flex h-full flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-          <ShieldAlert className="size-3.5 text-[var(--bear)]" />
+        <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+          <ShieldAlert className="size-3.5 text-[var(--color-loss)]" />
           Контроль открытого риска
         </span>
-        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)] tabular-nums">
+        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)] tabular-nums">
           Позиций: {openPositionsCount}
         </span>
       </div>
 
-      <div className="mt-2 divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] font-mono text-[11px] tabular-nums">
+      <div className="mt-2 divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] font-mono text-[11px] tabular-nums">
         <div className="flex items-center justify-between px-2.5 py-1.5">
-          <span className="font-sans text-[var(--text-muted)]">Плавающий PnL</span>
-          <span style={{ color: floatingPnlUsd >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-sans text-[var(--text-secondary)]">Плавающий PnL</span>
+          <span style={{ color: floatingPnlUsd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             <AnimatedNumber value={floatingPnlUsd} format={(v) => formatSignedUsd(v, 2, privacyMode)} />
           </span>
         </div>
         <div className="flex items-center justify-between px-2.5 py-1.5">
-          <span className="font-sans text-[var(--text-muted)]">Текущий риск</span>
+          <span className="font-sans text-[var(--text-secondary)]">Текущий риск</span>
           <span className="text-[var(--text-primary)]">
             <AnimatedNumber value={estRiskSlUsd} format={(v) => formatUsd(v, 2, privacyMode)} /> ({riskPct.toFixed(2)}%)
           </span>
         </div>
         <div className="flex items-center justify-between px-2.5 py-1.5">
-          <span className="font-sans text-[var(--text-muted)]">Статус риска</span>
+          <span className="font-sans text-[var(--text-secondary)]">Статус риска</span>
           <span
             style={{
               color:
-                riskPct >= 2.5 ? "var(--bear)" : riskPct >= 1.0 ? "var(--accent-amber)" : "var(--bull)",
+                riskPct >= 2.5 ? "var(--color-loss)" : riskPct >= 1.0 ? "var(--color-warning)" : "var(--color-profit)",
             }}
           >
             {riskPct >= 2.5 ? "Высокий" : riskPct >= 1.0 ? "Умеренный" : "Норма"}

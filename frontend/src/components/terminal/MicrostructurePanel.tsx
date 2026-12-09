@@ -529,10 +529,10 @@ export function MicrostructurePanel({
     const readPalette = () => {
       const cs = getComputedStyle(document.documentElement);
       return {
-        bull: cs.getPropertyValue("--bull").trim() || "#00D488",
-        bear: cs.getPropertyValue("--bear").trim() || "#FF4757",
+        bull: cs.getPropertyValue("--color-profit").trim() || "#00D488",
+        bear: cs.getPropertyValue("--color-loss").trim() || "#FF4757",
         borderCol: cs.getPropertyValue("--border-subtle").trim() || "#1E2634",
-        textMuted: cs.getPropertyValue("--text-muted").trim() || "#848E9C",
+        textMuted: cs.getPropertyValue("--text-secondary").trim() || "#848E9C",
       };
     };
     let palette = readPalette();
@@ -766,10 +766,10 @@ export function MicrostructurePanel({
   }, [rawAsks, rawBids, serverSpread]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-panel)] font-sans">
+    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-surface)] font-sans">
       {/* TOP HALF (58%): SYMMETRIC DOM / TAPE / LIQUIDATIONS */}
       <div className="flex min-h-0 flex-[58] flex-col border-b border-[var(--border-subtle)]">
-        <div className="flex h-8 shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2">
+        <div className="flex h-8 shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2">
           <div className="flex h-full min-w-0 items-center gap-3 overflow-x-auto">
             {(
               [
@@ -782,10 +782,10 @@ export function MicrostructurePanel({
                 key={tab.id}
                 type="button"
                 onClick={() => setTopTab(tab.id)}
-                className={`flex h-full shrink-0 items-center whitespace-nowrap border-b-2 text-[11px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+                className={`flex h-full shrink-0 items-center whitespace-nowrap border-b-2 text-[11px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                   topTab === tab.id
-                    ? "border-[var(--accent-blue)] text-[var(--text-primary)]"
-                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                    ? "border-[var(--color-primary)] text-[var(--text-primary)]"
+                    : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
                 }`}
               >
                 {tab.label}
@@ -807,7 +807,7 @@ export function MicrostructurePanel({
           <div className="pro-scroll min-h-0 flex-1 overflow-y-auto px-2 py-1 text-[11px] tabular-nums">
             {topTab === "tape" ? (
               <div>
-                <div className="sticky top-0 grid grid-cols-3 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] pb-1 text-[10px] text-[var(--text-muted)]">
+                <div className="sticky top-0 grid grid-cols-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pb-1 text-[10px] text-[var(--text-secondary)]">
                   <span className="text-left">Время</span>
                   <span className="text-right">Цена</span>
                   <span className="text-right">Объём</span>
@@ -816,22 +816,22 @@ export function MicrostructurePanel({
                   <div className="space-y-1 py-1">
                     {Array.from({ length: 8 }).map((_, i) => (
                       <div key={`tape-sk-${i}`} className="grid h-6 grid-cols-3 items-center gap-2">
-                        <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                        <div className="ml-auto h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                        <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                        <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+                        <div className="ml-auto h-2.5 w-14 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+                        <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
                       </div>
                     ))}
                   </div>
                 ) : tapeRows.length === 0 ? (
-                  <div className="py-6 text-center text-[10px] text-[var(--text-muted)]">Нет тиков в потоке</div>
+                  <div className="py-6 text-center text-[10px] text-[var(--text-secondary)]">Нет тиков в потоке</div>
                 ) : (
                   tapeRows.map((t, idx) => (
                     <div
                       key={`${t.ts}-${idx}`}
-                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
+                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 transition-colors duration-[120ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]"
                     >
-                      <span className="text-left text-[var(--text-muted)]">{formatUtcTime(t.ts)}</span>
-                      <span className={`text-right ${t.side === "buy" ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                      <span className="text-left text-[var(--text-secondary)]">{formatUtcTime(t.ts)}</span>
+                      <span className={`text-right ${t.side === "buy" ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                         {formatPrice(t.side === "buy" ? t.ask : t.bid)}
                       </span>
                       <span className="text-right text-[var(--text-primary)]">{formatDynamicVolume(t.qty)}</span>
@@ -841,26 +841,26 @@ export function MicrostructurePanel({
               </div>
             ) : (
               <div>
-                <div className="sticky top-0 grid grid-cols-3 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] pb-1 text-[10px] text-[var(--text-muted)]">
+                <div className="sticky top-0 grid grid-cols-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pb-1 text-[10px] text-[var(--text-secondary)]">
                   <span className="text-left">Сторона</span>
                   <span className="text-right">Цена</span>
                   <span className="text-right">Объём USD</span>
                 </div>
                 {liquidations.length === 0 ? (
-                  <div className="py-6 text-center text-[10px] text-[var(--text-muted)]">
+                  <div className="py-6 text-center text-[10px] text-[var(--text-secondary)]">
                     Нет крупных ликвидаций по {canonSym}
                   </div>
                 ) : (
                   liquidations.map((liq, idx) => (
                     <div
                       key={`${liq.ts_ms}-${idx}`}
-                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
+                      className="grid h-6 grid-cols-3 items-center border-b border-[var(--border-subtle)]/40 transition-colors duration-[120ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]"
                     >
-                      <span className={liq.side === "BUY" ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+                      <span className={liq.side === "BUY" ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}>
                         {liq.side === "BUY" ? "SHORT LIQ" : "LONG LIQ"}
                       </span>
                       <span className="text-right text-[var(--text-primary)]">{formatPrice(liq.price)}</span>
-                      <span className="text-right text-[var(--accent-amber)]">${formatDynamicVolume(liq.usd_value)}</span>
+                      <span className="text-right text-[var(--color-warning)]">${formatDynamicVolume(liq.usd_value)}</span>
                     </div>
                   ))
                 )}
@@ -871,14 +871,14 @@ export function MicrostructurePanel({
       </div>
 
       {/* BOTTOM HALF (42%): SMOOTH 60-FPS CANVAS TICK CHART (10 | 50 | 100 | 250) */}
-      <div className="flex min-h-0 flex-[42] flex-col bg-[var(--bg-panel)]">
-        <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2">
+      <div className="flex min-h-0 flex-[42] flex-col bg-[var(--bg-surface)]">
+        <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2">
           <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
             <span className="text-[11px] font-medium text-[var(--text-primary)]">Тиковый график</span>
-            <span className="text-[10px] font-semibold text-[var(--bull)]">Bid</span>
-            <span className="text-[10px] font-semibold text-[var(--bear)]">Ask</span>
+            <span className="text-[10px] font-semibold text-[var(--color-profit)]">Bid</span>
+            <span className="text-[10px] font-semibold text-[var(--color-loss)]">Ask</span>
             {marketClosedSession && hasTicks ? (
-              <span className="truncate rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1 py-0.5 text-[9px] text-[var(--text-muted)]">
+              <span className="truncate rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 py-0.5 text-[9px] text-[var(--text-secondary)]">
                 Рынок закрыт · последняя сессия
               </span>
             ) : null}
@@ -893,10 +893,10 @@ export function MicrostructurePanel({
                   dirtyRef.current = true;
                   setTickWindow(w);
                 }}
-                className={`h-5 rounded-[2px] px-1.5 text-[10px] font-semibold transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+                className={`h-5 rounded-[2px] px-1.5 text-[10px] font-semibold transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                   tickWindow === w
-                    ? "border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--accent-blue)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                    ? "border border-[var(--border-active)] bg-[var(--bg-surface)] text-[var(--color-primary)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
                 }`}
               >
                 {w}
@@ -908,17 +908,17 @@ export function MicrostructurePanel({
         <div className="relative min-h-0 flex-1 overflow-hidden p-1">
           <canvas ref={canvasRef} className="block h-full w-full select-none" />
           {sourceSwitching || (loadingHydrate && !hasTicks) || !hasTicks ? (
-            <div className="absolute inset-0 flex h-full w-full items-center gap-2 bg-[var(--bg-panel)] px-2 py-3">
+            <div className="absolute inset-0 flex h-full w-full items-center gap-2 bg-[var(--bg-surface)] px-2 py-3">
               <div className="flex h-full flex-1 flex-col justify-between">
                 <div className="h-px w-full bg-[var(--border-subtle)]/60" />
-                <div className="h-6 w-full rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                <div className="h-6 w-full rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
                 <div className="h-px w-full bg-[var(--border-subtle)]/60" />
-                <div className="h-4 w-3/4 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                <div className="h-4 w-3/4 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
                 <div className="h-px w-full bg-[var(--border-subtle)]/60" />
               </div>
               <div className="flex h-full w-12 shrink-0 flex-col justify-center gap-2">
-                <div className="h-3.5 w-full rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                <div className="h-3.5 w-full rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                <div className="h-3.5 w-full rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+                <div className="h-3.5 w-full rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
               </div>
             </div>
           ) : null}
@@ -946,7 +946,7 @@ const OrderbookDomView = memo(function OrderbookDomView({
   return (
     /* Dense institutional DOM: fixed slot keys (zero mount/unmount thrash) + GPU scaleX depth bars */
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-2 py-1 font-mono text-[11px] tabular-nums">
-      <div className="grid shrink-0 grid-cols-3 border-b border-[var(--border-subtle)] pb-1 text-[10px] font-sans text-[var(--text-muted)]">
+      <div className="grid shrink-0 grid-cols-3 border-b border-[var(--border-subtle)] pb-1 text-[10px] font-sans text-[var(--text-secondary)]">
         <span className="pl-1 text-left">Цена</span>
         <span className="text-right">Объём</span>
         <span className="pr-1 text-right">Сумм.</span>
@@ -957,9 +957,9 @@ const OrderbookDomView = memo(function OrderbookDomView({
         {sourceSwitching || asksWithCum.length === 0 ? (
           Array.from({ length: 6 }).map((_, i) => (
             <div key={`ask-sk-${i}`} className="grid h-[19px] shrink-0 grid-cols-3 items-center gap-2 px-1">
-              <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-              <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-              <div className="ml-auto h-2.5 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+              <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+              <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+              <div className="ml-auto h-2.5 w-12 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
             </div>
           ))
         ) : (
@@ -968,13 +968,13 @@ const OrderbookDomView = memo(function OrderbookDomView({
             return (
               <div
                 key={`a-slot-${idx}`}
-                className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
+                className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]"
               >
                 <div
-                  className="pointer-events-none absolute inset-0 origin-left bg-[var(--bear-bg)] opacity-70 will-change-transform transition-transform duration-[80ms] ease-out"
+                  className="pointer-events-none absolute inset-0 origin-left bg-[var(--bg-flash-down)] opacity-70 will-change-transform transition-transform duration-[80ms] ease-out"
                   style={{ transform: `scaleX(${ratio})` }}
                 />
-                <span className="relative z-10 text-left text-[var(--bear)]">{formatPrice(row.price)}</span>
+                <span className="relative z-10 text-left text-[var(--color-loss)]">{formatPrice(row.price)}</span>
                 <span className="relative z-10 text-right text-[var(--text-primary)]">{formatDynamicVolume(row.qty)}</span>
                 <span className="relative z-10 text-right text-[var(--text-secondary)]">{formatDynamicVolume(row.cum)}</span>
               </div>
@@ -984,8 +984,8 @@ const OrderbookDomView = memo(function OrderbookDomView({
       </div>
 
       {/* SPREAD DIVIDER */}
-      <div className="my-1 flex shrink-0 items-center justify-between whitespace-nowrap border-y border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px]">
-        <span className="font-sans text-[var(--text-muted)]">Спред</span>
+      <div className="my-1 flex shrink-0 items-center justify-between whitespace-nowrap border-y border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[10px]">
+        <span className="font-sans text-[var(--text-secondary)]">Спред</span>
         <span className="font-semibold text-[var(--text-primary)]">
           {formatSpreadUsd(spreadUsd)}{" "}
           <span className="font-normal text-[var(--text-secondary)]">
@@ -999,9 +999,9 @@ const OrderbookDomView = memo(function OrderbookDomView({
         {sourceSwitching || bidsWithCum.length === 0 ? (
           Array.from({ length: 6 }).map((_, i) => (
             <div key={`bid-sk-${i}`} className="grid h-[19px] shrink-0 grid-cols-3 items-center gap-2 px-1">
-              <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-              <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-              <div className="ml-auto h-2.5 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+              <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+              <div className="ml-auto h-2.5 w-10 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+              <div className="ml-auto h-2.5 w-12 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
             </div>
           ))
         ) : (
@@ -1010,13 +1010,13 @@ const OrderbookDomView = memo(function OrderbookDomView({
             return (
               <div
                 key={`b-slot-${idx}`}
-                className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]"
+                className="relative grid h-[19px] shrink-0 grid-cols-3 items-center overflow-hidden rounded-[2px] px-1.5 transition-colors duration-[120ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]"
               >
                 <div
-                  className="pointer-events-none absolute inset-0 origin-left bg-[var(--bull-bg)] opacity-70 will-change-transform transition-transform duration-[80ms] ease-out"
+                  className="pointer-events-none absolute inset-0 origin-left bg-[var(--bg-flash-up)] opacity-70 will-change-transform transition-transform duration-[80ms] ease-out"
                   style={{ transform: `scaleX(${ratio})` }}
                 />
-                <span className="relative z-10 text-left text-[var(--bull)]">{formatPrice(row.price)}</span>
+                <span className="relative z-10 text-left text-[var(--color-profit)]">{formatPrice(row.price)}</span>
                 <span className="relative z-10 text-right text-[var(--text-primary)]">{formatDynamicVolume(row.qty)}</span>
                 <span className="relative z-10 text-right text-[var(--text-secondary)]">{formatDynamicVolume(row.cum)}</span>
               </div>

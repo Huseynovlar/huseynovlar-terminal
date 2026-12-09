@@ -91,10 +91,10 @@ export function SplitViewInspector({
       )}
     >
       {/* Sticky Header: left min-w-0 flex-1 truncate + shrink-0 badge; right shrink-0 controls */}
-      <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 min-w-0">
+      <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2 min-w-0">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           {icon ? (
-            <span className="shrink-0 text-[var(--accent-blue)]">{icon}</span>
+            <span className="shrink-0 text-[var(--color-primary)]">{icon}</span>
           ) : cleanAsset ? (
             <AssetIcon symbol={cleanAsset} size={20} />
           ) : null}
@@ -107,7 +107,7 @@ export function SplitViewInspector({
                 {title}
               </h3>
               {badge ? (
-                <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums">
+                <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums">
                   {badge}
                 </span>
               ) : null}
@@ -115,7 +115,7 @@ export function SplitViewInspector({
             {subtitle ? (
               <p
                 title={typeof subtitle === "string" ? subtitle : undefined}
-                className="truncate text-[10.5px] text-[var(--text-muted)]"
+                className="truncate text-[10.5px] text-[var(--text-secondary)]"
               >
                 {subtitle}
               </p>
@@ -130,7 +130,7 @@ export function SplitViewInspector({
             onClick={onClose}
             aria-label="Закрыть инспектор"
             title="Закрыть (Esc)"
-            className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+            className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
           >
             <X className="size-3.5" />
           </button>
@@ -147,13 +147,13 @@ export function SplitViewInspector({
 
       {/* Footer / Asset Terminal CTA */}
       {(footer || showAssetFooterBtn) && (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2">
           <div className="flex min-w-0 flex-1 items-center gap-2">{footer}</div>
           {showAssetFooterBtn ? (
             <button
               type="button"
               onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: cleanAsset } })}
-              className="ht-pressable ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+              className="ht-pressable ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
             >
               <span>{assetButtonLabel}</span>
               <ArrowUpRight className="size-3.5" />

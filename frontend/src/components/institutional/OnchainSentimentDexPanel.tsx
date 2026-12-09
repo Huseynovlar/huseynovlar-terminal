@@ -104,7 +104,7 @@ export function OnchainSentimentDexPanel({ period = "90D" }: { period?: string }
         sortable: true,
         accessor: (p) => `${p.dex} ${p.chain}`,
         render: (p) => (
-          <span className="text-[11px] text-[var(--text-muted)]">
+          <span className="text-[11px] text-[var(--text-secondary)]">
             {p.dex} · {p.chain}
           </span>
         ),
@@ -148,7 +148,7 @@ export function OnchainSentimentDexPanel({ period = "90D" }: { period?: string }
         sortable: true,
         accessor: (p) => p.change_24h_pct,
         render: (p) => (
-          <span className={`font-mono font-semibold tabular-nums ${p.change_24h_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+          <span className={`font-mono font-semibold tabular-nums ${p.change_24h_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
             {p.change_24h_pct >= 0 ? "+" : ""}
             {p.change_24h_pct.toFixed(2)}%
           </span>
@@ -173,22 +173,22 @@ export function OnchainSentimentDexPanel({ period = "90D" }: { period?: string }
   if (!data) return null;
 
   const fg = data.fear_greed.value;
-  const fgColor = fg <= 25 ? "text-[var(--bear)]" : fg >= 75 ? "text-[var(--bull)]" : "text-[var(--accent-amber)]";
+  const fgColor = fg <= 25 ? "text-[var(--color-loss)]" : fg >= 75 ? "text-[var(--color-profit)]" : "text-[var(--color-warning)]";
 
   return (
     <section className="grid grid-cols-1 items-stretch gap-3 border-t border-[var(--border-subtle)] pt-3 lg:grid-cols-12">
-      <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+      <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div>
             <div className="text-[12px] font-semibold text-[var(--text-primary)]">
               Крипто-сентимент Fear & Greed (Alternative.me)
             </div>
-            <div className="text-[11px] text-[var(--text-muted)]">
+            <div className="text-[11px] text-[var(--text-secondary)]">
               Индекс:{" "}
               <span className={`font-mono text-[13px] font-bold tabular-nums ${fgColor}`}>{fg}/100</span> ({data.fear_greed.label})
             </div>
           </div>
-          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
             {horizon}
           </span>
         </div>
@@ -211,7 +211,7 @@ export function OnchainSentimentDexPanel({ period = "90D" }: { period?: string }
               <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                 Радар горячих DEX-пар и ликвидности (DEX Screener)
               </span>
-              <span className="font-mono text-[10px] text-[var(--text-muted)]">{data.dex_radar.length} пар · 24ч</span>
+              <span className="font-mono text-[10px] text-[var(--text-secondary)]">{data.dex_radar.length} пар · 24ч</span>
             </div>
           }
           onRowClick={(p) => void navigate({ to: "/markets/$symbol", params: { symbol: extractBaseSymbol(p.pair) } })}

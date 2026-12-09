@@ -226,8 +226,8 @@ export function WorkspacesBar({ dockOpen, onSetDockOpen }: WorkspacesBarProps) {
               title={`${bm.name} (Alt+${idx + 1} · ПКМ для управления)`}
               className={`ht-pressable inline-flex h-8 max-w-[132px] items-center gap-1 rounded-[4px] border px-2 text-[11px] font-medium transition-colors ${
                 active
-                  ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
               }`}
             >
               <span className="truncate">{bm.name}</span>
@@ -240,7 +240,7 @@ export function WorkspacesBar({ dockOpen, onSetDockOpen }: WorkspacesBarProps) {
             type="button"
             onClick={handleSaveCurrent}
             title="Сохранить текущий экран в закладки (+)"
-            className="ht-pressable inline-flex size-8 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="ht-pressable inline-flex size-8 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
           >
             <Plus className="size-3.5" />
           </button>
@@ -257,7 +257,7 @@ export function WorkspacesBar({ dockOpen, onSetDockOpen }: WorkspacesBarProps) {
             <button
               type="button"
               onClick={() => setRenameTarget(null)}
-              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] text-[var(--text-secondary)]"
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] text-[var(--text-secondary)]"
             >
               Отмена
             </button>
@@ -265,7 +265,7 @@ export function WorkspacesBar({ dockOpen, onSetDockOpen }: WorkspacesBarProps) {
               type="button"
               disabled={!renameDraft.trim()}
               onClick={commitRename}
-              className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-45"
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white disabled:opacity-45"
             >
               Сохранить
             </button>
@@ -280,7 +280,7 @@ export function WorkspacesBar({ dockOpen, onSetDockOpen }: WorkspacesBarProps) {
             if (e.key === "Enter") commitRename();
           }}
           placeholder="Название закладки…"
-          className="h-8 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+          className="h-8 w-full rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
         />
       </TerminalModal>
 

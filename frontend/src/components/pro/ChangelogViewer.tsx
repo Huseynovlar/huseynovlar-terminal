@@ -403,12 +403,12 @@ function ReleaseBlock({
   const labels = SECTION_LABELS[lang];
   const loc = release.locales[lang] ?? release.locales.ru;
   const userSections: Array<{ key: keyof ChangelogLocaleBlock; title: string; items: string[]; icon: typeof Sparkles; tone: string }> = [
-    { key: "features", title: labels.features, items: loc.features, icon: Sparkles, tone: "text-[var(--accent-blue)]" },
-    { key: "improvements", title: labels.improvements, items: loc.improvements, icon: Zap, tone: "text-[var(--bull)]" },
+    { key: "features", title: labels.features, items: loc.features, icon: Sparkles, tone: "text-[var(--color-primary)]" },
+    { key: "improvements", title: labels.improvements, items: loc.improvements, icon: Zap, tone: "text-[var(--color-profit)]" },
   ];
   const techSections: Array<{ key: keyof ChangelogLocaleBlock; title: string; items: string[]; icon: typeof Sparkles; tone: string }> = [
-    { key: "fixes", title: labels.fixes, items: loc.fixes, icon: Wrench, tone: "text-[var(--accent-amber)]" },
-    { key: "security", title: labels.security, items: loc.security, icon: Shield, tone: "text-[var(--bear)]" },
+    { key: "fixes", title: labels.fixes, items: loc.fixes, icon: Wrench, tone: "text-[var(--color-warning)]" },
+    { key: "security", title: labels.security, items: loc.security, icon: Shield, tone: "text-[var(--color-loss)]" },
   ];
   const techCount = (loc.fixes?.length ?? 0) + (loc.security?.length ?? 0);
   const techLabel =
@@ -419,17 +419,17 @@ function ReleaseBlock({
         : `Технические детали и исправления (${techCount})`;
 
   return (
-    <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+    <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3">
       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
         <div className="flex items-center gap-2">
-          <span className="font-mono text-[13px] font-semibold text-[var(--accent-blue)]">v{release.version}</span>
+          <span className="font-mono text-[13px] font-semibold text-[var(--color-primary)]">v{release.version}</span>
           {release.build ? (
-            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
               сборка {release.build}
             </span>
           ) : null}
         </div>
-        <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">{release.date}</span>
+        <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">{release.date}</span>
       </div>
 
       <div className="space-y-2.5">
@@ -456,7 +456,7 @@ function ReleaseBlock({
             <button
               type="button"
               onClick={() => setShowTech((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               {showTech ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
               <span>{techLabel}</span>
@@ -522,7 +522,7 @@ export function ChangelogViewer({ compact = false }: { compact?: boolean }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
           Changelog (RU / EN / AZ)
         </span>
         <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-subtle)]">
@@ -533,8 +533,8 @@ export function ChangelogViewer({ compact = false }: { compact?: boolean }) {
               onClick={() => setLang(l)}
               className={`px-2.5 py-1 font-mono text-[10px] font-semibold uppercase ${
                 lang === l
-                  ? "bg-[var(--accent-blue)] text-white"
-                  : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--color-primary)] text-white"
+                  : "bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               {l}

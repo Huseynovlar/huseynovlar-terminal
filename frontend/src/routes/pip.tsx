@@ -259,9 +259,9 @@ function PipMiniWindowPage() {
 
   if (screenLocked) {
     return (
-      <div className="ht-window-reveal flex h-dvh w-full items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[var(--text-primary)] select-none">
+      <div className="ht-window-reveal flex h-dvh w-full items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[var(--text-primary)] select-none">
         <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--text-secondary)]">
-          <Lock className="size-3.5 text-[var(--accent-blue)]" />
+          <Lock className="size-3.5 text-[var(--color-primary)]" />
           <span>Терминал заблокирован</span>
         </div>
       </div>
@@ -272,16 +272,16 @@ function PipMiniWindowPage() {
   const chgPositive = data.changePct >= 0;
 
   return (
-    <div className="ht-window-reveal flex h-dvh w-full flex-col justify-between overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] select-none">
+    <div className="ht-window-reveal flex h-dvh w-full flex-col justify-between overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] select-none">
       <div
         data-tauri-drag-region
-        className="flex h-8 shrink-0 cursor-grab items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5"
+        className="flex h-8 shrink-0 cursor-grab items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5"
       >
         <div data-tauri-drag-region className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] font-semibold">
-          <Pin className="size-3 shrink-0 text-[var(--accent-blue)] pointer-events-none" />
+          <Pin className="size-3 shrink-0 text-[var(--color-primary)] pointer-events-none" />
           <span className="truncate pointer-events-none">{data.symbol}</span>
           <span
-            className={`size-1.5 shrink-0 rounded-full ${connected ? "bg-[var(--bull)]" : "bg-[var(--accent-amber)]"}`}
+            className={`size-1.5 shrink-0 rounded-full ${connected ? "bg-[var(--color-profit)]" : "bg-[var(--color-warning)]"}`}
             title={connected ? "Поток активен" : "Синхронизация"}
           />
         </div>
@@ -289,7 +289,7 @@ function PipMiniWindowPage() {
           <button
             type="button"
             onClick={openSymbolInMain}
-            className="ht-pressable inline-flex size-5 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
+            className="ht-pressable inline-flex size-5 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--color-primary)] hover:text-[var(--text-primary)]"
             title="Открыть график в терминале"
           >
             <ArrowUpRight className="size-3" />
@@ -297,7 +297,7 @@ function PipMiniWindowPage() {
           <button
             type="button"
             onClick={() => void setPipWindowVisible(false)}
-            className="ht-pressable inline-flex size-5 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+            className="ht-pressable inline-flex size-5 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--color-loss)] hover:text-[var(--color-loss)]"
             title="Скрыть PiP"
           >
             <X className="size-3" />
@@ -320,7 +320,7 @@ function PipMiniWindowPage() {
           </span>
           <span
             className={`font-mono text-[11.5px] font-semibold tabular-nums transition-colors duration-150 ${
-              chgPositive ? "text-[var(--bull)]" : "text-[var(--bear)]"
+              chgPositive ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
             }`}
           >
             {chgPositive ? "+" : ""}
@@ -329,20 +329,20 @@ function PipMiniWindowPage() {
         </div>
 
         <div className="grid grid-cols-3 gap-1.5">
-          <div className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 transition-colors duration-200">
-            <div className="text-[9.5px] text-[var(--text-muted)]">Позиции</div>
-            <div className="font-mono text-[12px] font-semibold text-[var(--accent-blue)] tabular-nums">
+          <div className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5 transition-colors duration-200">
+            <div className="text-[9.5px] text-[var(--text-secondary)]">Позиции</div>
+            <div className="font-mono text-[12px] font-semibold text-[var(--color-primary)] tabular-nums">
               {data.openPositions}
             </div>
           </div>
           <div
             style={{ animationDelay: "35ms" }}
-            className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 transition-colors duration-200"
+            className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5 transition-colors duration-200"
           >
-            <div className="text-[9.5px] text-[var(--text-muted)]">Плавающий</div>
+            <div className="text-[9.5px] text-[var(--text-secondary)]">Плавающий</div>
             <div
               className={`font-mono text-[12px] font-semibold tabular-nums transition-colors duration-200 ${
-                pnlPositive ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                pnlPositive ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
               }`}
             >
               {privacyMode ? (
@@ -357,9 +357,9 @@ function PipMiniWindowPage() {
           </div>
           <div
             style={{ animationDelay: "70ms" }}
-            className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 transition-colors duration-200"
+            className="ht-list-item-enter rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5 transition-colors duration-200"
           >
-            <div className="text-[9.5px] text-[var(--text-muted)]">Эквити</div>
+            <div className="text-[9.5px] text-[var(--text-secondary)]">Эквити</div>
             <div className="font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
               {privacyMode ? (
                 "••••"

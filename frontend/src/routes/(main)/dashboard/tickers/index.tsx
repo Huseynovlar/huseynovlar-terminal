@@ -302,7 +302,7 @@ function MarketTickersPage() {
         sortField: "id",
         accessor: (tk) => tk.id ?? 0,
         render: (tk, idx) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">#{tk.id ?? idx + 1}</span>
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">#{tk.id ?? idx + 1}</span>
         ),
       },
       {
@@ -323,23 +323,23 @@ function MarketTickersPage() {
                     style={{
                       backgroundColor:
                         tk.market_session === "ONLINE"
-                          ? "color-mix(in srgb, var(--bull) 16%, transparent)"
+                          ? "color-mix(in srgb, var(--color-profit) 16%, transparent)"
                           : tk.market_session === "OFFLINE"
-                            ? "var(--bg-elevated)"
-                            : "color-mix(in srgb, var(--accent-amber) 16%, transparent)",
+                            ? "var(--bg-toolbar)"
+                            : "color-mix(in srgb, var(--color-warning) 16%, transparent)",
                       color:
                         tk.market_session === "ONLINE"
-                          ? "var(--bull)"
+                          ? "var(--color-profit)"
                           : tk.market_session === "OFFLINE"
-                            ? "var(--text-muted)"
-                            : "var(--accent-amber)",
+                            ? "var(--text-secondary)"
+                            : "var(--color-warning)",
                     }}
                   >
                     {localizeMarketStatus(tk.market_session)}
                   </span>
                 ) : null}
               </div>
-              <div className="max-w-[200px] truncate text-[10px] text-[var(--text-muted)]">{tk.name}</div>
+              <div className="max-w-[200px] truncate text-[10px] text-[var(--text-secondary)]">{tk.name}</div>
             </div>
           </div>
         ),
@@ -351,7 +351,7 @@ function MarketTickersPage() {
         sortField: "asset_class",
         accessor: (tk) => tk.asset_class,
         render: (tk) => (
-          <span className="rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--text-secondary)]">
+          <span className="rounded-[3px] border border-[var(--border-active)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--text-secondary)]">
             {tk.asset_class}
           </span>
         ),
@@ -375,7 +375,7 @@ function MarketTickersPage() {
                 formatted={formatPrice(displayPrice)}
                 className="font-semibold text-[var(--text-primary)]"
               />
-              <span className="text-[9px] text-[var(--text-muted)]">{q?.source || tk.ws_source || tk.exchange}</span>
+              <span className="text-[9px] text-[var(--text-secondary)]">{q?.source || tk.ws_source || tk.exchange}</span>
             </div>
           ) : (
             <SparklineSkeleton width={64} height={14} />
@@ -397,7 +397,7 @@ function MarketTickersPage() {
           return (
             <div className="inline-flex items-center justify-end gap-2 font-mono tabular-nums">
               {displayChange !== null && Number.isFinite(displayChange) ? (
-                <span className={displayChange >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+                <span className={displayChange >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}>
                   {displayChange >= 0 ? "+" : ""}
                   {displayChange.toFixed(2)}%
                 </span>
@@ -408,7 +408,7 @@ function MarketTickersPage() {
                 <svg width="56" height="18" viewBox="0 0 56 18" className="shrink-0 overflow-visible">
                   <polyline
                     fill="none"
-                    stroke={(displayChange ?? 0) >= 0 ? "var(--bull)" : "var(--bear)"}
+                    stroke={(displayChange ?? 0) >= 0 ? "var(--color-profit)" : "var(--color-loss)"}
                     strokeWidth="1.5"
                     strokeLinejoin="round"
                     strokeLinecap="round"
@@ -451,7 +451,7 @@ function MarketTickersPage() {
               {formatPrice(displayHigh)} / {formatPrice(displayLow)}
             </span>
           ) : (
-            <span className="text-[var(--text-muted)]">—</span>
+            <span className="text-[var(--text-secondary)]">—</span>
           );
         },
       },
@@ -471,7 +471,7 @@ function MarketTickersPage() {
               ${formatDynamicVolume(displayVol)}
             </span>
           ) : (
-            <span className="text-[var(--text-muted)]">—</span>
+            <span className="text-[var(--text-secondary)]">—</span>
           );
         },
       },
@@ -491,7 +491,7 @@ function MarketTickersPage() {
               {displaySpread.toFixed(1)} bps
             </span>
           ) : (
-            <span className="text-[var(--text-muted)]">—</span>
+            <span className="text-[var(--text-secondary)]">—</span>
           );
         },
       },
@@ -508,10 +508,10 @@ function MarketTickersPage() {
               <button
                 type="button"
                 onClick={() => void handleTogglePortfolio(tk)}
-                className={`inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 text-[11px] transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+                className={`inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 text-[11px] transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                   inPortfolio
-                    ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)]"
+                    ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:border-[var(--color-warning)] hover:text-[var(--color-warning)]"
                 }`}
                 title={inPortfolio ? "Убрать из «Моего портфеля»" : "Добавить в «Мой портфель»"}
               >
@@ -534,7 +534,7 @@ function MarketTickersPage() {
         <button
           type="button"
           onClick={() => setManualOpen((v) => !v)}
-          className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-[11px] text-[var(--text-primary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+          className="inline-flex h-[var(--control-sm)] items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11px] text-[var(--text-primary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
         >
           <Plus className="size-3.5" />
           Добавить тикер вручную
@@ -591,7 +591,7 @@ function MarketTickersPage() {
       {manualOpen ? (
         <form
           onSubmit={(e) => void handleCreateManualTicker(e)}
-          className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-2 text-[11px]"
+          className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-3 py-2 text-[11px]"
         >
           <span className="font-semibold text-[var(--text-primary)]">Новый тикер:</span>
           <input
@@ -599,14 +599,14 @@ function MarketTickersPage() {
             value={manualSym}
             onChange={(e) => setManualSym(e.target.value)}
             placeholder="Тикер (напр. PLTR)"
-            className="h-7 w-32 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+            className="h-[var(--control-sm)] w-32 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
           />
           <input
             required
             value={manualName}
             onChange={(e) => setManualName(e.target.value)}
             placeholder="Название (Palantir Technologies)"
-            className="h-7 w-52 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+            className="h-[var(--control-sm)] w-52 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
           />
           <div className="w-36">
             <SearchSelect
@@ -622,19 +622,19 @@ function MarketTickersPage() {
             value={manualExchange}
             onChange={(e) => setManualExchange(e.target.value)}
             placeholder="Биржа (NASDAQ)"
-            className="h-7 w-28 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+            className="h-[var(--control-sm)] w-28 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
           />
           <button
             type="submit"
             disabled={manualSaving}
-            className="h-7 rounded-[3px] bg-[var(--accent-blue)] px-3 font-medium text-white hover:opacity-90 disabled:opacity-60"
+            className="h-[var(--control-sm)] rounded-[3px] bg-[var(--color-primary)] px-3 font-medium text-white hover:opacity-90 disabled:opacity-60"
           >
             {manualSaving ? "Сохранение..." : "Сохранить"}
           </button>
           <button
             type="button"
             onClick={() => setManualOpen(false)}
-            className="ml-auto flex size-6 items-center justify-center rounded-[3px] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            className="ml-auto flex size-6 items-center justify-center rounded-[3px] text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
           >
             <X className="size-3.5" />
           </button>
@@ -642,10 +642,10 @@ function MarketTickersPage() {
       ) : null}
 
       {/* Compact Single-Row Filter & Preset Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
             <input
               value={search}
               onChange={(e) => {
@@ -653,7 +653,7 @@ function MarketTickersPage() {
                 setPage(1);
               }}
               placeholder="Поиск: XAUUSD, BTC, NVDA, EURUSD..."
-              className="h-7 w-56 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent-blue)]"
+              className="h-[var(--control-sm)] w-56 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder-[var(--text-secondary)] outline-none focus:border-[var(--color-primary)]"
             />
           </div>
 
@@ -666,10 +666,10 @@ function MarketTickersPage() {
                   setAssetClass(c.id);
                   setPage(1);
                 }}
-                className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+                className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                   assetClass === c.id
-                    ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)] text-[var(--color-primary)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {c.label}
@@ -692,10 +692,10 @@ function MarketTickersPage() {
               key={p.id}
               type="button"
               onClick={() => setPreset(preset === p.id ? "none" : p.id)}
-              className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+              className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                 preset === p.id
-                  ? "border-[var(--accent-amber)] bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  ? "border-[var(--color-warning)] bg-[var(--color-warning)]/10 text-[var(--color-warning)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               {p.label}
@@ -724,7 +724,7 @@ function MarketTickersPage() {
             enableColumnManager
             onRowClick={(tk) => void navigate({ to: "/markets/$symbol", params: { symbol: tk.symbol } })}
           />
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5">
             <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
           </div>
         </div>

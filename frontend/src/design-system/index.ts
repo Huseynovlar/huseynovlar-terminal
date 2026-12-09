@@ -1,5 +1,5 @@
 /**
- * Huseynovlar Institutional Terminal UI v1.0 (rev 1.2) — Canonical Design System Entry Point
+ * Huseynovlar Institutional Terminal UI v1.0 (rev 1.3) — Canonical Design System Entry Point
  *
  * Architecture:
  *   Design Tokens -> UI Primitives -> Financial Components -> Layout Engine -> CRUD Patterns
@@ -89,12 +89,16 @@ export {
   type DataSourceMetadata,
   DataSourceStatus,
   type DataSourceStatusProps,
+  DEFAULT_LIVE_FRESHNESS_MS,
   EmptyState,
   type EmptyStateProps,
   ErrorState,
   type ErrorStateProps,
+  isLiveDataFresh,
+  type LiveFreshnessInput,
   LoadingState,
   type LoadingStateProps,
+  resolveLiveFreshnessState,
   type SemanticStatusTone,
   StaleState,
   type StaleStateProps,

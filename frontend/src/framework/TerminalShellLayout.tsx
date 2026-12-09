@@ -47,8 +47,8 @@ export interface TerminalShellLoaderData {
 
 function BootShellSkeleton() {
   return (
-    <div className="flex min-h-dvh w-full bg-[var(--bg-canvas)]" aria-hidden="true">
-      <div className="hidden w-64 shrink-0 flex-col gap-3 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 md:flex">
+    <div className="flex min-h-dvh w-full bg-[var(--bg-workspace)]" aria-hidden="true">
+      <div className="hidden w-64 shrink-0 flex-col gap-3 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 md:flex">
         <TerminalSkeleton className="h-7 w-40" />
         <div className="space-y-2 pt-2">
           {Array.from({ length: 12 }).map((_, i) => (
@@ -57,7 +57,7 @@ function BootShellSkeleton() {
         </div>
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-[50px] items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4">
+        <div className="flex h-[50px] items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4">
           <TerminalSkeleton className="h-8 w-72" />
           <div className="flex items-center gap-2">
             <TerminalSkeleton className="h-8 w-24" />
@@ -381,10 +381,10 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
     "purple",
   ];
   const GROUP_COLORS: Record<"none" | "blue" | "green" | "amber" | "purple", string> = {
-    none: "var(--text-muted)",
-    blue: "var(--accent-blue)",
-    green: "var(--bull)",
-    amber: "var(--accent-amber)",
+    none: "var(--text-secondary)",
+    blue: "var(--color-primary)",
+    green: "var(--color-profit)",
+    amber: "var(--color-warning)",
     purple: "#8B5CF6",
   };
   const GROUP_LABELS: Record<"none" | "blue" | "green" | "amber" | "purple", string> = {
@@ -574,7 +574,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
 
               <div className="flex shrink-0 items-center gap-2">
                 {syncingColdBoot ? (
-                  <span className="font-mono text-[10px] text-[var(--text-muted)]">Синхронизация…</span>
+                  <span className="font-mono text-[10px] text-[var(--text-secondary)]">Синхронизация…</span>
                 ) : null}
                 <DesktopUpdateBanner />
                 {isTauriDesktop() && openWindowsCount >= 1 ? (
@@ -583,7 +583,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                       type="button"
                       onClick={() => setLinkMenuOpen((v) => !v)}
                       title={`Синхронизирует выбранный актив между окнами одного цвета (${GROUP_LABELS[tickerGroup]})`}
-                      className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                      className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                     >
                       <Link2 className="size-3.5" />
                       <span
@@ -592,8 +592,8 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                       />
                     </button>
                     {linkMenuOpen ? (
-                      <div className="ht-menu-enter absolute right-0 top-8 z-[9999] w-56 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1.5">
-                        <div className="border-b border-[var(--border-subtle)] px-2 pb-1.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
+                      <div className="ht-menu-enter absolute right-0 top-8 z-[9999] w-56 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] p-1.5">
+                        <div className="border-b border-[var(--border-subtle)] px-2 pb-1.5 text-[10.5px] leading-snug text-[var(--text-secondary)]">
                           Синхронизирует выбранный актив между окнами одного цвета
                         </div>
                         <div className="mt-1 flex flex-col gap-0.5">
@@ -604,8 +604,8 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                               onClick={() => applyWindowLinkGroup(grp)}
                               className={`flex items-center justify-between rounded-[3px] px-2 py-1 text-left text-[11.5px] transition-colors ${
                                 tickerGroup === grp
-                                  ? "bg-[var(--bg-elevated)] font-semibold text-[var(--text-primary)]"
-                                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                                  ? "bg-[var(--bg-toolbar)] font-semibold text-[var(--text-primary)]"
+                                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                               }`}
                             >
                               <span className="inline-flex items-center gap-2">
@@ -616,7 +616,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                                 <span>{GROUP_LABELS[grp]}</span>
                               </span>
                               {tickerGroup === grp ? (
-                                <span className="font-mono text-[10px] text-[var(--accent-blue)]">✓</span>
+                                <span className="font-mono text-[10px] text-[var(--color-primary)]">✓</span>
                               ) : null}
                             </button>
                           ))}
@@ -629,7 +629,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                   <button
                     type="button"
                     onClick={() => setFocusMode(false)}
-                    className="h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--accent-blue)]"
+                    className="h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-toolbar)] px-2 text-[11px] font-medium text-[var(--color-primary)]"
                   >
                     Выйти из фокуса (Esc)
                   </button>

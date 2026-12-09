@@ -41,8 +41,8 @@ const FOCUSABLE_SELECTOR =
 
 /**
  * Institutional 100% opaque modal window for Huseynovlar Terminal.
- * - Background: `var(--bg-panel)` (#11161F in dark, #FFFFFF in light), 0% transparency, 0% backdrop-blur, 0% box-shadow.
- * - Border: `1px solid var(--border-strong)`, radius: `4px`.
+ * - Background: `var(--bg-surface)` (#11161F in dark, #FFFFFF in light), 0% transparency, 0% backdrop-blur, 0% box-shadow.
+ * - Border: `1px solid var(--border-active)`, radius: `4px`.
  * - Portal-mounted to `document.body` (`z-[9990]`) with Focus Trap and `Esc` handling.
  */
 export function TerminalModal({
@@ -189,9 +189,9 @@ export function TerminalModal({
         )}
       >
         {(title || icon || badge || headerActions || showCloseButton) && (
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-4 py-2.5">
             <div className="flex min-w-0 items-center gap-2">
-              {icon ? <span className="shrink-0 text-[var(--accent-blue)]">{icon}</span> : null}
+              {icon ? <span className="shrink-0 text-[var(--color-primary)]">{icon}</span> : null}
               <div className="min-w-0">
                 {title ? (
                   <h2
@@ -201,10 +201,10 @@ export function TerminalModal({
                     {title}
                   </h2>
                 ) : null}
-                {subtitle ? <p className="truncate text-[11px] text-[var(--text-muted)]">{subtitle}</p> : null}
+                {subtitle ? <p className="truncate text-[11px] text-[var(--text-secondary)]">{subtitle}</p> : null}
               </div>
               {badge ? (
-                <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums">
+                <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums">
                   {badge}
                 </span>
               ) : null}
@@ -218,7 +218,7 @@ export function TerminalModal({
                   onClick={onClose}
                   aria-label="Закрыть окно"
                   title="Закрыть (Esc)"
-                  className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                  className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                 >
                   <X className="size-3.5" />
                 </button>
@@ -232,7 +232,7 @@ export function TerminalModal({
         {footer ? (
           <div
             data-modal-footer="true"
-            className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5"
+            className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-4 py-2.5"
           >
             {footer}
           </div>

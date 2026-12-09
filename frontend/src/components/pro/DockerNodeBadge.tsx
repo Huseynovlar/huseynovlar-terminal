@@ -31,9 +31,9 @@ export function DockerNodeBadge({ nodeName, nodeId, isRemote, location }: Docker
         title={title}
         className="inline-flex shrink-0 items-center gap-1 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-[0.02em] whitespace-nowrap"
         style={{
-          backgroundColor: "color-mix(in srgb, var(--accent-blue) 14%, transparent)",
-          border: "1px solid color-mix(in srgb, var(--accent-blue) 45%, transparent)",
-          color: "var(--accent-blue)",
+          backgroundColor: "color-mix(in srgb, var(--color-primary) 14%, transparent)",
+          border: "1px solid color-mix(in srgb, var(--color-primary) 45%, transparent)",
+          color: "var(--color-primary)",
         }}
       >
         <Network className="size-2.5 shrink-0" />
@@ -45,7 +45,7 @@ export function DockerNodeBadge({ nodeName, nodeId, isRemote, location }: Docker
   return (
     <span
       title={title}
-      className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-muted)] whitespace-nowrap"
+      className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)] whitespace-nowrap"
     >
       <Server className="size-2.5 shrink-0 opacity-75" />
       <span>{label}</span>
@@ -74,7 +74,7 @@ export function DockerNodeFilterBar({
     <div
       role="tablist"
       aria-label="Фильтр по Docker-нодам"
-      className="inline-flex flex-wrap items-center gap-0.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5"
+      className="inline-flex flex-wrap items-center gap-0.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5"
     >
       <button
         type="button"
@@ -83,8 +83,8 @@ export function DockerNodeFilterBar({
         onClick={() => onChange("all")}
         className={`inline-flex h-6 items-center gap-1.5 rounded-[3px] px-2 font-mono text-[11px] font-medium tabular-nums transition-colors ${
           selectedNodeId === "all"
-            ? "bg-[var(--accent-blue)] text-white"
-            : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            ? "bg-[var(--color-primary)] text-white"
+            : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
         }`}
       >
         <span className="font-sans">Все</span>
@@ -105,8 +105,8 @@ export function DockerNodeFilterBar({
             title={node.error ? `${node.name}: ${node.error}` : `${node.name} (${node.status})`}
             className={`inline-flex h-6 items-center gap-1.5 rounded-[3px] px-2 font-mono text-[11px] font-medium tabular-nums transition-colors ${
               active
-                ? "bg-[var(--accent-blue)] text-white"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-primary)] text-white"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
             }`}
           >
             <span
@@ -135,13 +135,13 @@ export function DockerOfflineNodesBanner({ nodes }: DockerOfflineNodesBannerProp
       role="status"
       className="flex flex-wrap items-center gap-2 rounded-[4px] px-3 py-1.5 text-xs"
       style={{
-        backgroundColor: "color-mix(in srgb, var(--accent-amber) 12%, transparent)",
-        border: "1px solid color-mix(in srgb, var(--accent-amber) 45%, transparent)",
+        backgroundColor: "color-mix(in srgb, var(--color-warning) 12%, transparent)",
+        border: "1px solid color-mix(in srgb, var(--color-warning) 45%, transparent)",
         color: "var(--text-primary)",
       }}
     >
-      <AlertTriangle className="size-3.5 shrink-0 text-[var(--accent-amber)]" />
-      <span className="font-semibold text-[var(--accent-amber)]">
+      <AlertTriangle className="size-3.5 shrink-0 text-[var(--color-warning)]" />
+      <span className="font-semibold text-[var(--color-warning)]">
         {offline.length === 1 ? "Нода недоступна:" : "Недоступные ноды:"}
       </span>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]">

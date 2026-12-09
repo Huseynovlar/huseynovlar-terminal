@@ -569,9 +569,14 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
               return;
             }
 
-            // Never trigger Context re-renders on welcome / heartbeat / pong frames
+            // Throttle lastHeartbeatAt state updates to >=20s intervals so LIVE freshness checks stay accurate without re-render churn
             if (evtTypeOf(raw) === "pong") {
-              lastHeartbeatRef.current = Date.now();
+              const now = Date.now();
+              const prevHb = lastHeartbeatRef.current ?? 0;
+              lastHeartbeatRef.current = now;
+              if (now - prevHb >= 20_000) {
+                setLastHeartbeatAt(now);
+              }
               if (pingSentAtRef.current !== null) {
                 const measured = Math.max(1, Math.round(performance.now() - pingSentAtRef.current));
                 pingSentAtRef.current = null;
@@ -581,7 +586,12 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
             }
 
             if (evtTypeOf(raw) === "welcome" || evtTypeOf(raw) === "heartbeat") {
-              lastHeartbeatRef.current = Date.now();
+              const now = Date.now();
+              const prevHb = lastHeartbeatRef.current ?? 0;
+              lastHeartbeatRef.current = now;
+              if (evtTypeOf(raw) === "welcome" || now - prevHb >= 20_000) {
+                setLastHeartbeatAt(now);
+              }
               if (evtTypeOf(raw) === "heartbeat") {
                 liveEventBus.publish({ ...raw, data: raw.data ?? {} });
               }

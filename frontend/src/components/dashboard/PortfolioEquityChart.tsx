@@ -269,7 +269,7 @@ export function PortfolioEquityChart({
   }, [points, mode, isDark]);
 
   return (
-    <div className="flex h-full min-h-[260px] flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+    <div className="flex h-full min-h-[260px] flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
       {/* Compact Institutional Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-3">
@@ -280,19 +280,19 @@ export function PortfolioEquityChart({
             <span
               className="font-semibold"
               style={{
-                color: summaryDelta.pnlUsd >= 0 ? "var(--bull)" : "var(--bear)",
+                color: summaryDelta.pnlUsd >= 0 ? "var(--color-profit)" : "var(--color-loss)",
               }}
             >
               {formatSignedUsd(summaryDelta.pnlUsd)} ({formatPct(summaryDelta.pnlPct)})
             </span>
-            <span className="text-[var(--text-muted)]">·</span>
-            <span className="text-[var(--text-muted)]">
+            <span className="text-[var(--text-secondary)]">·</span>
+            <span className="text-[var(--text-secondary)]">
               Max DD:{" "}
               <span className="text-[var(--text-secondary)]">
                 -{summaryDelta.maxDd.toFixed(2)}%
               </span>
             </span>
-            <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+            <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
               Внутренние переводы исключены
             </span>
           </div>
@@ -300,7 +300,7 @@ export function PortfolioEquityChart({
 
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Metric mode selector */}
-          <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+          <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5">
             {MODES.map((m) => {
               const active = mode === m.id;
               return (
@@ -310,8 +310,8 @@ export function PortfolioEquityChart({
                   onClick={() => setMode(m.id)}
                   className={`rounded-[3px] px-2 py-0.5 text-[11px] font-medium transition-colors ${
                     active
-                      ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {m.label}
@@ -321,7 +321,7 @@ export function PortfolioEquityChart({
           </div>
 
           {/* Period selector (default 7D) */}
-          <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 tabular-nums">
+          <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 tabular-nums">
             {PERIODS.map((p) => {
               const active = period === p;
               return (
@@ -331,8 +331,8 @@ export function PortfolioEquityChart({
                   onClick={() => onPeriodChange(p)}
                   className={`rounded-[3px] px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                     active
-                      ? "bg-[var(--accent-blue)] text-white"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--color-primary)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {p}
@@ -347,8 +347,8 @@ export function PortfolioEquityChart({
       <div className="relative flex-1 min-h-[210px] w-full">
         <div ref={containerRef} className="h-full w-full" />
         {loading && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--bg-panel)]/50">
-            <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--bg-surface)]/50">
+            <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
               Обновление кривой...
             </span>
           </div>

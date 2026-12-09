@@ -176,7 +176,7 @@ export function AssetIcon({ symbol, src, size = "sm", className }: AssetIconProp
       return (
         <span
           className={cn(
-            "relative inline-flex shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]",
+            "relative inline-flex shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)]",
             className,
           )}
           style={{ width: px, height: px }}
@@ -212,7 +212,7 @@ export function AssetIcon({ symbol, src, size = "sm", className }: AssetIconProp
     return (
       <span
         className={cn(
-          "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]",
+          "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-primary)]",
           className,
         )}
         style={{ width: px, height: px, padding: px >= 24 ? 3 : 2 }}
@@ -266,7 +266,7 @@ export function AssetIcon({ symbol, src, size = "sm", className }: AssetIconProp
     return (
       <span
         className={cn(
-          "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]",
+          "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)]",
           needsLightChip && "ht-asset-logo-light-chip",
           className,
         )}
@@ -295,7 +295,7 @@ export function AssetIcon({ symbol, src, size = "sm", className }: AssetIconProp
         fontSize: Math.max(8, Math.round(px * 0.42)),
       }}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono font-semibold tracking-tight text-[var(--text-secondary)] select-none",
+        "inline-flex shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] font-mono font-semibold tracking-tight text-[var(--text-secondary)] select-none",
         className,
       )}
       title={norm || symbol}

@@ -133,26 +133,26 @@ function DownloadDesktopPage() {
   ];
 
   return (
-    <main className="min-h-dvh bg-[var(--bg-canvas)] px-4 py-6 text-[var(--text-primary)]">
+    <main className="min-h-dvh bg-[var(--bg-workspace)] px-4 py-6 text-[var(--text-primary)]">
       <div className="mx-auto max-w-5xl space-y-4">
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-3">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
           <div className="flex items-center gap-3">
             <AppLogo className="size-8 shrink-0" />
             <div>
               <h1 className="text-[15px] font-semibold text-[var(--text-primary)]">Huseynovlar Terminal Desktop</h1>
-              <p className="font-mono text-[11px] text-[var(--text-muted)]">Tauri v2 · v{version}</p>
+              <p className="font-mono text-[11px] text-[var(--text-secondary)]">Tauri v2 · v{version}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             {inDesktop ? (
-              <span className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--bull)]">
+              <span className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--color-profit)]">
                 <CheckCircle2 className="size-3.5" />
                 Установлена версия v{APP_CONFIG.version}
               </span>
             ) : null}
             <Link
               to="/dashboard"
-              className="ht-pressable inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              className="ht-pressable inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
             >
               Открыть терминал
             </Link>
@@ -160,7 +160,7 @@ function DownloadDesktopPage() {
         </header>
 
         {inDesktop ? (
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <div className="space-y-0.5">
               <div className="text-[13px] font-semibold text-[var(--text-primary)]">
                 Установлена версия v{APP_CONFIG.version}
@@ -173,7 +173,7 @@ function DownloadDesktopPage() {
               type="button"
               disabled={checking}
               onClick={() => void handleCheckUpdate()}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3.5 text-[12px] font-medium text-white disabled:opacity-55"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3.5 text-[12px] font-medium text-white disabled:opacity-55"
             >
               <RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} />
               <span>{checking ? "Проверка…" : "Проверить обновления"}</span>
@@ -186,24 +186,24 @@ function DownloadDesktopPage() {
               return (
                 <div
                   key={p.id}
-                  className={`flex flex-col justify-between rounded-[4px] border bg-[var(--bg-panel)] p-4 ${
-                    recommended ? "border-[var(--accent-blue)]" : "border-[var(--border-subtle)]"
+                  className={`flex flex-col justify-between rounded-[4px] border bg-[var(--bg-surface)] p-4 ${
+                    recommended ? "border-[var(--color-primary)]" : "border-[var(--border-subtle)]"
                   }`}
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-primary)]">
-                        <Laptop className="size-4 text-[var(--accent-blue)]" />
+                        <Laptop className="size-4 text-[var(--color-primary)]" />
                         <span>{p.title}</span>
                       </div>
                       {recommended ? (
-                        <span className="rounded-[2px] border border-[var(--accent-blue)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--accent-blue)]">
+                        <span className="rounded-[2px] border border-[var(--color-primary)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--color-primary)]">
                           Ваша ОС
                         </span>
                       ) : null}
                     </div>
                     <p className="text-[11.5px] text-[var(--text-secondary)]">{p.subtitle}</p>
-                    <p className="font-mono text-[10.5px] text-[var(--text-muted)]">{p.req}</p>
+                    <p className="font-mono text-[10.5px] text-[var(--text-secondary)]">{p.req}</p>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -212,8 +212,8 @@ function DownloadDesktopPage() {
                       download
                       className={`ht-pressable inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[4px] px-3 text-[11.5px] font-medium ${
                         recommended
-                          ? "border border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                          : "border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                          ? "border border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                          : "border border-[var(--border-active)] bg-[var(--bg-toolbar)] text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                       }`}
                     >
                       <Download className="size-3.5" />
@@ -223,7 +223,7 @@ function DownloadDesktopPage() {
                       <a
                         href={p.secondaryUrl}
                         download
-                        className="ht-pressable inline-flex h-8 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                        className="ht-pressable inline-flex h-8 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                       >
                         {p.secondaryLabel}
                       </a>
@@ -241,9 +241,9 @@ function DownloadDesktopPage() {
             return (
               <div
                 key={cap.title}
-                className="flex items-start gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"
+                className="flex items-start gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
               >
-                <Icon className="mt-0.5 size-4 shrink-0 text-[var(--accent-blue)]" />
+                <Icon className="mt-0.5 size-4 shrink-0 text-[var(--color-primary)]" />
                 <div className="space-y-0.5">
                   <div className="text-[12px] font-semibold text-[var(--text-primary)]">{cap.title}</div>
                   <div className="text-[11.5px] leading-relaxed text-[var(--text-secondary)]">{cap.desc}</div>
@@ -253,7 +253,7 @@ function DownloadDesktopPage() {
           })}
         </section>
 
-        <section className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+        <section className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <ChangelogViewer />
         </section>
       </div>

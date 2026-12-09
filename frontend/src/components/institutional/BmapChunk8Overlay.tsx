@@ -513,17 +513,17 @@ export function BmapChunk8Overlay({
   return (
     <>
       {/* Bottom-left Chunk 8 Layers & Choropleth Control Dock */}
-      <div className="pointer-events-auto absolute bottom-12 left-3 z-20 w-[330px] max-w-[92vw] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs">
+      <div className="pointer-events-auto absolute bottom-12 left-3 z-20 w-[330px] max-w-[92vw] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs">
         <button
           type="button"
           onClick={() => setPanelOpen((o) => !o)}
           className="flex w-full items-center justify-between border-b border-[var(--border-subtle)] px-2.5 py-1.5 text-left font-semibold text-[var(--text-primary)]"
         >
           <span className="flex items-center gap-1.5">
-            <Globe className="h-3.5 w-3.5 text-[var(--accent-blue)]" />
+            <Globe className="h-3.5 w-3.5 text-[var(--color-primary)]" />
             Слои BMAP (Спутники · FIRMS · USGS · Страны)
           </span>
-          <span className="font-mono text-[10px] text-[var(--text-muted)]">{panelOpen ? "−" : "+"}</span>
+          <span className="font-mono text-[10px] text-[var(--text-secondary)]">{panelOpen ? "−" : "+"}</span>
         </button>
 
         <div className="ht-accordion" data-open={panelOpen ? "true" : "false"}>
@@ -581,15 +581,15 @@ export function BmapChunk8Overlay({
             {/* Satellite group switcher (supports All + multi-group) */}
             {showSatellites && (
               <div className="space-y-1 border-t border-[var(--border-subtle)] pt-1.5">
-                <div className="text-[10px] text-[var(--text-muted)]">Группа CelesTrak (Все или мульти-выбор):</div>
+                <div className="text-[10px] text-[var(--text-secondary)]">Группа CelesTrak (Все или мульти-выбор):</div>
                 <div className="flex flex-wrap gap-1">
                   <button
                     type="button"
                     onClick={() => setSatGroup("all")}
                     className={`rounded-[3px] border px-1.5 py-0.5 text-[10px] ${
                       satGroup === "all"
-                        ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/20 font-semibold text-[var(--accent-blue)]"
-                        : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                        ? "border-[var(--color-primary)] bg-[var(--color-primary)]/20 font-semibold text-[var(--color-primary)]"
+                        : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
                     }`}
                   >
                     Все
@@ -615,7 +615,7 @@ export function BmapChunk8Overlay({
                         className={`rounded-[3px] border px-1.5 py-0.5 text-[10px] ${
                           active
                             ? "border-sky-400 bg-sky-500/20 font-semibold text-sky-400"
-                            : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                            : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
                         }`}
                       >
                         {g.label}
@@ -634,13 +634,13 @@ export function BmapChunk8Overlay({
 
             {/* Choropleth selector (unified DropSelect style) */}
             <div className="border-t border-[var(--border-subtle)] pt-1.5">
-              <label className="mb-1 block text-[10px] text-[var(--text-muted)]">
+              <label className="mb-1 block text-[10px] text-[var(--text-secondary)]">
                 Тепловая карта стран (клик по стране → Досье):
               </label>
               <select
                 value={choroplethMetric}
                 onChange={(e) => setChoroplethMetric(e.target.value)}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               >
                 <option value="off">Выкл</option>
                 <option value="all">Все (Индекс макро-силы)</option>
@@ -691,8 +691,8 @@ export function BmapChunk8Overlay({
                       }}
                       className={`rounded-[3px] border px-1.5 py-0.5 text-[10px] transition-colors ${
                         selectedPortWatch?.id === cp.id
-                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/20 font-semibold text-[var(--accent-blue)]"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--accent-blue)]"
+                          ? "border-[var(--color-primary)] bg-[var(--color-primary)]/20 font-semibold text-[var(--color-primary)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:border-[var(--color-primary)]"
                       }`}
                     >
                       {cp.name}
@@ -700,7 +700,7 @@ export function BmapChunk8Overlay({
                   ))}
                 </div>
                 {portwatch.recent_disruptions.map((d) => (
-                  <div key={d.id} className="text-[var(--text-muted)]">
+                  <div key={d.id} className="text-[var(--text-secondary)]">
                     <strong className="text-[var(--text-primary)]">{d.chokepoint}:</strong> {d.impact}
                   </div>
                 ))}
@@ -746,55 +746,55 @@ export function BmapChunk8Overlay({
 
             return (
               <>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                  <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                  <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                     1. Суточный трафик судов (IMF PortWatch)
                   </div>
                   <div className="grid grid-cols-2 gap-y-1.5 text-[11px]">
-                    <span className="text-[var(--text-muted)]">Всего судов / сутки</span>
+                    <span className="text-[var(--text-secondary)]">Всего судов / сутки</span>
                     <span className="text-right font-mono font-semibold tabular-nums">
                       {selectedPortWatch.daily_vessels} судов/д
                     </span>
-                    <span className="text-[var(--text-muted)]">Танкеры (оценка / сутки)</span>
-                    <span className="text-right font-mono font-semibold tabular-nums text-[var(--accent-blue)]">
+                    <span className="text-[var(--text-secondary)]">Танкеры (оценка / сутки)</span>
+                    <span className="text-right font-mono font-semibold tabular-nums text-[var(--color-primary)]">
                       {tankersEst} судов/д
                     </span>
-                    <span className="text-[var(--text-muted)]">Контейнеровозы (оценка / сутки)</span>
+                    <span className="text-[var(--text-secondary)]">Контейнеровозы (оценка / сутки)</span>
                     <span className="text-right font-mono tabular-nums">{containersEst} судов/д</span>
-                    <span className="text-[var(--text-muted)]">Балкеры и прочие суда</span>
+                    <span className="text-[var(--text-secondary)]">Балкеры и прочие суда</span>
                     <span className="text-right font-mono tabular-nums">{bulkOtherEst} судов/д</span>
                   </div>
                 </div>
 
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                  <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                  <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                     2. Индекс транзита и нефтяной поток
                   </div>
                   <div className="grid grid-cols-2 gap-y-1.5 text-[11px]">
-                    <span className="text-[var(--text-muted)]">Индекс транзита</span>
+                    <span className="text-[var(--text-secondary)]">Индекс транзита</span>
                     <span className="text-right font-mono font-semibold tabular-nums">
                       {selectedPortWatch.transit_index_pct.toFixed(1)}%
                     </span>
-                    <span className="text-[var(--text-muted)]">Динамика YoY</span>
+                    <span className="text-[var(--text-secondary)]">Динамика YoY</span>
                     <span
                       className={`text-right font-mono font-semibold tabular-nums ${
-                        selectedPortWatch.yoy_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                        selectedPortWatch.yoy_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                       }`}
                     >
                       {selectedPortWatch.yoy_pct >= 0 ? "+" : ""}
                       {selectedPortWatch.yoy_pct.toFixed(1)}%
                     </span>
-                    <span className="text-[var(--text-muted)]">Поток нефти и нефтепродуктов</span>
+                    <span className="text-[var(--text-secondary)]">Поток нефти и нефтепродуктов</span>
                     <span className="text-right font-mono font-semibold tabular-nums">
                       {selectedPortWatch.oil_mbd.toFixed(1)} млн барр./д
                     </span>
-                    <span className="text-[var(--text-muted)]">Координаты узла</span>
+                    <span className="text-[var(--text-secondary)]">Координаты узла</span>
                     <span className="text-right font-mono tabular-nums">
                       {selectedPortWatch.lat.toFixed(2)}°, {selectedPortWatch.lon.toFixed(2)}°
                     </span>
                     {portwatch?.total_ports_tracked ? (
                       <>
-                        <span className="text-[var(--text-muted)]">Портов в контуре PortWatch</span>
+                        <span className="text-[var(--text-secondary)]">Портов в контуре PortWatch</span>
                         <span className="text-right font-mono tabular-nums">
                           {portwatch.total_ports_tracked.toLocaleString("en-US")}
                         </span>
@@ -804,8 +804,8 @@ export function BmapChunk8Overlay({
                 </div>
 
                 {(matchedDisruptions.length > 0 || (portwatch?.recent_disruptions.length ?? 0) > 0) && (
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                       3. Активные сбои морской торговли
                     </div>
                     <div className="space-y-1.5 text-[11px]">
@@ -815,23 +815,23 @@ export function BmapChunk8Overlay({
                       ).map((d) => (
                         <div
                           key={d.id}
-                          className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2"
+                          className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-[var(--text-primary)]">{d.chokepoint}</span>
                             <span
                               className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase ${
                                 d.severity === "high"
-                                  ? "bg-[var(--bear-bg)] text-[var(--bear)]"
+                                  ? "bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
                                   : d.severity === "medium"
                                     ? "bg-amber-500/15 text-amber-500"
-                                    : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                                    : "bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                               }`}
                             >
                               {d.severity}
                             </span>
                           </div>
-                          <p className="mt-1 text-[10.5px] text-[var(--text-muted)]">{d.impact}</p>
+                          <p className="mt-1 text-[10.5px] text-[var(--text-secondary)]">{d.impact}</p>
                         </div>
                       ))}
                     </div>
@@ -839,8 +839,8 @@ export function BmapChunk8Overlay({
                 )}
 
                 {selectedPortWatch.tickers.length > 0 && (
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                       4. Связанные рынки (клик → график)
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -849,7 +849,7 @@ export function BmapChunk8Overlay({
                           key={sym}
                           type="button"
                           onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
-                          className="rounded-[3px] border border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/10 px-2 py-1 font-mono text-[10px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                          className="rounded-[3px] border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 px-2 py-1 font-mono text-[10px] font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
                         >
                           {sym}
                         </button>

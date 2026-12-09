@@ -94,7 +94,7 @@ function formatPrice(val: number | null | undefined): string {
 
 function MiniSparkline({ points, positive }: { points: number[]; positive: boolean }) {
   if (points.length < 2) {
-    return <span className="inline-block h-3 w-12 rounded-[2px] bg-[var(--bg-elevated)]" />;
+    return <span className="inline-block h-3 w-12 rounded-[2px] bg-[var(--bg-toolbar)]" />;
   }
   const w = 52;
   const h = 16;
@@ -112,7 +112,7 @@ function MiniSparkline({ points, positive }: { points: number[]; positive: boole
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="inline-block shrink-0 align-middle">
       <polyline
         fill="none"
-        stroke={positive ? "var(--bull)" : "var(--bear)"}
+        stroke={positive ? "var(--color-profit)" : "var(--color-loss)"}
         strokeWidth="1.25"
         points={coords}
       />
@@ -121,13 +121,13 @@ function MiniSparkline({ points, positive }: { points: number[]; positive: boole
 }
 
 function ZoneBadge({ zone }: { zone?: "BUY ZONE" | "FAIR" | "SELL ZONE" | null }) {
-  if (!zone) return <span className="font-mono text-[11px] text-[var(--text-muted)]">—</span>;
+  if (!zone) return <span className="font-mono text-[11px] text-[var(--text-secondary)]">—</span>;
   const cls =
     zone === "BUY ZONE"
-      ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+      ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
       : zone === "SELL ZONE"
-        ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
-        : "border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]";
+        ? "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
+        : "border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 text-[var(--color-warning)]";
   return (
     <span className={`inline-flex whitespace-nowrap rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] font-medium ${cls}`}>
       {zone}
@@ -139,10 +139,10 @@ function SentimentBadge({ sentiment }: { sentiment?: "BULL" | "BEAR" | "NEUTRAL"
   const s = sentiment || "NEUTRAL";
   const cls =
     s === "BULL"
-      ? "text-[var(--bull)] border-[var(--bull)]/30 bg-[var(--bull-bg)]"
+      ? "text-[var(--color-profit)] border-[var(--color-profit)]/30 bg-[var(--bg-flash-up)]"
       : s === "BEAR"
-        ? "text-[var(--bear)] border-[var(--bear)]/30 bg-[var(--bear-bg)]"
-        : "text-[var(--text-muted)] border-[var(--border-subtle)] bg-[var(--bg-elevated)]";
+        ? "text-[var(--color-loss)] border-[var(--color-loss)]/30 bg-[var(--bg-flash-down)]"
+        : "text-[var(--text-secondary)] border-[var(--border-subtle)] bg-[var(--bg-toolbar)]";
   return (
     <span className={`inline-flex whitespace-nowrap rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] font-medium ${cls}`}>
       {s}
@@ -346,7 +346,7 @@ function MyAssetsListPage() {
       actions={
         <>
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
             <input
               value={search}
               onChange={(e) => {
@@ -354,18 +354,18 @@ function MyAssetsListPage() {
                 setPage(1);
               }}
               placeholder="Фильтр: XAUUSD, BTC, USTEC..."
-              className="h-7 w-48 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent-blue)] sm:w-56"
+              className="h-[var(--control-sm)] w-48 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder-[var(--text-secondary)] outline-none focus:border-[var(--color-primary)] sm:w-56"
             />
           </div>
 
-          <div className="inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-0.5">
+          <div className="inline-flex h-[var(--control-sm)] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
             <button
               type="button"
               onClick={() => setViewMode("table")}
-              className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+              className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                 viewMode === "table"
-                  ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                  ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
               }`}
               title="Плотная таблица"
             >
@@ -375,10 +375,10 @@ function MyAssetsListPage() {
             <button
               type="button"
               onClick={() => setViewMode("cards")}
-              className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+              className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                 viewMode === "cards"
-                  ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                  ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
               }`}
               title="Кокпит-карточки"
             >
@@ -389,7 +389,7 @@ function MyAssetsListPage() {
 
           <Link
             to="/dashboard/hubs/new"
-            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:opacity-90"
+            className="inline-flex h-[var(--control-sm)] items-center gap-1 whitespace-nowrap rounded-[4px] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:opacity-90"
           >
             <Plus className="size-3.5" />
             {t.hubs.newBtn}
@@ -403,14 +403,14 @@ function MyAssetsListPage() {
       </div>
 
       {/* Tabs: MT5 Assets vs External / Paper Portfolios */}
-      <div className="mb-2 flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
+      <div className="mb-2 flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
         <button
           type="button"
           onClick={() => setPortfolioTab("mt5")}
-          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+          className={`h-[var(--control-sm)] rounded-[4px] px-3 text-xs font-medium ${
             portfolioTab === "mt5"
-              ? "bg-[var(--accent-blue)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+              ? "bg-[var(--color-primary)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]"
           }`}
         >
           Мои активы ({total})
@@ -418,10 +418,10 @@ function MyAssetsListPage() {
         <button
           type="button"
           onClick={() => setPortfolioTab("external")}
-          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+          className={`h-[var(--control-sm)] rounded-[4px] px-3 text-xs font-medium ${
             portfolioTab === "external"
-              ? "bg-[var(--accent-blue)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+              ? "bg-[var(--color-primary)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]"
           }`}
         >
           Внешние и Демо-портфели (Manual / IBKR / Paper · XIRR / TWR)
@@ -429,10 +429,10 @@ function MyAssetsListPage() {
         <button
           type="button"
           onClick={() => setPortfolioTab("azn")}
-          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+          className={`h-[var(--control-sm)] rounded-[4px] px-3 text-xs font-medium ${
             portfolioTab === "azn"
-              ? "bg-[var(--accent-blue)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+              ? "bg-[var(--color-primary)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]"
           }`}
         >
           Доходность USD | AZN (cbar.az)
@@ -440,10 +440,10 @@ function MyAssetsListPage() {
         <button
           type="button"
           onClick={() => setPortfolioTab("exposure")}
-          className={`h-7 rounded-[4px] px-3 text-xs font-medium ${
+          className={`h-[var(--control-sm)] rounded-[4px] px-3 text-xs font-medium ${
             portfolioTab === "exposure"
-              ? "bg-[var(--accent-blue)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+              ? "bg-[var(--color-primary)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]"
           }`}
         >
           Карта экспозиций (ETF)
@@ -459,36 +459,36 @@ function MyAssetsListPage() {
       ) : (
         <>
           {/* 1-Line Portfolio KPI Strip (44px, server-computed USD) */}
-          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 font-mono text-[11px] tabular-nums">
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-[11px] tabular-nums">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span>
-                <span className="text-[var(--text-muted)]">Активов: </span>
+                <span className="text-[var(--text-secondary)]">Активов: </span>
                 <span className="font-semibold text-[var(--text-primary)]">{total}</span>
               </span>
               <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
               <span>
-                <span className="text-[var(--text-muted)]">Роботов: </span>
-                <span className="font-semibold text-[var(--bull)]">{kpi.running} Работает</span>
+                <span className="text-[var(--text-secondary)]">Роботов: </span>
+                <span className="font-semibold text-[var(--color-profit)]">{kpi.running} Работает</span>
                 {kpi.totalRobots > kpi.running ? (
-                  <span className="text-[var(--text-muted)]"> / {kpi.totalRobots}</span>
+                  <span className="text-[var(--text-secondary)]"> / {kpi.totalRobots}</span>
                 ) : null}
               </span>
               <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
               <span>
-                <span className="text-[var(--text-muted)]">Позиций: </span>
+                <span className="text-[var(--text-secondary)]">Позиций: </span>
                 <span className="font-semibold text-[var(--text-primary)]">{kpi.positions}</span>
               </span>
               <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
               <span>
-                <span className="text-[var(--text-muted)]">Плавающий PnL: </span>
-                <span className={kpi.floating >= 0 ? "font-semibold text-[var(--bull)]" : "font-semibold text-[var(--bear)]"}>
+                <span className="text-[var(--text-secondary)]">Плавающий PnL: </span>
+                <span className={kpi.floating >= 0 ? "font-semibold text-[var(--color-profit)]" : "font-semibold text-[var(--color-loss)]"}>
                   {formatSignedUsd(kpi.floating, privacyMode)}
                 </span>
               </span>
               <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
               <span>
-                <span className="text-[var(--text-muted)]">PnL сегодня: </span>
-                <span className={kpi.pnl24h >= 0 ? "font-semibold text-[var(--bull)]" : "font-semibold text-[var(--bear)]"}>
+                <span className="text-[var(--text-secondary)]">PnL сегодня: </span>
+                <span className={kpi.pnl24h >= 0 ? "font-semibold text-[var(--color-profit)]" : "font-semibold text-[var(--color-loss)]"}>
                   {formatSignedUsd(kpi.pnl24h, privacyMode)}
                 </span>
               </span>
@@ -501,10 +501,10 @@ function MyAssetsListPage() {
                   key={f.id}
                   type="button"
                   onClick={() => setQuickFilter(f.id)}
-                  className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+                  className={`h-6 whitespace-nowrap rounded-[3px] border px-2 text-[10px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                     quickFilter === f.id
-                      ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)] text-[var(--color-primary)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {f.label}
@@ -514,8 +514,8 @@ function MyAssetsListPage() {
           </div>
 
           {(quickFilter === "etf" || quickFilter === "option") && filteredExtEtfOptions.length > 0 ? (
-            <div className="mt-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5 text-[11.5px]">
-              <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+            <div className="mt-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-[11.5px]">
+              <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                 <span>
                   {quickFilter === "option"
                     ? `Опционные контракты в портфелях (${filteredExtEtfOptions.length})`
@@ -524,12 +524,12 @@ function MyAssetsListPage() {
                 <button
                   type="button"
                   onClick={() => setPortfolioTab("external")}
-                  className="font-normal normal-case text-[var(--accent-blue)] hover:underline"
+                  className="font-normal normal-case text-[var(--color-primary)] hover:underline"
                 >
                   Открыть все внешние портфели →
                 </button>
               </div>
-              <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+              <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
                 {filteredExtEtfOptions.map((pos) => (
                   <div
                     key={pos.id}
@@ -542,27 +542,27 @@ function MyAssetsListPage() {
                             : { symbol: pos.underlying_symbol || pos.symbol },
                       })
                     }
-                    className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-1.5 hover:bg-[var(--bg-elevated)]"
+                    className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-1.5 hover:bg-[var(--bg-toolbar)]"
                   >
                     <div className="flex items-center gap-2">
                       <AssetIcon symbol={pos.underlying_symbol || pos.symbol} size={18} />
                       <span className="font-mono font-semibold text-[var(--text-primary)]">
                         {pos.contract_symbol || pos.symbol}
                       </span>
-                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--text-muted)]">
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--text-secondary)]">
                         {pos.portfolio_name}
                       </span>
                       {pos.asset_class === "option" && pos.expiration_date ? (
-                        <span className="font-mono text-[10px] text-[var(--accent-amber)]">
+                        <span className="font-mono text-[10px] text-[var(--color-warning)]">
                           exp {pos.expiration_date}
                         </span>
                       ) : null}
                     </div>
                     <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
-                      <span className="text-[var(--text-muted)]">
+                      <span className="text-[var(--text-secondary)]">
                         Кол-во: <strong className="text-[var(--text-primary)]">{pos.quantity}</strong>
                       </span>
-                      <span className="text-[var(--text-muted)]">
+                      <span className="text-[var(--text-secondary)]">
                         Ср.: <strong className="text-[var(--text-primary)]">${Number(pos.avg_price).toFixed(2)}</strong>
                       </span>
                     </div>
@@ -607,26 +607,26 @@ function MyAssetsListPage() {
                                 style={{
                                   backgroundColor:
                                     hub.market_session === "ONLINE"
-                                      ? "color-mix(in srgb, var(--bull) 16%, transparent)"
+                                      ? "color-mix(in srgb, var(--color-profit) 16%, transparent)"
                                       : hub.market_session === "OFFLINE"
-                                        ? "var(--bg-elevated)"
-                                        : "color-mix(in srgb, var(--accent-amber) 16%, transparent)",
+                                        ? "var(--bg-toolbar)"
+                                        : "color-mix(in srgb, var(--color-warning) 16%, transparent)",
                                   color:
                                     hub.market_session === "ONLINE"
-                                      ? "var(--bull)"
+                                      ? "var(--color-profit)"
                                       : hub.market_session === "OFFLINE"
-                                        ? "var(--text-muted)"
-                                        : "var(--accent-amber)",
+                                        ? "var(--text-secondary)"
+                                        : "var(--color-warning)",
                                 }}
                               >
                                 {localizeMarketStatus(hub.market_session)}
                               </span>
                             ) : null}
-                            <span className="rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1 py-0 font-mono text-[9px] uppercase text-[var(--text-secondary)]">
+                            <span className="rounded-[2px] border border-[var(--border-active)] bg-[var(--bg-toolbar)] px-1 py-0 font-mono text-[9px] uppercase text-[var(--text-secondary)]">
                               {hub.group || hub.category}
                             </span>
                           </div>
-                          <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                          <div className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
                             {hub.name}
                             {hub.broker_symbols?.length ? ` · ${hub.broker_symbols.slice(0, 2).join(", ")}` : ""}
                           </div>
@@ -651,7 +651,7 @@ function MyAssetsListPage() {
                             formatted={formatPrice(q.price)}
                             className="font-semibold text-[var(--text-primary)]"
                           />
-                          <span className="text-[9px] text-[var(--text-muted)]">{q.source}</span>
+                          <span className="text-[9px] text-[var(--text-secondary)]">{q.source}</span>
                         </div>
                       ) : (
                         <SparklineSkeleton width={64} height={14} />
@@ -671,7 +671,7 @@ function MyAssetsListPage() {
                       return (
                         <div className="inline-flex items-center justify-end gap-2 font-mono tabular-nums">
                           {q && Number.isFinite(q.changePct) ? (
-                            <span className={q.changePct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+                            <span className={q.changePct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}>
                               {q.changePct >= 0 ? "+" : ""}
                               {q.changePct.toFixed(2)}%
                             </span>
@@ -706,13 +706,13 @@ function MyAssetsListPage() {
                       return (
                         <span className="font-mono text-[11px] tabular-nums">
                           {rRun > 0 ? (
-                            <span className="whitespace-nowrap font-semibold text-[var(--bull)]">{rRun} Работает</span>
+                            <span className="whitespace-nowrap font-semibold text-[var(--color-profit)]">{rRun} Работает</span>
                           ) : rErr > 0 ? (
-                            <span className="whitespace-nowrap font-semibold text-[var(--bear)]">{rErr} Задержка</span>
+                            <span className="whitespace-nowrap font-semibold text-[var(--color-loss)]">{rErr} Задержка</span>
                           ) : rPause > 0 ? (
-                            <span className="whitespace-nowrap font-semibold text-[var(--accent-amber)]">{rPause} Пауза</span>
+                            <span className="whitespace-nowrap font-semibold text-[var(--color-warning)]">{rPause} Пауза</span>
                           ) : (
-                            <span className="text-[var(--text-muted)]">0</span>
+                            <span className="text-[var(--text-secondary)]">0</span>
                           )}
                         </span>
                       );
@@ -735,7 +735,7 @@ function MyAssetsListPage() {
                               {posCount} поз. · {posLots.toFixed(2)}L
                             </span>
                           ) : (
-                            <span className="text-[var(--text-muted)]">0</span>
+                            <span className="text-[var(--text-secondary)]">0</span>
                           )}
                         </span>
                       );
@@ -753,7 +753,7 @@ function MyAssetsListPage() {
                       return (
                         <span
                           className={`font-mono font-semibold tabular-nums ${
-                            pnl24 > 0 ? "text-[var(--bull)]" : pnl24 < 0 ? "text-[var(--bear)]" : "text-[var(--text-muted)]"
+                            pnl24 > 0 ? "text-[var(--color-profit)]" : pnl24 < 0 ? "text-[var(--color-loss)]" : "text-[var(--text-secondary)]"
                           }`}
                         >
                           {formatSignedUsd(pnl24, privacyMode)}
@@ -777,7 +777,7 @@ function MyAssetsListPage() {
                         <button
                           type="button"
                           onClick={() => void navigate({ to: "/dashboard/hubs/$code", params: { code: hub.code } })}
-                          className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-primary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                          className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] text-[var(--text-primary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
                         >
                           График
                           <ArrowRight className="size-3" />
@@ -791,7 +791,7 @@ function MyAssetsListPage() {
                             <button
                               type="button"
                               onClick={() => setOpenMenuId((cur) => (cur === hub.id ? null : hub.id))}
-                              className="inline-flex size-6 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                              className="inline-flex size-6 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                               title="Меню актива"
                             >
                               <MoreVertical className="size-3.5" />
@@ -802,7 +802,7 @@ function MyAssetsListPage() {
                             to="/dashboard/hubs/$code/edit"
                             params={{ code: hub.code }}
                             onClick={() => setOpenMenuId(null)}
-                            className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                            className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
                           >
                             <Pencil className="size-3 text-[var(--text-secondary)]" />
                             Редактировать
@@ -814,7 +814,7 @@ function MyAssetsListPage() {
                               notify.success("UUID скопирован", hub.id);
                               setOpenMenuId(null);
                             }}
-                            className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                            className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                           >
                             <Copy className="size-3" />
                             UUID: {hub.id.slice(0, 8)}...
@@ -826,7 +826,7 @@ function MyAssetsListPage() {
                               setOpenMenuId(null);
                               setDeleteTarget(hub);
                             }}
-                            className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                            className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--color-loss)] hover:bg-[var(--bg-flash-down)]"
                           >
                             <Trash2 className="size-3" />
                             Удалить
@@ -848,14 +848,14 @@ function MyAssetsListPage() {
               <div
                 key={hub.id}
                 onClick={() => void navigate({ to: "/dashboard/hubs/$code", params: { code: hub.code } })}
-                className="flex cursor-pointer flex-col justify-between gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--accent-blue)]"
+                className="flex cursor-pointer flex-col justify-between gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--color-primary)]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <AssetLogo symbol={hub.code} size={22} logoUrl={hub.logo_url} />
                     <div className="min-w-0">
                       <div className="font-mono text-[13px] font-semibold text-[var(--text-primary)]">{hub.code}</div>
-                      <div className="truncate text-[10px] text-[var(--text-muted)]">{hub.name}</div>
+                      <div className="truncate text-[10px] text-[var(--text-secondary)]">{hub.name}</div>
                     </div>
                   </div>
                   <ZoneBadge zone={hub.mt5_zone} />
@@ -866,7 +866,7 @@ function MyAssetsListPage() {
                     <div className="text-[16px] font-semibold text-[var(--text-primary)]">
                       {q ? formatPrice(q.price) : "—"}
                     </div>
-                    <div className={`text-[11px] ${(q?.changePct ?? 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                    <div className={`text-[11px] ${(q?.changePct ?? 0) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                       {q ? `${q.changePct >= 0 ? "+" : ""}${q.changePct.toFixed(2)}%` : "—"}
                     </div>
                   </div>
@@ -875,16 +875,16 @@ function MyAssetsListPage() {
 
                 <div className="grid grid-cols-3 gap-1 border-t border-[var(--border-subtle)] pt-2 font-mono text-[10px] tabular-nums">
                   <div>
-                    <div className="text-[var(--text-muted)]">Роботы</div>
-                    <div className="font-semibold text-[var(--bull)]">{hub.robots_running ?? 0} RUN</div>
+                    <div className="text-[var(--text-secondary)]">Роботы</div>
+                    <div className="font-semibold text-[var(--color-profit)]">{hub.robots_running ?? 0} RUN</div>
                   </div>
                   <div>
-                    <div className="text-[var(--text-muted)]">Позиции</div>
+                    <div className="text-[var(--text-secondary)]">Позиции</div>
                     <div className="font-semibold text-[var(--text-primary)]">{hub.open_positions_count ?? 0}</div>
                   </div>
                   <div className="text-right">
-                    <div className="text-[var(--text-muted)]">PnL 24ч</div>
-                    <div className={pnl24 >= 0 ? "font-semibold text-[var(--bull)]" : "font-semibold text-[var(--bear)]"}>
+                    <div className="text-[var(--text-secondary)]">PnL 24ч</div>
+                    <div className={pnl24 >= 0 ? "font-semibold text-[var(--color-profit)]" : "font-semibold text-[var(--color-loss)]"}>
                       {formatSignedUsd(pnl24, privacyMode)}
                     </div>
                   </div>
@@ -892,7 +892,7 @@ function MyAssetsListPage() {
 
                 <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-2">
                   <SentimentBadge sentiment={hub.news_sentiment} />
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-blue)]">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-primary)]">
                     Открыть терминал <ArrowRight className="size-3" />
                   </span>
                 </div>

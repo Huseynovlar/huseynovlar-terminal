@@ -311,7 +311,7 @@ function NewsSourcesListPage() {
                           <AsyncButton
                             size="sm"
                             variant="outline"
-                            className="h-7 px-2"
+                            className="h-[var(--control-xs)] px-2"
                             loading={busyKey === `test:${src.id}`}
                             loadingText="..."
                             onClick={() => void handleTest(src)}
@@ -322,21 +322,21 @@ function NewsSourcesListPage() {
                           <Link
                             to="/dashboard/news/sources/$sourceId"
                             params={{ sourceId: src.id }}
-                            className="inline-flex h-7 items-center rounded-md border border-input px-2 hover:bg-accent"
+                            className="inline-flex h-[var(--control-sm)] items-center rounded-md border border-input px-2 hover:bg-accent"
                           >
                             <Eye className="size-3.5" />
                           </Link>
                           <Link
                             to="/dashboard/news/sources/$sourceId/edit"
                             params={{ sourceId: src.id }}
-                            className="inline-flex h-7 items-center rounded-md border border-input px-2 hover:bg-accent"
+                            className="inline-flex h-[var(--control-sm)] items-center rounded-md border border-input px-2 hover:bg-accent"
                           >
                             <Pencil className="size-3.5" />
                           </Link>
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="h-7 px-2 text-destructive"
+                            className="h-[var(--control-sm)] px-2 text-destructive"
                             onClick={() => setDeleteTarget(src)}
                           >
                             <Trash2 className="size-3.5" />

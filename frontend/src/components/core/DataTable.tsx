@@ -244,9 +244,9 @@ const DataTableRow = React.memo(function DataTableRowInner<T>({
       onContextMenu={(e) => onRowContext(row, rowIdx, e)}
       className={cn(
         rowHeightClass,
-        "transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]",
-        isSelected && "bg-[var(--bg-elevated)]",
-        isFocused && "ring-1 ring-inset ring-[var(--accent-blue)]",
+        "transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]",
+        isSelected && "bg-[var(--bg-toolbar)]",
+        isFocused && "ring-1 ring-inset ring-[var(--color-primary)]",
         clickable && "cursor-pointer",
         extraClassName,
       )}
@@ -255,14 +255,14 @@ const DataTableRow = React.memo(function DataTableRowInner<T>({
         <td
           style={{ left: 0 }}
           onClick={(e) => onRowSelect(rowIdx, e)}
-          className="sticky z-10 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-center"
+          className="sticky z-10 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-center"
         >
           <input
             type="checkbox"
             aria-label={`Выбрать строку ${rowIdx + 1}`}
             checked={isSelected}
             onChange={() => undefined}
-            className="size-3.5 cursor-pointer accent-[var(--accent-blue)]"
+            className="size-3.5 cursor-pointer accent-[var(--color-primary)]"
           />
         </td>
       ) : null}
@@ -285,7 +285,7 @@ const DataTableRow = React.memo(function DataTableRowInner<T>({
               align === "center" && "text-center",
               align === "left" && "text-left",
               col.numeric && "font-mono tabular-nums",
-              isPinned && "sticky z-10 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)]",
+              isPinned && "sticky z-10 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)]",
               col.cellClassName,
             )}
           >
@@ -743,7 +743,7 @@ function DataTableInner<T>({
     }
   };
 
-  const rowHeightClass = prefs.density === "compact" ? "h-7" : "h-9";
+  const rowHeightClass = prefs.density === "compact" ? "h-[var(--table-row-compact)]" : "h-[var(--active-table-row-height)]";
 
   const rowHandlersRef = React.useRef({
     selectable: effectiveSelectable,
@@ -909,30 +909,30 @@ function DataTableInner<T>({
       tabIndex={-1}
       onKeyDown={handleContainerKeyDown}
       className={cn(
-        "ht-table-reveal flex w-full flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] outline-none",
+        "ht-table-reveal flex w-full flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] outline-none",
         className,
       )}
     >
       {/* Top Toolbar */}
       {(effectiveSearchable || toolbarLeft || toolbarRight || effectiveColumnManager || enableSavedViews) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {effectiveSearchable ? (
               <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-[var(--text-muted)]" />
+                <Search className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-[var(--text-secondary)]" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={searchPlaceholder}
-                  className="h-7 w-48 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-6 pl-6.5 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)] sm:w-56"
+                  className="h-[var(--control-sm)] w-48 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-6 pl-6.5 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)] sm:w-56"
                 />
                 {searchQuery ? (
                   <button
                     type="button"
                     onClick={() => setSearchQuery("")}
                     aria-label="Очистить поиск"
-                    className="ht-copy-morph absolute top-1/2 right-1.5 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    className="ht-copy-morph absolute top-1/2 right-1.5 -translate-y-1/2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     <X className="size-3" />
                   </button>
@@ -949,7 +949,7 @@ function DataTableInner<T>({
                 {savedViews.map((v) => (
                   <span
                     key={v.id}
-                    className="inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[11px]"
+                    className="inline-flex h-[var(--control-sm)] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px]"
                   >
                     <button
                       type="button"
@@ -962,7 +962,7 @@ function DataTableInner<T>({
                       type="button"
                       onClick={() => deleteSavedView(v.id)}
                       aria-label={`Удалить вид ${v.name}`}
-                      className="border-l border-[var(--border-subtle)] px-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                      className="border-l border-[var(--border-subtle)] px-1 text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                     >
                       <X className="size-3" />
                     </button>
@@ -971,7 +971,7 @@ function DataTableInner<T>({
                 <button
                   type="button"
                   onClick={() => setViewModalOpen(true)}
-                  className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                 >
                   <Bookmark className="size-3" />
                   <span>Сохранить вид</span>
@@ -983,7 +983,7 @@ function DataTableInner<T>({
               <button
                 type="button"
                 onClick={() => setColumnModalOpen(true)}
-                className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
               >
                 <Columns3 className="size-3.5" />
                 <span>Столбцы</span>
@@ -995,15 +995,15 @@ function DataTableInner<T>({
 
       {/* Bulk Action Bar (100% opaque, 4px radius, 1px border, zero backdrop-blur) */}
       {effectiveSelectable && activeSelectedIds.length > 0 ? (
-        <div className="ht-feed-enter flex flex-wrap items-center justify-between gap-2 border-b border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-3 py-1.5">
+        <div className="ht-feed-enter flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-primary)] bg-[var(--bg-toolbar)] px-3 py-1.5">
           <div className="flex items-center gap-2">
-            <span className="rounded-[2px] bg-[var(--accent-blue)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white tabular-nums">
+            <span className="rounded-[2px] bg-[var(--color-primary)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white tabular-nums">
               Выбрано: {activeSelectedIds.length}
             </span>
             <button
               type="button"
               onClick={() => commitSelection([])}
-              className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               Снять выделение (Esc)
             </button>
@@ -1017,10 +1017,10 @@ function DataTableInner<T>({
                 disabled={action.disabled}
                 onClick={() => void action.onAction(selectedRows, activeSelectedIds)}
                 className={cn(
-                  "ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium disabled:opacity-45",
+                  "ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium disabled:opacity-45",
                   action.danger
-                    ? "border-[var(--bear)] bg-[var(--bear-bg)] text-[var(--bear)] hover:bg-[var(--bear)] hover:text-white"
-                    : "border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)] hover:border-[var(--accent-blue)]",
+                    ? "border-[var(--color-loss)] bg-[var(--bg-flash-down)] text-[var(--color-loss)] hover:bg-[var(--color-loss)] hover:text-white"
+                    : "border-[var(--border-active)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--color-primary)]",
                 )}
               >
                 {action.icon}
@@ -1033,7 +1033,7 @@ function DataTableInner<T>({
                 <button
                   type="button"
                   onClick={() => exportSelected("csv")}
-                  className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                 >
                   <Download className="size-3" />
                   <span>CSV</span>
@@ -1041,7 +1041,7 @@ function DataTableInner<T>({
                 <button
                   type="button"
                   onClick={() => exportSelected("json")}
-                  className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                 >
                   <Download className="size-3" />
                   <span>JSON</span>
@@ -1067,12 +1067,12 @@ function DataTableInner<T>({
         style={maxHeight ? { maxHeight } : !paginate && displayedRows.length > 100 ? { maxHeight: "72vh" } : undefined}
       >
         <table className="w-full border-collapse text-[12px]">
-          <thead className="sticky top-0 z-20 bg-[var(--bg-elevated)]">
+          <thead className="sticky top-0 z-20 bg-[var(--bg-toolbar)]">
             <tr className="border-b border-[var(--border-subtle)]">
               {effectiveSelectable ? (
                 <th
                   style={{ width: 34, minWidth: 34, left: 0 }}
-                  className="sticky z-30 border-r border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-2 text-center"
+                  className="sticky z-30 border-r border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-2 text-center"
                 >
                   <input
                     type="checkbox"
@@ -1082,7 +1082,7 @@ function DataTableInner<T>({
                       if (el) el.indeterminate = someSelected;
                     }}
                     onChange={() => commitSelection(allSelected ? [] : rowIds)}
-                    className="size-3.5 cursor-pointer accent-[var(--accent-blue)]"
+                    className="size-3.5 cursor-pointer accent-[var(--color-primary)]"
                   />
                 </th>
               ) : null}
@@ -1104,7 +1104,7 @@ function DataTableInner<T>({
                       left: isPinned ? pinnedLeft : undefined,
                     }}
                     className={cn(
-                      "group relative select-none whitespace-nowrap border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]",
+                      "group relative select-none whitespace-nowrap border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2 text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-secondary)]",
                       align === "right" && "text-right",
                       align === "center" && "text-center",
                       align === "left" && "text-left",
@@ -1125,7 +1125,7 @@ function DataTableInner<T>({
                         isSorted ? (
                           <ArrowUp
                             className={cn(
-                              "size-3 text-[var(--accent-blue)] transition-transform duration-[200ms] ease-[var(--ease-pro)]",
+                              "size-3 text-[var(--color-primary)] transition-transform duration-[200ms] ease-[var(--ease-standard)]",
                               activeSort.dir === "desc" && "rotate-180",
                             )}
                           />
@@ -1144,7 +1144,7 @@ function DataTableInner<T>({
                         e.stopPropagation();
                         resetColumnWidth(col.id);
                       }}
-                      className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-[var(--accent-blue)]"
+                      className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-[var(--color-primary)]"
                     />
                   </th>
                 );
@@ -1157,14 +1157,14 @@ function DataTableInner<T>({
               <tr>
                 <td
                   colSpan={orderedVisibleColumns.length + (effectiveSelectable ? 1 : 0)}
-                  className="px-4 py-8 text-center text-[12px] text-[var(--text-muted)]"
+                  className="px-4 py-8 text-center text-[12px] text-[var(--text-secondary)]"
                 >
                   {emptyText}
                 </td>
               </tr>
             ) : (() => {
               const virtualize = !paginate && displayedRows.length > 100;
-              const estRowH = prefs.density === "compact" ? 28 : 36;
+              const estRowH = prefs.density === "compact" ? 24 : 30;
               const overscan = 12;
               const effectiveViewportH = Math.max(240, virtualViewportH);
               const startIdx = virtualize ? Math.max(0, Math.floor(virtualScrollTop / estRowH) - overscan) : 0;
@@ -1217,12 +1217,12 @@ function DataTableInner<T>({
       </div>
 
       {paginate && totalCount > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] text-[var(--text-muted)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
           <span className="font-mono tabular-nums">
             Показано {safePageIdx * pageSize + 1}–{Math.min(totalCount, (safePageIdx + 1) * pageSize)} из {totalCount}
           </span>
           <div className="flex items-center gap-2">
-            <div className="inline-flex items-center gap-0.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-0.5 font-mono text-[10px]">
+            <div className="inline-flex items-center gap-0.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 font-mono text-[10px]">
               {([25, 50, 100] as const).map((sz) => (
                 <button
                   key={sz}
@@ -1233,7 +1233,7 @@ function DataTableInner<T>({
                   }}
                   className={`rounded-[2px] px-1.5 py-0.5 tabular-nums transition-colors ${
                     pageSize === sz
-                      ? "bg-[var(--accent-blue)] text-white"
+                      ? "bg-[var(--color-primary)] text-white"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -1246,7 +1246,7 @@ function DataTableInner<T>({
                 type="button"
                 disabled={safePageIdx <= 0}
                 onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
-                className="h-6 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[10.5px] text-[var(--text-primary)] disabled:opacity-40"
+                className="h-6 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[10.5px] text-[var(--text-primary)] disabled:opacity-40"
               >
                 ←
               </button>
@@ -1257,7 +1257,7 @@ function DataTableInner<T>({
                 type="button"
                 disabled={safePageIdx >= totalPages - 1}
                 onClick={() => setPageIdx((p) => Math.min(totalPages - 1, p + 1))}
-                className="h-6 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[10.5px] text-[var(--text-primary)] disabled:opacity-40"
+                className="h-6 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[10.5px] text-[var(--text-primary)] disabled:opacity-40"
               >
                 →
               </button>
@@ -1278,7 +1278,7 @@ function DataTableInner<T>({
             <button
               type="button"
               onClick={() => updatePrefs(() => buildDefaultPrefs(columns))}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
             >
               <RotateCcw className="size-3.5" />
               <span>Сбросить по умолчанию</span>
@@ -1286,7 +1286,7 @@ function DataTableInner<T>({
             <button
               type="button"
               onClick={() => setColumnModalOpen(false)}
-              className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white"
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white"
             >
               Готово
             </button>
@@ -1294,32 +1294,32 @@ function DataTableInner<T>({
         }
       >
         <div className="space-y-4">
-          <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+          <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-2">
             <span className="text-[12px] font-medium text-[var(--text-primary)]">Плотность строк</span>
-            <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-strong)]">
+            <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-active)]">
               <button
                 type="button"
                 onClick={() => updatePrefs((p) => ({ ...p, density: "compact" }))}
                 className={cn(
                   "px-2.5 py-1 text-[11px] font-medium",
                   prefs.density === "compact"
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "bg-[var(--bg-panel)] text-[var(--text-secondary)]",
+                    ? "bg-[var(--color-primary)] text-white"
+                    : "bg-[var(--bg-surface)] text-[var(--text-secondary)]",
                 )}
               >
-                Компактная (28px)
+                Компактная (24px)
               </button>
               <button
                 type="button"
                 onClick={() => updatePrefs((p) => ({ ...p, density: "standard" }))}
                 className={cn(
-                  "border-l border-[var(--border-strong)] px-2.5 py-1 text-[11px] font-medium",
+                  "border-l border-[var(--border-active)] px-2.5 py-1 text-[11px] font-medium",
                   prefs.density === "standard"
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "bg-[var(--bg-panel)] text-[var(--text-secondary)]",
+                    ? "bg-[var(--color-primary)] text-white"
+                    : "bg-[var(--bg-surface)] text-[var(--text-secondary)]",
                 )}
               >
-                Стандартная (36px)
+                Стандартная (30px)
               </button>
             </div>
           </div>
@@ -1348,7 +1348,7 @@ function DataTableInner<T>({
                           return { ...prev, visibleIds: nextVisible };
                         });
                       }}
-                      className="size-3.5 accent-[var(--accent-blue)]"
+                      className="size-3.5 accent-[var(--color-primary)]"
                     />
                     <span className="text-[var(--text-primary)]">{title}</span>
                   </label>
@@ -1366,8 +1366,8 @@ function DataTableInner<T>({
                       className={cn(
                         "inline-flex size-6 items-center justify-center rounded-[4px] border",
                         isPinned
-                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+                          ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
                       )}
                     >
                       {isPinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
@@ -1383,7 +1383,7 @@ function DataTableInner<T>({
                           return { ...prev, orderIds: next };
                         })
                       }
-                      className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30"
+                      className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-30"
                     >
                       <ArrowUp className="size-3" />
                     </button>
@@ -1398,7 +1398,7 @@ function DataTableInner<T>({
                           return { ...prev, orderIds: next };
                         })
                       }
-                      className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30"
+                      className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-30"
                     >
                       <ArrowDown className="size-3" />
                     </button>
@@ -1422,7 +1422,7 @@ function DataTableInner<T>({
             <button
               type="button"
               onClick={() => setViewModalOpen(false)}
-              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] text-[var(--text-secondary)]"
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] text-[var(--text-secondary)]"
             >
               Отмена
             </button>
@@ -1430,7 +1430,7 @@ function DataTableInner<T>({
               type="button"
               disabled={!newViewName.trim()}
               onClick={saveCurrentView}
-              className="ht-pressable inline-flex h-8 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-45"
+              className="ht-pressable inline-flex h-8 items-center gap-1 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white disabled:opacity-45"
             >
               <Check className="size-3.5" />
               <span>Сохранить</span>
@@ -1450,11 +1450,11 @@ function DataTableInner<T>({
               if (e.key === "Enter") saveCurrentView();
             }}
             placeholder="Например: Убыточные XAUUSD"
-            className="h-8 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+            className="h-8 w-full rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
           />
           {savedViews.length > 0 ? (
             <div className="space-y-1">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Сохранённые виды
               </div>
               <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)]">
@@ -1464,7 +1464,7 @@ function DataTableInner<T>({
                     <button
                       type="button"
                       onClick={() => deleteSavedView(v.id)}
-                      className="text-[var(--text-muted)] hover:text-[var(--bear)]"
+                      className="text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                     >
                       <Trash2 className="size-3.5" />
                     </button>
@@ -1484,7 +1484,7 @@ function DataTableInner<T>({
         badge="Space"
       >
         {quickLookRow ? (
-          <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+          <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
             {orderedVisibleColumns.map((col) => {
               const raw = col.exportValue
                 ? col.exportValue(quickLookRow)
@@ -1493,7 +1493,7 @@ function DataTableInner<T>({
                   : (quickLookRow as Record<string, unknown>)[col.id];
               return (
                 <div key={col.id} className="flex items-center justify-between gap-3 px-3 py-1.5 text-[12px]">
-                  <span className="text-[11px] text-[var(--text-muted)]">
+                  <span className="text-[11px] text-[var(--text-secondary)]">
                     {col.label ?? (typeof col.header === "string" ? col.header : col.id)}
                   </span>
                   <span className="font-mono text-[12px] font-medium text-[var(--text-primary)] tabular-nums">

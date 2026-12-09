@@ -607,17 +607,17 @@ function ContainersListPage() {
 
           return (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 xl:flex-nowrap">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 xl:flex-nowrap">
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => setSelectedRef(null)}
-                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     ← Назад к контейнерам
                   </button>
                   <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <Server className="size-4 shrink-0 text-[var(--accent-blue)]" />
+                    <Server className="size-4 shrink-0 text-[var(--color-primary)]" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
@@ -632,15 +632,15 @@ function ContainersListPage() {
                         <span
                           className="shrink-0 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase"
                           style={{
-                            backgroundColor: isRunning ? "var(--bull-bg)" : "var(--bg-elevated)",
-                            color: isRunning ? "var(--bull)" : "var(--text-muted)",
+                            backgroundColor: isRunning ? "var(--bg-flash-up)" : "var(--bg-toolbar)",
+                            color: isRunning ? "var(--color-profit)" : "var(--text-secondary)",
                           }}
                         >
                           {isRunning ? "RUNNING" : selectedContainer.state || "STOPPED"}
                         </span>
                       </div>
                       <div
-                        className="truncate font-mono text-[10.5px] text-[var(--text-muted)]"
+                        className="truncate font-mono text-[10.5px] text-[var(--text-secondary)]"
                         title={
                           cleanImage
                             ? `${cname} · ${selectedContainer.node_name || selectedContainer.host_label || "huseynovlar-main"} · ${cleanImage}`
@@ -658,7 +658,7 @@ function ContainersListPage() {
                   <button
                     type="button"
                     onClick={() => openEditModal(selectedContainer)}
-                    className="ht-pressable inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                    className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                   >
                     <Pencil className="size-3" />
                     Редактировать
@@ -669,7 +669,7 @@ function ContainersListPage() {
                       setDropTarget(selectedContainer);
                       setDropTab("system");
                     }}
-                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                    className="inline-flex h-[var(--control-sm)] items-center gap-1 whitespace-nowrap rounded-[4px] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
                   >
                     <Send className="size-3.5" />
                     Передать в контейнер
@@ -684,7 +684,7 @@ function ContainersListPage() {
                       type="button"
                       disabled={busyKey === `${cNodeId}:${cname}:start`}
                       onClick={() => void runAction(cname, "start", selectedContainer.node_id)}
-                      className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--bull)]/50 bg-[var(--bull-bg)] px-2.5 text-[11px] font-medium text-[var(--bull)]"
+                      className="inline-flex h-[var(--control-sm)] items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-profit)]/50 bg-[var(--bg-flash-up)] px-2.5 text-[11px] font-medium text-[var(--color-profit)]"
                     >
                       <Play className="size-3" />
                       Запустить
@@ -694,7 +694,7 @@ function ContainersListPage() {
                     type="button"
                     disabled={busyKey === `${cNodeId}:${cname}:restart`}
                     onClick={() => void runAction(cname, "restart", selectedContainer.node_id)}
-                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
+                    className="inline-flex h-[var(--control-sm)] items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
                   >
                     <RotateCcw className="size-3" />
                     Перезапустить
@@ -704,7 +704,7 @@ function ContainersListPage() {
                       type="button"
                       disabled={busyKey === `${cNodeId}:${cname}:stop`}
                       onClick={() => void runAction(cname, "stop", selectedContainer.node_id)}
-                      className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 text-[11px] font-medium text-[var(--bear)]"
+                      className="inline-flex h-[var(--control-sm)] items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-loss)]/50 bg-[var(--bg-flash-down)] px-2.5 text-[11px] font-medium text-[var(--color-loss)]"
                     >
                       <Square className="size-3" />
                       Стоп
@@ -715,27 +715,27 @@ function ContainersListPage() {
 
               {/* 4 Live KPI Cards */}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
                       CPU Load (WSS)
                     </span>
-                    <span className="font-mono text-[10px] text-[var(--text-muted)]">{hist.length} тик.</span>
+                    <span className="font-mono text-[10px] text-[var(--text-secondary)]">{hist.length} тик.</span>
                   </div>
                   <div className="mt-1.5 flex items-end justify-between gap-2">
                     <div className="font-mono text-xl font-semibold tabular-nums text-[var(--text-primary)]">
                       {(selectedContainer.cpu_pct ?? 0).toFixed(1)}%
                     </div>
-                    {renderSparkline(cpuSeries, "var(--accent-blue)", "container-cpu-grad")}
+                    {renderSparkline(cpuSeries, "var(--color-primary)", "container-cpu-grad")}
                   </div>
                 </div>
 
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
                       RAM (MB / %)
                     </span>
-                    <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                    <span className="font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
                       {selectedContainer.mem_limit_mb ? `/ ${Math.round(selectedContainer.mem_limit_mb)} MB` : ""}
                     </span>
                   </div>
@@ -748,25 +748,25 @@ function ContainersListPage() {
                         {(selectedContainer.mem_pct ?? 0).toFixed(1)}% лимита
                       </div>
                     </div>
-                    {renderSparkline(ramSeries, "var(--bull)", "container-ram-grad")}
+                    {renderSparkline(ramSeries, "var(--color-profit)", "container-ram-grad")}
                   </div>
                 </div>
 
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
                     Сетевой I/O (RX / TX)
                   </span>
                   <div className="mt-2 font-mono text-base font-semibold tabular-nums text-[var(--text-primary)]">
                     {selectedContainer.net_io_label || "0.0 MB / 0.0 MB"}
                   </div>
-                  <div className="mt-1 font-mono text-[10px] text-[var(--text-muted)]">
+                  <div className="mt-1 font-mono text-[10px] text-[var(--text-secondary)]">
                     Сеть: exness_mt5_ingest {selectedContainer.connected_to_ingest ? "· OK" : ""}
                   </div>
                 </div>
 
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
                       Uptime & Auto-Heal
                     </span>
                     <button
@@ -774,8 +774,8 @@ function ContainersListPage() {
                       onClick={() => void toggleAutoHeal(selectedContainer)}
                       className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                         selectedContainer.auto_heal_enabled
-                          ? "border-[var(--bull)]/50 bg-[var(--bull-bg)] text-[var(--bull)]"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+                          ? "border-[var(--color-profit)]/50 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
                       }`}
                     >
                       <Shield className="size-2.5" />
@@ -791,7 +791,7 @@ function ContainersListPage() {
                           ? "Нода офлайн"
                           : "Не запущен на хосте"}
                   </div>
-                  <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                  <div className="mt-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                     Порог Watchdog: {selectedContainer.watchdog_threshold_sec || 180} сек · {selectedContainer.node_name || cNodeId}
                   </div>
                 </div>
@@ -800,37 +800,37 @@ function ContainersListPage() {
               {/* 2-Column Body: Profile & Docker Drop (Left 4) + Live Logs Console (Right 8) */}
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
                 <div className="space-y-3 lg:col-span-4">
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                     <div className="border-b border-[var(--border-subtle)] pb-2 text-xs font-semibold text-[var(--text-primary)]">
                       Huseynovlar Docker Drop
                     </div>
                     <div className="mt-2.5 space-y-2 text-xs">
                       <div className="flex items-center justify-between">
-                        <span className="text-[var(--text-muted)]">Статус клиента</span>
+                        <span className="text-[var(--text-secondary)]">Статус клиента</span>
                         <span
                           className="font-mono text-[11px] font-semibold"
                           style={{
-                            color: selectedContainer.drop_connected ? "var(--bull)" : "var(--text-muted)",
+                            color: selectedContainer.drop_connected ? "var(--color-profit)" : "var(--text-secondary)",
                           }}
                         >
                           ● {selectedContainer.drop_connected ? "Drop: Подключён" : "Офлайн"}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-[var(--text-muted)]">Токен</span>
+                        <span className="text-[var(--text-secondary)]">Токен</span>
                         <span className="font-mono text-[11px] text-[var(--text-secondary)]">
                           {selectedContainer.drop_token_prefix || "не выпущен"}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-[var(--text-muted)]">Входящая папка</span>
+                        <span className="text-[var(--text-secondary)]">Входящая папка</span>
                         <span className="font-mono text-[11px] text-[var(--text-secondary)]">/home/trader/_inbox</span>
                       </div>
                       <div className="flex flex-wrap gap-1.5 pt-2">
                         <button
                           type="button"
                           onClick={() => void handleRevealDropToken(selectedContainer, false)}
-                          className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
+                          className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
                         >
                           <KeyRound className="size-3" />
                           Drop Token
@@ -844,7 +844,7 @@ function ContainersListPage() {
                             void navigator.clipboard?.writeText(cmd);
                             notify.success("Docker Drop", "Команда установки скопирована");
                           }}
-                          className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         >
                           <Copy className="size-3" />
                           Установщик
@@ -855,7 +855,7 @@ function ContainersListPage() {
                             setDropTarget(selectedContainer);
                             setDropTab("snippets");
                           }}
-                          className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)]"
+                          className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--color-primary)]/50 bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--color-primary)]"
                         >
                           <Send className="size-3" />
                           Сниппеты
@@ -864,23 +864,23 @@ function ContainersListPage() {
                     </div>
                   </div>
 
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                     <div className="border-b border-[var(--border-subtle)] pb-2 text-xs font-semibold text-[var(--text-primary)]">
                       Телеметрия и параметры узла
                     </div>
                     <div className="mt-2.5 space-y-1.5 font-mono text-[11px]">
                       <div className="flex justify-between gap-2">
-                        <span className="text-[var(--text-muted)]">Docker Name</span>
+                        <span className="text-[var(--text-secondary)]">Docker Name</span>
                         <span className="text-[var(--text-primary)]">{cname}</span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-[var(--text-muted)]">Узел / Хост</span>
+                        <span className="text-[var(--text-secondary)]">Узел / Хост</span>
                         <span className="text-[var(--text-primary)]">
                           {selectedContainer.host_label || "huseynovlar-main"}
                         </span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-[var(--text-muted)]">Последний WSS</span>
+                        <span className="text-[var(--text-secondary)]">Последний WSS</span>
                         <span className="tabular-nums text-[var(--text-secondary)]">
                           {lastWssAt ? new Date(lastWssAt).toLocaleTimeString("ru-RU") : "ожидание…"}
                         </span>
@@ -889,10 +889,10 @@ function ContainersListPage() {
                   </div>
                 </div>
 
-                <div className="flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-8">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+                <div className="flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-8">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-2">
                     <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                      <Terminal className="size-3.5 text-[var(--accent-blue)]" />
+                      <Terminal className="size-3.5 text-[var(--color-primary)]" />
                       <span>Логи контейнера</span>
                       <DockerNodeBadge
                         nodeId={selectedContainer.node_id}
@@ -901,7 +901,7 @@ function ContainersListPage() {
                         location={selectedContainer.node_location}
                       />
                       {detailLogsLoading ? (
-                        <span className="font-mono text-[10px] text-[var(--text-muted)]">загрузка…</span>
+                        <span className="font-mono text-[10px] text-[var(--text-secondary)]">загрузка…</span>
                       ) : null}
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -910,7 +910,7 @@ function ContainersListPage() {
                         value={detailLogFilter}
                         onChange={(e) => setDetailLogFilter(e.target.value)}
                         placeholder="Фильтр по строкам…"
-                        className="h-6 w-40 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                        className="h-6 w-40 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                       />
                       {([100, 300, 500] as const).map((n) => (
                         <button
@@ -919,8 +919,8 @@ function ContainersListPage() {
                           onClick={() => setDetailLogsTail(n)}
                           className={`h-6 rounded-[3px] border px-2 font-mono text-[10px] ${
                             detailLogsTail === n
-                              ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                              : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)]"
+                              ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
                           }`}
                         >
                           {n}
@@ -932,15 +932,15 @@ function ContainersListPage() {
                           void navigator.clipboard?.writeText(filteredLogs);
                           notify.success("Логи", "Скопировано в буфер обмена");
                         }}
-                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 font-mono text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         <Copy className="size-3" />
                         Копировать
                       </button>
                     </div>
                   </div>
-                  <div className="bg-[var(--bg-panel)] p-2.5">
-                    <pre className="pro-scroll h-[380px] overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-primary)] select-text">
+                  <div className="bg-[var(--bg-surface)] p-2.5">
+                    <pre className="pro-scroll h-[380px] overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-primary)] select-text">
                       {filteredLogs || "(логи пусты)"}
                     </pre>
                   </div>
@@ -989,13 +989,13 @@ function ContainersListPage() {
             emptyText={showArchivedContainers ? "Архив контейнеров пуст" : "Контейнеры MT5 не зарегистрированы"}
             toolbarLeft={
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+                <div className="inline-flex h-[var(--control-sm)] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
                   <button
                     type="button"
                     onClick={() => setShowArchivedContainers(false)}
                     className={`h-6 rounded-[3px] px-2.5 font-medium transition-colors ${
                       !showArchivedContainers
-                        ? "bg-[var(--accent-blue)] text-white"
+                        ? "bg-[var(--color-primary)] text-white"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -1006,7 +1006,7 @@ function ContainersListPage() {
                     onClick={() => setShowArchivedContainers(true)}
                     className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2.5 font-medium transition-colors ${
                       showArchivedContainers
-                        ? "bg-[var(--accent-blue)] text-white"
+                        ? "bg-[var(--color-primary)] text-white"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -1032,7 +1032,7 @@ function ContainersListPage() {
                 label: "ID",
                 defaultWidth: 80,
                 render: (c) => (
-                  <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                  <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
                     {String(c.docker_id || c.id || "").slice(0, 8) || "—"}
                   </span>
                 ),
@@ -1053,10 +1053,10 @@ function ContainersListPage() {
                       }}
                       onDragLeave={() => setDragOverId(null)}
                       onDrop={(e) => handleRowDrop(e, c)}
-                      className={dragOverId === (c.id || cname) ? "rounded-[2px] bg-[var(--accent-blue)]/15 px-1" : ""}
+                      className={dragOverId === (c.id || cname) ? "rounded-[2px] bg-[var(--color-primary)]/15 px-1" : ""}
                     >
                       <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
-                        <Server className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
+                        <Server className="size-3.5 shrink-0 text-[var(--color-primary)]" />
                         <span>{c.display_name || cname}</span>
                         <DockerNodeBadge
                           nodeId={c.node_id}
@@ -1065,7 +1065,7 @@ function ContainersListPage() {
                           location={c.node_location}
                         />
                       </div>
-                      <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                      <div className="font-mono text-[10px] text-[var(--text-secondary)]">
                         {cname}
                         {c.node_location ? ` · ${c.node_location}` : ""}
                       </div>
@@ -1087,8 +1087,8 @@ function ContainersListPage() {
                     <span
                       className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase"
                       style={{
-                        backgroundColor: isRunning ? "var(--bull-bg)" : "var(--bg-elevated)",
-                        color: isRunning ? "var(--bull)" : "var(--text-muted)",
+                        backgroundColor: isRunning ? "var(--bg-flash-up)" : "var(--bg-toolbar)",
+                        color: isRunning ? "var(--color-profit)" : "var(--text-secondary)",
                       }}
                     >
                       {isRunning ? "RUNNING" : c.state || "STOPPED"}
@@ -1163,8 +1163,8 @@ function ContainersListPage() {
                       onClick={() => void toggleAutoHeal(c)}
                       className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                         c.auto_heal_enabled
-                          ? "border-[var(--bull)]/50 bg-[var(--bull-bg)] text-[var(--bull)]"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+                          ? "border-[var(--color-profit)]/50 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
                       }`}
                     >
                       <Shield className="size-2.5" />
@@ -1182,7 +1182,7 @@ function ContainersListPage() {
                   <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                     <span
                       className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold"
-                      style={{ color: c.drop_connected ? "var(--bull)" : "var(--text-muted)" }}
+                      style={{ color: c.drop_connected ? "var(--color-profit)" : "var(--text-secondary)" }}
                     >
                       ● {c.drop_connected ? "Drop: Подключён" : "Офлайн"}
                     </span>
@@ -1190,7 +1190,7 @@ function ContainersListPage() {
                       type="button"
                       onClick={() => handleRevealDropToken(c, false)}
                       title="Показать / перевыпустить Drop Token"
-                      className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
                       <KeyRound className="size-3" />
                     </button>
@@ -1204,7 +1204,7 @@ function ContainersListPage() {
                         notify.success("Docker Drop", "Команда установки скопирована");
                       }}
                       title="Копировать команду установки Docker Drop"
-                      className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
                       <Copy className="size-3" />
                     </button>
@@ -1236,7 +1236,7 @@ function ContainersListPage() {
                         type="button"
                         onClick={() => openEditModal(c)}
                         title="Редактировать контейнер"
-                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                       >
                         <Pencil className="size-3" />
                         Редактировать
@@ -1247,7 +1247,7 @@ function ContainersListPage() {
                           setDropTarget(c);
                           setDropTab("system");
                         }}
-                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--color-primary)]/50 bg-[var(--bg-toolbar)] px-2 text-[10.5px] font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
                       >
                         <Send className="size-3" />
                         Передать
@@ -1257,7 +1257,7 @@ function ContainersListPage() {
                           type="button"
                           disabled={busyKey === `${cNodeId}:${cname}:start`}
                           onClick={() => void runAction(cname, "start", c.node_id)}
-                          className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--bull)]/50 bg-[var(--bull-bg)] px-2 text-[10.5px] font-medium text-[var(--bull)]"
+                          className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--color-profit)]/50 bg-[var(--bg-flash-up)] px-2 text-[10.5px] font-medium text-[var(--color-profit)]"
                         >
                           <Play className="size-3" />
                           Запустить
@@ -1267,7 +1267,7 @@ function ContainersListPage() {
                         type="button"
                         disabled={busyKey === `${cNodeId}:${cname}:restart`}
                         onClick={() => void runAction(cname, "restart", c.node_id)}
-                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--border-active)]"
                       >
                         <RotateCcw className="size-3" />
                         Перезапустить
@@ -1277,7 +1277,7 @@ function ContainersListPage() {
                           type="button"
                           disabled={busyKey === `${cNodeId}:${cname}:stop`}
                           onClick={() => void runAction(cname, "stop", c.node_id)}
-                          className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--bear)] hover:border-[var(--bear)]"
+                          className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] text-[var(--color-loss)] hover:border-[var(--color-loss)]"
                         >
                           <Square className="size-2.5" />
                           Стоп
@@ -1286,7 +1286,7 @@ function ContainersListPage() {
                       <button
                         type="button"
                         onClick={() => void openLogs(c)}
-                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         <Terminal className="size-3" />
                         Логи
@@ -1307,7 +1307,7 @@ function ContainersListPage() {
                               notify.error("Ошибка архивации", err instanceof Error ? err.message : String(err));
                             }
                           }}
-                          className="rounded-[3px] p-1 text-[var(--bull)] hover:bg-[var(--bull-bg)]"
+                          className="rounded-[3px] p-1 text-[var(--color-profit)] hover:bg-[var(--bg-flash-up)]"
                           title="Восстановить из архива"
                         >
                           <ArchiveRestore className="size-3.5" />
@@ -1328,7 +1328,7 @@ function ContainersListPage() {
                               notify.error("Ошибка архивации", err instanceof Error ? err.message : String(err));
                             }
                           }}
-                          className="rounded-[3px] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          className="rounded-[3px] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           title="В архив / Отключить"
                         >
                           <Archive className="size-3.5" />
@@ -1337,7 +1337,7 @@ function ContainersListPage() {
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(c)}
-                        className="rounded-[3px] p-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                        className="rounded-[3px] p-1 text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                         title="Удалить из реестра"
                       >
                         <Trash2 className="size-3.5" />
@@ -1376,10 +1376,10 @@ function ContainersListPage() {
               isRemote={logsTarget.isRemote}
               location={logsTarget.nodeLocation}
             />
-            <span className="font-mono text-[10.5px] text-[var(--text-muted)]">{logsTarget.name}</span>
+            <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">{logsTarget.name}</span>
           </div>
         ) : null}
-        <pre className="pro-scroll max-h-[60vh] overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] whitespace-pre-wrap text-[var(--text-primary)] select-text">
+        <pre className="pro-scroll max-h-[60vh] overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3 font-mono text-[11px] whitespace-pre-wrap text-[var(--text-primary)] select-text">
           {logsText}
         </pre>
       </TerminalModal>
@@ -1395,7 +1395,7 @@ function ContainersListPage() {
         size="md"
       >
         <div className="space-y-3 text-xs">
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono break-all select-text">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 font-mono break-all select-text">
             {revealedToken || "—"}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1407,7 +1407,7 @@ function ContainersListPage() {
                   notify.success("Drop Token скопирован");
                 }
               }}
-              className="rounded-[4px] bg-[var(--accent-blue)] px-3 py-1.5 text-xs font-medium text-white"
+              className="rounded-[4px] bg-[var(--color-primary)] px-3 py-1.5 text-xs font-medium text-white"
             >
               Копировать токен
             </button>
@@ -1416,7 +1416,7 @@ function ContainersListPage() {
               onClick={() => {
                 if (tokenModalTarget) handleRevealDropToken(tokenModalTarget, true);
               }}
-              className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+              className="rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-toolbar)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
             >
               Перевыпустить токен
             </button>
@@ -1426,7 +1426,7 @@ function ContainersListPage() {
                 void navigator.clipboard?.writeText(installCmd);
                 notify.success("Команда установки скопирована");
               }}
-              className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+              className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
             >
               Копировать команду установки
             </button>
@@ -1442,7 +1442,7 @@ function ContainersListPage() {
         size="md"
       >
         <div className="space-y-3 text-xs">
-          <div className="grid grid-cols-3 gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1">
+          <div className="grid grid-cols-3 gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-1">
             {(
               [
                 { id: "system", label: "Из системы (1 клик)" },
@@ -1456,8 +1456,8 @@ function ContainersListPage() {
                 onClick={() => setDropTab(t.id)}
                 className={`rounded-[3px] px-2 py-1.5 text-[11px] font-medium ${
                   dropTab === t.id
-                    ? "bg-[var(--bg-panel)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]"
-                    : "text-[var(--text-muted)]"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] ring-1 ring-[var(--border-active)]"
+                    : "text-[var(--text-secondary)]"
                 }`}
               >
                 {t.label}
@@ -1468,11 +1468,11 @@ function ContainersListPage() {
           {dropTab === "system" ? (
             <div className="space-y-2.5">
               <div>
-                <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Счёт MT5</label>
+                <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Счёт MT5</label>
                 <select
                   value={sysAccountId}
                   onChange={(e) => setSysAccountId(e.target.value)}
-                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-xs text-[var(--text-primary)]"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
                 >
                   {accounts.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -1488,42 +1488,42 @@ function ContainersListPage() {
                   onClick={() => setSysSourceKind("bridge_set")}
                   className={`rounded-[4px] border p-2 text-left ${
                     sysSourceKind === "bridge_set"
-                      ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)]"
+                      ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)]"
                       : "border-[var(--border-subtle)]"
                   }`}
                 >
                   <div className="font-semibold">Готовый .set MT5 Bridge</div>
-                  <div className="text-[10px] text-[var(--text-muted)]">UTF-16LE с предзаполненным ключом</div>
+                  <div className="text-[10px] text-[var(--text-secondary)]">UTF-16LE с предзаполненным ключом</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSysSourceKind("bridge_key")}
                   className={`rounded-[4px] border p-2 text-left ${
                     sysSourceKind === "bridge_key"
-                      ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)]"
+                      ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)]"
                       : "border-[var(--border-subtle)]"
                   }`}
                 >
                   <div className="font-semibold">Bridge Ingest Key</div>
-                  <div className="text-[10px] text-[var(--text-muted)]">Секретный сниппет (TTL 15 мин)</div>
+                  <div className="text-[10px] text-[var(--text-secondary)]">Секретный сниппет (TTL 15 мин)</div>
                 </button>
               </div>
               <button
                 type="button"
                 onClick={handleSendSystem}
-                className="w-full rounded-[4px] bg-[var(--accent-blue)] py-2 text-xs font-semibold text-white"
+                className="w-full rounded-[4px] bg-[var(--color-primary)] py-2 text-xs font-semibold text-white"
               >
                 Передать в контейнер (2FA)
               </button>
             </div>
           ) : dropTab === "file" ? (
             <div className="space-y-2.5">
-              <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[4px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-6 text-center">
-                <Upload className="size-5 text-[var(--accent-blue)]" />
+              <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[4px] border border-dashed border-[var(--border-active)] bg-[var(--bg-workspace)] p-6 text-center">
+                <Upload className="size-5 text-[var(--color-primary)]" />
                 <span className="font-medium text-[var(--text-primary)]">
                   {selectedFile ? `${selectedFile.name} (${(selectedFile.size / 1024).toFixed(1)} KB)` : "Выберите или перетащите файл"}
                 </span>
-                <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                <span className="font-mono text-[10px] text-[var(--text-secondary)]">
                   .ex5, .mq5, .mqh, .set, .csv, .txt, .json · до 25 MB · SHA-256
                 </span>
                 <input
@@ -1537,7 +1537,7 @@ function ContainersListPage() {
                 type="button"
                 disabled={!selectedFile}
                 onClick={handleSendFile}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] py-2 text-xs font-semibold text-white disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-[4px] bg-[var(--color-primary)] py-2 text-xs font-semibold text-white disabled:opacity-50"
               >
                 <FileUp className="size-3.5" />
                 Отправить файл в _inbox (2FA)
@@ -1546,7 +1546,7 @@ function ContainersListPage() {
           ) : (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] text-[var(--text-muted)]">Время жизни (TTL):</span>
+                <span className="text-[11px] text-[var(--text-secondary)]">Время жизни (TTL):</span>
                 <div className="flex items-center gap-1">
                   {([15, 60, 1440] as const).map((m) => (
                     <button
@@ -1555,8 +1555,8 @@ function ContainersListPage() {
                       onClick={() => setSnippetTtl(m)}
                       className={`rounded-[3px] border px-2 py-0.5 font-mono text-[10px] ${
                         snippetTtl === m
-                          ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                          : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                          ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                          : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
                       }`}
                     >
                       {m === 15 ? "15 мин" : m === 60 ? "1 час" : "24 часа"}
@@ -1566,7 +1566,7 @@ function ContainersListPage() {
               </div>
               <div className="max-h-56 space-y-2 overflow-y-auto">
                 {snippets.map((s, idx) => (
-                  <div key={idx} className="space-y-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                  <div key={idx} className="space-y-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
                     <div className="flex items-center gap-2">
                       <input
                         type="text"
@@ -1575,9 +1575,9 @@ function ContainersListPage() {
                           setSnippets((prev) => prev.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))
                         }
                         placeholder="Подпись блока"
-                        className="h-7 flex-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-xs"
+                        className="h-[var(--control-sm)] flex-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs"
                       />
-                      <label className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+                      <label className="flex items-center gap-1 text-[10px] text-[var(--text-secondary)]">
                         <input
                           type="checkbox"
                           checked={s.is_secret}
@@ -1597,7 +1597,7 @@ function ContainersListPage() {
                         setSnippets((prev) => prev.map((x, i) => (i === idx ? { ...x, content: e.target.value } : x)))
                       }
                       placeholder="Текст или параметры…"
-                      className="w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-1.5 font-mono text-[11px]"
+                      className="w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 font-mono text-[11px]"
                     />
                   </div>
                 ))}
@@ -1606,7 +1606,7 @@ function ContainersListPage() {
                 <button
                   type="button"
                   onClick={() => setSnippets((prev) => [...prev, { label: `Блок #${prev.length + 1}`, content: "", is_secret: false }])}
-                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px]"
+                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1 text-[11px]"
                 >
                   + Добавить блок
                 </button>
@@ -1614,7 +1614,7 @@ function ContainersListPage() {
                   <button
                     type="button"
                     onClick={() => void handlePurgeSnippets(dropTarget)}
-                    className="rounded-[4px] border border-[var(--bear)]/50 px-2.5 py-1 text-[11px] text-[var(--bear)]"
+                    className="rounded-[4px] border border-[var(--color-loss)]/50 px-2.5 py-1 text-[11px] text-[var(--color-loss)]"
                   >
                     Очистить в контейнере (purge)
                   </button>
@@ -1623,7 +1623,7 @@ function ContainersListPage() {
               <button
                 type="button"
                 onClick={handleSendSnippets}
-                className="w-full rounded-[4px] bg-[var(--accent-blue)] py-2 text-xs font-semibold text-white"
+                className="w-full rounded-[4px] bg-[var(--color-primary)] py-2 text-xs font-semibold text-white"
               >
                 Отправить тексты в контейнер (2FA)
               </button>
@@ -1643,7 +1643,7 @@ function ContainersListPage() {
               type="button"
               disabled={editSaving}
               onClick={() => setEditTarget(null)}
-              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               Отмена
             </button>
@@ -1681,7 +1681,7 @@ function ContainersListPage() {
                   setEditSaving(false);
                 }
               }}
-              className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
             >
               {editSaving ? "Сохранение…" : "Сохранить"}
             </button>
@@ -1690,14 +1690,14 @@ function ContainersListPage() {
       >
         <div className="space-y-3 text-xs">
           {editTarget?.is_remote ? (
-            <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
+            <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 py-1.5">
               <DockerNodeBadge
                 nodeId={editTarget.node_id}
                 nodeName={editTarget.node_name || editTarget.host_label}
                 isRemote={editTarget.is_remote}
                 location={editTarget.node_location}
               />
-              <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+              <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">
                 Удалённая нода NetBird ({editTarget.node_name || editTarget.node_id})
               </span>
             </div>
@@ -1708,7 +1708,7 @@ function ContainersListPage() {
               type="text"
               value={editDisplayName}
               onChange={(e) => setEditDisplayName(e.target.value)}
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               placeholder="Например, MT5 XAU Prime"
             />
           </div>
@@ -1718,7 +1718,7 @@ function ContainersListPage() {
               type="text"
               value={editHostLabel}
               onChange={(e) => setEditHostLabel(e.target.value)}
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               placeholder="huseynovlar-main"
             />
           </div>
@@ -1730,19 +1730,19 @@ function ContainersListPage() {
               max={3600}
               value={editWatchdogSec}
               onChange={(e) => setEditWatchdogSec(e.target.value)}
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs tabular-nums text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs tabular-nums text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
             />
           </div>
-          <label className="flex cursor-pointer items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+          <label className="flex cursor-pointer items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2">
             <div>
               <div className="font-medium text-[var(--text-primary)]">Архивировать контейнер</div>
-              <div className="text-[10.5px] text-[var(--text-muted)]">Скрыть из активного списка по умолчанию</div>
+              <div className="text-[10.5px] text-[var(--text-secondary)]">Скрыть из активного списка по умолчанию</div>
             </div>
             <input
               type="checkbox"
               checked={editArchived}
               onChange={(e) => setEditArchived(e.target.checked)}
-              className="size-4 accent-[var(--accent-blue)]"
+              className="size-4 accent-[var(--color-primary)]"
             />
           </label>
         </div>

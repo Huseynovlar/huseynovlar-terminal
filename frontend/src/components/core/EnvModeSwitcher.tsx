@@ -7,7 +7,7 @@ import { SegmentedTabs } from "./SegmentedTabs";
 export function DemoBadge({ className = "" }: { className?: string }) {
   return (
     <span
-      className={`inline-flex items-center rounded-[2px] border border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/15 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-[var(--accent-amber)] ${className}`}
+      className={`inline-flex items-center rounded-[2px] border border-[var(--color-warning)]/60 bg-[var(--color-warning)]/15 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-[var(--color-warning)] ${className}`}
     >
       ДЕМО
     </span>

@@ -35,7 +35,7 @@ export function UserAvatar({ name, username, avatarUrl, size = "sm", className }
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono font-semibold text-[var(--text-primary)] select-none",
+        "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] font-mono font-semibold text-[var(--text-primary)] select-none",
         SIZE_CLASSES[size],
         className,
       )}

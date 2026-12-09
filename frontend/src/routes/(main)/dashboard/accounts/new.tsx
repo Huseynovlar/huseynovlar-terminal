@@ -100,14 +100,14 @@ function AccountCreatePage() {
       actions={
         <Link
           to="/dashboard/accounts"
-          className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+          className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
         >
           <ArrowLeft className="mr-1.5 size-3.5" />
           {t.common.backToList}
         </Link>
       }
     >
-      <div className="max-w-2xl rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+      <div className="max-w-2xl rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
         <form onSubmit={(e) => void handleSubmit(e)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1 sm:col-span-2">
             <Label htmlFor="acc-broker" className="text-[11px] text-[var(--text-secondary)]">
@@ -117,7 +117,7 @@ function AccountCreatePage() {
               id="acc-broker"
               value={brokerPreset}
               onChange={(e) => handlePresetChange(e.target.value)}
-              className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs"
+              className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-xs"
             >
               <option value="EXNESS_REAL">Exness MT5 Real (Exness-MT5Real*)</option>
               <option value="EXNESS_TRIAL">Exness MT5 Demo (Exness-MT5Trial*)</option>
@@ -136,7 +136,7 @@ function AccountCreatePage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Exness XAU Cent"
-              className="h-9 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+              className="h-9 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-xs"
             />
           </div>
 
@@ -150,7 +150,7 @@ function AccountCreatePage() {
               value={mt5Login}
               onChange={(e) => setMt5Login(e.target.value)}
               placeholder="16000770596"
-              className="h-9 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs tabular-nums"
+              className="h-9 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-xs tabular-nums"
             />
           </div>
 
@@ -166,7 +166,7 @@ function AccountCreatePage() {
                 setServerTouched(true);
                 setMt5Server(e.target.value);
               }}
-              className="h-9 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+              className="h-9 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-xs"
             />
           </div>
 
@@ -186,7 +186,7 @@ function AccountCreatePage() {
                   setCurrency("USD");
                 }
               }}
-              className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs"
+              className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-xs"
             >
               <option value="PRO">PRO</option>
               <option value="RAW_SPREAD">RAW Spread</option>
@@ -212,7 +212,7 @@ function AccountCreatePage() {
                   setAccountType("STANDARD");
                 }
               }}
-              className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs"
+              className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-xs"
             >
               {accountType === "STANDARD_CENT" ? (
                 <option value="USC">USC (Cent ÷100 → USD)</option>
@@ -235,7 +235,7 @@ function AccountCreatePage() {
               type="number"
               value={leverage}
               onChange={(e) => setLeverage(e.target.value)}
-              className="h-9 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs tabular-nums"
+              className="h-9 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-xs tabular-nums"
             />
           </div>
 
@@ -247,7 +247,7 @@ function AccountCreatePage() {
               id="acc-prof"
               value={profileId}
               onChange={(e) => setProfileId(e.target.value)}
-              className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs"
+              className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-xs"
             >
               <option value="">— Авто (Exness Main)</option>
               {profiles.map((p) => (

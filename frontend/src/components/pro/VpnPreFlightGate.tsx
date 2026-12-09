@@ -75,8 +75,8 @@ export function VpnPreFlightGate({ onStatusChange }: VpnPreFlightGateProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[var(--bg-canvas)] p-4 text-[var(--text-primary)]">
-      <div className="ht-auth-card-enter w-[360px] max-w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[var(--bg-workspace)] p-4 text-[var(--text-primary)]">
+      <div className="ht-auth-card-enter w-[360px] max-w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
         <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] pb-3">
           <AppLogo className="size-7 shrink-0" />
           <span className="text-[13px] font-semibold tracking-wide text-[var(--text-primary)]">
@@ -91,7 +91,7 @@ export function VpnPreFlightGate({ onStatusChange }: VpnPreFlightGateProps) {
           </p>
         </div>
 
-        <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+        <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2 font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
           <span>Автоповтор</span>
           <span>{checking ? "Проверка…" : `${secondsLeft} сек`}</span>
         </div>
@@ -100,7 +100,7 @@ export function VpnPreFlightGate({ onStatusChange }: VpnPreFlightGateProps) {
           type="button"
           onClick={() => void runCheck()}
           disabled={checking}
-          className="ht-pressable inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-55"
+          className="ht-pressable inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-55"
         >
           <RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} />
           <span>Повторить сейчас</span>
@@ -110,11 +110,11 @@ export function VpnPreFlightGate({ onStatusChange }: VpnPreFlightGateProps) {
           <button
             type="button"
             onClick={() => setShowServerInput((v) => !v)}
-            className="text-[var(--text-muted)] underline underline-offset-2 hover:text-[var(--text-primary)]"
+            className="text-[var(--text-secondary)] underline underline-offset-2 hover:text-[var(--text-primary)]"
           >
             Изменить сервер
           </button>
-          <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+          <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">
             {(() => {
               try {
                 return new URL(serverUrl).host;
@@ -125,9 +125,9 @@ export function VpnPreFlightGate({ onStatusChange }: VpnPreFlightGateProps) {
           </span>
         </div>
 
-        <details className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px]">
+        <details className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2 text-[11px]">
           <summary className="cursor-pointer font-medium text-[var(--text-secondary)]">Подробности</summary>
-          <div className="mt-1.5 break-words font-mono text-[10.5px] text-[var(--text-muted)] select-text">
+          <div className="mt-1.5 break-words font-mono text-[10.5px] text-[var(--text-secondary)] select-text">
             {status.message}
           </div>
         </details>
@@ -150,7 +150,7 @@ export function VpnPreFlightGate({ onStatusChange }: VpnPreFlightGateProps) {
                     // ignore
                   }
                 }}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-2.5 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               />
             </div>
           </div>

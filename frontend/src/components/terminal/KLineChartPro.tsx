@@ -707,7 +707,7 @@ export function KLineChartPro({
   useEffect(() => {
     if (containerRef.current) {
       lightBgCacheRef.current =
-        getComputedStyle(containerRef.current).getPropertyValue("--bg-panel").trim() || "#ffffff";
+        getComputedStyle(containerRef.current).getPropertyValue("--bg-surface").trim() || "#ffffff";
     }
   }, [isDark]);
 
@@ -2149,25 +2149,25 @@ export function KLineChartPro({
 
   const dotColor =
     feedHealth === "live"
-      ? "bg-[var(--bull)]"
+      ? "bg-[var(--color-profit)]"
       : feedHealth === "reconnecting" || feedHealth === "connecting"
-        ? "bg-[var(--accent-amber)]"
-        : "bg-[var(--bear)]";
+        ? "bg-[var(--color-warning)]"
+        : "bg-[var(--color-loss)]";
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col bg-[var(--bg-canvas)]">
+    <div className="flex h-full min-h-0 w-full flex-col bg-[var(--bg-workspace)]">
       {/* CHART BAR (40px) */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {TIMEFRAMES.map((tf) => (
             <button
               key={tf}
               type="button"
               onClick={() => setTimeframe(tf)}
-              className={`h-7 min-w-[34px] shrink-0 whitespace-nowrap rounded-[4px] px-2.5 font-mono text-[12px] font-semibold transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+              className={`h-[var(--control-sm)] min-w-[34px] shrink-0 whitespace-nowrap rounded-[4px] px-2.5 font-mono text-[12px] font-semibold transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                 timeframe === tf
-                  ? "bg-[var(--accent-blue)] text-white"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--color-primary)] text-white"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               }`}
             >
               {tf}
@@ -2186,7 +2186,7 @@ export function KLineChartPro({
               <button
                 type="button"
                 onClick={() => setIndicatorsMenuOpen((v) => !v)}
-                className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               >
                 <SlidersHorizontal className="size-3.5 shrink-0" />
                 + Индикаторы{activeIndicators.length > 0 ? ` (${activeIndicators.length})` : ""}
@@ -2200,10 +2200,10 @@ export function KLineChartPro({
                   key={ind}
                   type="button"
                   onClick={() => toggleIndicator(ind)}
-                  className="flex w-full items-center justify-between rounded-[2px] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                  className="flex w-full items-center justify-between rounded-[2px] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
                 >
                   <span>{ind}</span>
-                  <span className={on ? "text-[var(--bull)]" : "text-[var(--text-muted)]"}>{on ? "ON" : "OFF"}</span>
+                  <span className={on ? "text-[var(--color-profit)]" : "text-[var(--text-secondary)]"}>{on ? "ON" : "OFF"}</span>
                 </button>
               );
             })}
@@ -2211,10 +2211,10 @@ export function KLineChartPro({
               <button
                 type="button"
                 onClick={() => setShowMt5Zones((v) => !v)}
-                className="mt-1 flex w-full items-center justify-between border-t border-[var(--border-subtle)] px-2 py-1 pt-1.5 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                className="mt-1 flex w-full items-center justify-between border-t border-[var(--border-subtle)] px-2 py-1 pt-1.5 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
               >
                 <span>Зоны EA</span>
-                <span className={showMt5Zones ? "text-[var(--bull)]" : "text-[var(--text-muted)]"}>
+                <span className={showMt5Zones ? "text-[var(--color-profit)]" : "text-[var(--text-secondary)]"}>
                   {showMt5Zones ? "ON" : "OFF"}
                 </span>
               </button>
@@ -2227,10 +2227,10 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowMt5Zones((v) => !v)}
-              className={`ml-1 inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+              className={`ml-1 inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                 showMt5Zones
-                  ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                  ? "border-[var(--border-active)] bg-[var(--bg-toolbar)] text-[var(--color-warning)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               }`}
               title="Зоны EA (SELL ZONE / FAIR / MEAN / BUY ZONE / BUY TRIG / SELL TRIG)"
             >
@@ -2241,10 +2241,10 @@ export function KLineChartPro({
 
           {mode === "portfolio" && showMt5Zones && staleZonesInfo ? (
             <span
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 font-mono text-[11px] text-[var(--accent-amber)]"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 font-mono text-[11px] text-[var(--color-warning)]"
               title={`Пришли уровни: ${staleZonesInfo.hiddenLabels.join(", ")} · Текущая цена: ${staleZonesInfo.refPrice.toFixed(getSymbolPricePrecision(symbol, staleZonesInfo.refPrice))} (> ±5%)`}
             >
-              <span className="size-1.5 rounded-full bg-[var(--accent-amber)]" />
+              <span className="size-1.5 rounded-full bg-[var(--color-warning)]" />
               Зоны EA скрыты (вне ±5%)
             </span>
           ) : null}
@@ -2253,10 +2253,10 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowOpenPositions((v) => !v)}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                 showOpenPositions
-                  ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                  ? "border-[var(--border-active)] bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               }`}
               title="Показать / скрыть открытые позиции (Entry / SL / TP) на графике"
             >
@@ -2268,10 +2268,10 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowDealMarkers((v) => !v)}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                 showDealMarkers
-                  ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--bull)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                  ? "border-[var(--border-active)] bg-[var(--bg-toolbar)] text-[var(--color-profit)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               }`}
               title="Показать / скрыть историю сделок на графике"
             >
@@ -2292,10 +2292,10 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowGexLayer((v) => !v)}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                 showGexLayer
-                  ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                  ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)] text-[var(--color-primary)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               }`}
               title="Слой Deribit Crypto GEX (Zero-Gamma / Call Wall / Put Wall)"
             >
@@ -2310,20 +2310,20 @@ export function KLineChartPro({
             className="inline-flex h-8 shrink-0 items-center gap-1 px-1 font-mono text-[12px] text-[var(--text-secondary)] tabular-nums"
             title={`До закрытия свечи ${timeframe}`}
           >
-            <Clock className="size-3.5 text-[var(--text-muted)]" />
+            <Clock className="size-3.5 text-[var(--text-secondary)]" />
             <span ref={countdownHeaderRef}>--:--</span>
           </span>
           <button
             type="button"
             onClick={() => void captureSnapshot("copy")}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 font-mono text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 font-mono text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--color-primary)] hover:text-[var(--text-primary)]"
             title={`Снимок графика PNG (${formatHotkeyLabel("Alt+S")})`}
           >
             <Camera className="size-3.5" />
             <span className="hidden sm:inline">Снимок</span>
           </button>
           {loadingBars ? (
-            <span className="h-2.5 w-12 shrink-0 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+            <span className="h-2.5 w-12 shrink-0 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
           ) : null}
           <TerminalDropdown
             open={providerMenuOpen}
@@ -2334,18 +2334,18 @@ export function KLineChartPro({
               <button
                 type="button"
                 onClick={() => setProviderMenuOpen((v) => !v)}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 font-mono text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 font-mono text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                 title="Переключить API-источник графика"
               >
                 <span className={`inline-block size-2 shrink-0 rounded-full ${dotColor}`} />
                 <span>{effectiveProviderLabel}</span>
                 {effectiveLatency !== null ? (
-                  <span className="text-[var(--text-muted)] tabular-nums">· {effectiveLatency} мс</span>
+                  <span className="text-[var(--text-secondary)] tabular-nums">· {effectiveLatency} мс</span>
                 ) : null}
               </button>
             }
           >
-            <div className="px-2 py-1 text-[10px] text-[var(--text-muted)]">Провайдер графика</div>
+            <div className="px-2 py-1 text-[10px] text-[var(--text-secondary)]">Провайдер графика</div>
             {availableProviders.map((p) => (
               <button
                 key={p.id}
@@ -2357,23 +2357,23 @@ export function KLineChartPro({
                   }
                   setProviderMenuOpen(false);
                 }}
-                className={`flex w-full items-center justify-between gap-2 rounded-[2px] px-2 py-1 font-mono text-[11px] hover:bg-[var(--bg-elevated)] ${
-                  provider === p.id ? "text-[var(--accent-blue)]" : "text-[var(--text-primary)]"
+                className={`flex w-full items-center justify-between gap-2 rounded-[2px] px-2 py-1 font-mono text-[11px] hover:bg-[var(--bg-toolbar)] ${
+                  provider === p.id ? "text-[var(--color-primary)]" : "text-[var(--text-primary)]"
                 }`}
                 title={p.reason || undefined}
               >
                 <span className="truncate">{p.label}</span>
                 <span className="flex shrink-0 items-center gap-1">
                   {p.status === "rate_limited" ? (
-                    <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 text-[9px] text-[var(--accent-amber)]">
+                    <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1 text-[9px] text-[var(--color-warning)]">
                       429
                     </span>
                   ) : p.status === "unavailable" ? (
-                    <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 text-[9px] text-[var(--text-muted)]">
+                    <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1 text-[9px] text-[var(--text-secondary)]">
                       Нет
                     </span>
                   ) : p.status === "waiting" || p.status === "unconfigured" ? (
-                    <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 text-[9px] text-[var(--text-muted)]">
+                    <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1 text-[9px] text-[var(--text-secondary)]">
                       Offline
                     </span>
                   ) : null}
@@ -2387,7 +2387,7 @@ export function KLineChartPro({
 
       {/* BODY: LEFT DRAWING TOOLBAR (40px) + KLINECHART CANVAS */}
       <div className="flex min-h-0 flex-1">
-        <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] py-1.5">
+        <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5">
           <ToolButton
             active={activeTool === "cursor"}
             title="Курсор (Esc)"
@@ -2471,13 +2471,13 @@ export function KLineChartPro({
             <Redo2 className="size-3.5" />
           </ToolButton>
           <ToolButton active={false} title="Очистить все объекты" onClick={handleClearDrawings}>
-            <Trash2 className="size-3.5 text-[var(--bear)]" />
+            <Trash2 className="size-3.5 text-[var(--color-loss)]" />
           </ToolButton>
         </div>
 
         {/* KLineChart v10 Canvas */}
         <div
-          className="relative min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]"
+          className="relative min-h-0 min-w-0 flex-1 bg-[var(--bg-surface)]"
           onContextMenu={(e) => {
             const lastPx = lastBarRef.current?.close ?? latestTick?.price;
             const pxStr = lastPx !== undefined ? lastPx.toFixed(getSymbolPricePrecision(symbol)) : "";
@@ -2604,15 +2604,15 @@ export function KLineChartPro({
         >
           <div
             ref={containerRef}
-            className={`h-full w-full transition-opacity duration-[220ms] ease-[var(--ease-pro)] ${
+            className={`h-full w-full transition-opacity duration-[220ms] ease-[var(--ease-standard)] ${
               loadingBars ? "opacity-65" : "opacity-100"
             }`}
           />
 
           {/* On-chart stale robot levels notice (clearly marks historical EA zones without opening inspector) */}
           {mode === "portfolio" && showMt5Zones && mt5Zones?.isStale ? (
-            <div className="pointer-events-none absolute top-2 left-3 z-20 inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent-amber)]/45 bg-[var(--bg-panel)] px-2 py-0.5 font-mono text-[11px] text-[var(--accent-amber)] tabular-nums">
-              <span className="size-1.5 rounded-full bg-[var(--accent-amber)] opacity-75" />
+            <div className="pointer-events-none absolute top-2 left-3 z-20 inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--color-warning)]/45 bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--color-warning)] tabular-nums">
+              <span className="size-1.5 rounded-full bg-[var(--color-warning)] opacity-75" />
               <span>
                 Уровни робота · устарели{mt5Zones.updatedAtUtc ? ` · ${mt5Zones.updatedAtUtc}` : ""}
               </span>
@@ -2621,23 +2621,23 @@ export function KLineChartPro({
 
           {/* Crypto GEX HUD strip when active on BTC/ETH */}
           {showGexLayer && gexLevels ? (
-            <div className="pointer-events-none absolute top-2 left-3 z-20 flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2 py-1 font-mono text-[10px] tabular-nums">
-              <span className="font-semibold text-[var(--accent-blue)]">DERIBIT GEX</span>
-              <span className="text-[var(--bull)]">Call Wall: ${gexLevels.call_wall_usd.toLocaleString()}</span>
-              <span className="text-[var(--accent-amber)]">Zero-Gamma: ${gexLevels.zero_gamma_usd.toLocaleString()}</span>
-              <span className="text-[var(--bear)]">Put Wall: ${gexLevels.put_wall_usd.toLocaleString()}</span>
+            <div className="pointer-events-none absolute top-2 left-3 z-20 flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10px] tabular-nums">
+              <span className="font-semibold text-[var(--color-primary)]">DERIBIT GEX</span>
+              <span className="text-[var(--color-profit)]">Call Wall: ${gexLevels.call_wall_usd.toLocaleString()}</span>
+              <span className="text-[var(--color-warning)]">Zero-Gamma: ${gexLevels.zero_gamma_usd.toLocaleString()}</span>
+              <span className="text-[var(--color-loss)]">Put Wall: ${gexLevels.put_wall_usd.toLocaleString()}</span>
             </div>
           ) : null}
 
           {/* Clean institutional chart loading skeleton (grid + smooth shimmer wave + price/time axes) */}
           {loadingBars ? (
-            <div className="pointer-events-none absolute inset-0 z-20 flex bg-[var(--bg-panel)]">
+            <div className="pointer-events-none absolute inset-0 z-20 flex bg-[var(--bg-surface)]">
               <div className="relative flex flex-1 flex-col justify-between p-3 pr-2">
                 {/* Subtle OHLC header placeholders */}
                 <div className="flex items-center gap-2.5">
-                  <div className="h-2.5 w-24 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                  <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                  <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                  <div className="h-2.5 w-24 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+                  <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+                  <div className="h-2.5 w-14 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
                 </div>
 
                 {/* Crisp horizontal grid + smooth area wave silhouette */}
@@ -2654,8 +2654,8 @@ export function KLineChartPro({
                   >
                     <defs>
                       <linearGradient id="htChartSkelGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="var(--accent-blue)" stopOpacity="0.22" />
-                        <stop offset="100%" stopColor="var(--accent-blue)" stopOpacity="0.0" />
+                        <stop offset="0%" stopColor="var(--color-primary)" stopOpacity="0.22" />
+                        <stop offset="100%" stopColor="var(--color-primary)" stopOpacity="0.0" />
                       </linearGradient>
                     </defs>
                     <path
@@ -2674,7 +2674,7 @@ export function KLineChartPro({
                 {/* Bottom time axis ticks */}
                 <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-2">
                   {Array.from({ length: 6 }).map((_, i) => (
-                    <div key={i} className="h-2 w-10 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                    <div key={i} className="h-2 w-10 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
                   ))}
                 </div>
               </div>
@@ -2682,7 +2682,7 @@ export function KLineChartPro({
               {/* Right price axis ticks */}
               <div className="flex w-16 shrink-0 flex-col justify-between border-l border-[var(--border-subtle)] px-2 py-8">
                 {Array.from({ length: 6 }).map((_, i) => (
-                  <div key={i} className="h-2 w-full rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                  <div key={i} className="h-2 w-full rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
                 ))}
               </div>
             </div>
@@ -2690,8 +2690,8 @@ export function KLineChartPro({
 
           {/* Subtle chart-level pill when dynamically loading older history */}
           {loadingOlder ? (
-            <div className="pointer-events-none absolute bottom-10 left-3 z-20 inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)]/95 px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)]">
-              <Loader2 className="size-3 animate-spin text-[var(--accent-blue)]" />
+            <div className="pointer-events-none absolute bottom-10 left-3 z-20 inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)]/95 px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)]">
+              <Loader2 className="size-3 animate-spin text-[var(--color-primary)]" />
               Подгрузка истории...
             </div>
           ) : null}
@@ -2711,11 +2711,11 @@ export function KLineChartPro({
                 yAutoPausedRef.current = false;
                 setScrolledAway(false);
               }}
-              className="ht-float-enter ht-pressable absolute right-[72px] bottom-10 z-20 inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+              className="ht-float-enter ht-pressable absolute right-[72px] bottom-10 z-20 inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
               title="Вернуться к текущей цене и включить Smart Auto-Follow (R / End)"
             >
               <span>→ К текущей цене</span>
-              <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 text-[9px] text-[var(--text-muted)]">R</span>
+              <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1 text-[9px] text-[var(--text-secondary)]">R</span>
             </button>
           ) : null}
         </div>
@@ -2741,10 +2741,10 @@ function ToolButton({
       type="button"
       title={title}
       onClick={onClick}
-      className={`flex size-7 items-center justify-center rounded-[3px] transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+      className={`flex size-7 items-center justify-center rounded-[3px] transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
         active
-          ? "border border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
-          : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          ? "border border-[var(--color-primary)] bg-[var(--bg-toolbar)] text-[var(--color-primary)]"
+          : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
       }`}
     >
       {children}

@@ -653,48 +653,48 @@ export function OrderBookAndTicks({
   return (
     <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
       {/* Live Order Book (DOM) */}
-      <Card className="rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-none">
+      <Card className="rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-none">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-3 py-2">
           <CardTitle className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-            <Layers className="size-3.5 text-[var(--accent-blue)]" />
+            <Layers className="size-3.5 text-[var(--color-primary)]" />
             Стакан котировок ({depthMode === "L2" ? "L2 DOM" : "L1 OTC"}) — {symbol.toUpperCase()}
           </CardTitle>
           <Badge
             variant="outline"
             className={`inline-flex items-center gap-1.5 rounded-[2px] font-mono text-[10px] ${
-              feedLive ? "border-[var(--bull)] text-[var(--bull)]" : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+              feedLive ? "border-[var(--color-profit)] text-[var(--color-profit)]" : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
             }`}
           >
-            <span className={`size-1.5 rounded-full ${feedLive ? "bg-[var(--bull)]" : "bg-[var(--text-muted)]"}`} />
+            <span className={`size-1.5 rounded-full ${feedLive ? "bg-[var(--color-profit)]" : "bg-[var(--text-secondary)]"}`} />
             {feedLabel}
           </Badge>
         </CardHeader>
         <CardContent className="space-y-2 px-3 pb-3">
           {bids.length === 0 && asks.length === 0 ? (
-            <div className="rounded-[4px] border border-dashed border-[var(--border-subtle)] p-5 text-center text-xs text-[var(--text-muted)]">
+            <div className="rounded-[4px] border border-dashed border-[var(--border-subtle)] p-5 text-center text-xs text-[var(--text-secondary)]">
               <BookOpen className="mx-auto mb-1.5 size-4 opacity-70" />
               Ожидание котировок <span className="font-mono font-semibold">{symbol.toUpperCase()}</span>
             </div>
           ) : (
             <>
               <div className="space-y-1">
-                <div className="flex justify-between font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
-                  <span className="text-[var(--bull)]">
+                <div className="flex justify-between font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
+                  <span className="text-[var(--color-profit)]">
                     Bid {buyPressurePct !== null ? `${buyPressurePct}%` : "N/A"}
                   </span>
                   <span>
                     Спред: {spread.toFixed(domDecimals)} ({spreadBps.toFixed(1)} bps)
                   </span>
-                  <span className="text-[var(--bear)]">
+                  <span className="text-[var(--color-loss)]">
                     Ask {buyPressurePct !== null ? `${100 - buyPressurePct}%` : "N/A"}
                   </span>
                 </div>
                 {buyPressurePct !== null ? (
-                  <div className="flex h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bear-bg)]">
+                  <div className="flex h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-flash-down)]">
                     <div className="bg-[var(--color-profit)] transition-[width] duration-[var(--motion-fast)]" style={{ width: `${buyPressurePct}%` }} />
                   </div>
                 ) : (
-                  <div className="rounded-[2px] bg-[var(--bg-elevated)] px-2 py-0.5 text-center font-mono text-[10px] text-[var(--text-muted)]">
+                  <div className="rounded-[2px] bg-[var(--bg-toolbar)] px-2 py-0.5 text-center font-mono text-[10px] text-[var(--text-secondary)]">
                     Объём заявок недоступен у брокера (N/A · L1 OTC)
                   </div>
                 )}
@@ -702,39 +702,39 @@ export function OrderBookAndTicks({
 
               <div className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
                 <div className="space-y-0.5">
-                  <div className="flex justify-between text-[10px] text-[var(--text-muted)]">
+                  <div className="flex justify-between text-[10px] text-[var(--text-secondary)]">
                     <span>Объём</span>
-                    <span className="text-[var(--bull)]">Bid</span>
+                    <span className="text-[var(--color-profit)]">Bid</span>
                   </div>
                   {bids.map((lvl, idx) => (
                     <div key={`b-${idx}`} className="relative flex justify-between overflow-hidden rounded-[2px] px-1.5 py-0.5">
                       {lvl.qty !== null && maxQty > 0 ? (
                         <div
-                          className="pointer-events-none absolute inset-y-0 right-0 bg-[var(--bull-bg)]"
+                          className="pointer-events-none absolute inset-y-0 right-0 bg-[var(--bg-flash-up)]"
                           style={{ width: `${Math.min(100, (lvl.qty / maxQty) * 100)}%` }}
                         />
                       ) : null}
-                      <span className="relative text-[var(--text-muted)]">{formatDomSize(lvl.qty)}</span>
-                      <span className="relative font-semibold text-[var(--bull)]">{lvl.price.toFixed(domDecimals)}</span>
+                      <span className="relative text-[var(--text-secondary)]">{formatDomSize(lvl.qty)}</span>
+                      <span className="relative font-semibold text-[var(--color-profit)]">{lvl.price.toFixed(domDecimals)}</span>
                     </div>
                   ))}
                 </div>
 
                 <div className="space-y-0.5">
-                  <div className="flex justify-between text-[10px] text-[var(--text-muted)]">
-                    <span className="text-[var(--bear)]">Ask</span>
+                  <div className="flex justify-between text-[10px] text-[var(--text-secondary)]">
+                    <span className="text-[var(--color-loss)]">Ask</span>
                     <span>Объём</span>
                   </div>
                   {asks.map((lvl, idx) => (
                     <div key={`a-${idx}`} className="relative flex justify-between overflow-hidden rounded-[2px] px-1.5 py-0.5">
                       {lvl.qty !== null && maxQty > 0 ? (
                         <div
-                          className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--bear-bg)]"
+                          className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--bg-flash-down)]"
                           style={{ width: `${Math.min(100, (lvl.qty / maxQty) * 100)}%` }}
                         />
                       ) : null}
-                      <span className="relative font-semibold text-[var(--bear)]">{lvl.price.toFixed(domDecimals)}</span>
-                      <span className="relative text-[var(--text-muted)]">{formatDomSize(lvl.qty)}</span>
+                      <span className="relative font-semibold text-[var(--color-loss)]">{lvl.price.toFixed(domDecimals)}</span>
+                      <span className="relative text-[var(--text-secondary)]">{formatDomSize(lvl.qty)}</span>
                     </div>
                   ))}
                 </div>
@@ -745,43 +745,43 @@ export function OrderBookAndTicks({
       </Card>
 
       {/* Unified Bid/Ask Tick Chart */}
-      <Card className="rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-none">
+      <Card className="rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-none">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 px-3 py-2">
           <CardTitle className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-            <Activity className="size-3.5 text-[var(--bull)]" />
+            <Activity className="size-3.5 text-[var(--color-profit)]" />
             Тиковый поток — Ask / Bid
           </CardTitle>
           <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold tabular-nums">
             {sessionAgeLabel ? (
-              <span className="rounded-[2px] border border-[var(--accent-amber)] px-1.5 py-0.5 text-[10px] text-[var(--accent-amber)]">
+              <span className="rounded-[2px] border border-[var(--color-warning)] px-1.5 py-0.5 text-[10px] text-[var(--color-warning)]">
                 Закрыт · {sessionAgeLabel}
               </span>
             ) : null}
             {mt5TickSvg ? (
               <>
-                <span className="rounded-[2px] bg-[var(--bull-bg)] px-1.5 py-0.5 text-[var(--bull)]">
+                <span className="rounded-[2px] bg-[var(--bg-flash-up)] px-1.5 py-0.5 text-[var(--color-profit)]">
                   BID {mt5TickSvg.last.bid.toFixed(decimals)}
                 </span>
-                <span className="rounded-[2px] bg-[var(--bear-bg)] px-1.5 py-0.5 text-[var(--bear)]">
+                <span className="rounded-[2px] bg-[var(--bg-flash-down)] px-1.5 py-0.5 text-[var(--color-loss)]">
                   ASK {mt5TickSvg.last.ask.toFixed(decimals)}
                 </span>
               </>
             ) : (
-              <span className="text-[10px] text-[var(--text-muted)]">Нет тиков</span>
+              <span className="text-[10px] text-[var(--text-secondary)]">Нет тиков</span>
             )}
           </div>
         </CardHeader>
         <CardContent className="space-y-1.5 px-3 pb-3">
           {mt5TickSvg ? (
             <>
-              <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+              <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                 <svg viewBox={`0 0 ${mt5TickSvg.w} ${mt5TickSvg.h}`} className="h-56 w-full select-none">
                   <rect
                     x={mt5TickSvg.padLeft}
                     y={mt5TickSvg.padTop}
                     width={mt5TickSvg.plotRight - mt5TickSvg.padLeft}
                     height={mt5TickSvg.plotBottom - mt5TickSvg.padTop}
-                    fill="var(--bg-panel)"
+                    fill="var(--bg-surface)"
                     stroke="var(--border-subtle)"
                     strokeWidth="1"
                   />
@@ -802,7 +802,7 @@ export function OrderBookAndTicks({
                         x={idx === 0 ? xt.x : idx === mt5TickSvg.xTicks.length - 1 ? xt.x - 4 : xt.x}
                         y={mt5TickSvg.h - 6}
                         textAnchor={idx === 0 ? "start" : idx === mt5TickSvg.xTicks.length - 1 ? "end" : "middle"}
-                        fill="var(--text-muted)"
+                        fill="var(--text-secondary)"
                         fontSize="9.5"
                         fontFamily="IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
                       >
@@ -824,7 +824,7 @@ export function OrderBookAndTicks({
                       <text
                         x={mt5TickSvg.plotRight + 5}
                         y={yt.y + 3}
-                        fill="var(--text-muted)"
+                        fill="var(--text-secondary)"
                         fontSize="9.5"
                         fontFamily="IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
                       >
@@ -835,7 +835,7 @@ export function OrderBookAndTicks({
 
                   <polyline
                     fill="none"
-                    stroke="var(--bear)"
+                    stroke="var(--color-loss)"
                     strokeWidth="1.45"
                     strokeLinejoin="miter"
                     points={mt5TickSvg.askPoints}
@@ -843,7 +843,7 @@ export function OrderBookAndTicks({
 
                   <polyline
                     fill="none"
-                    stroke="var(--bull)"
+                    stroke="var(--color-profit)"
                     strokeWidth="1.45"
                     strokeLinejoin="miter"
                     points={mt5TickSvg.bidPoints}
@@ -854,7 +854,7 @@ export function OrderBookAndTicks({
                     y1={mt5TickSvg.lastAskY}
                     x2={mt5TickSvg.plotRight}
                     y2={mt5TickSvg.lastAskY}
-                    stroke="var(--bear)"
+                    stroke="var(--color-loss)"
                     strokeWidth="1.2"
                   />
                   <line
@@ -862,12 +862,12 @@ export function OrderBookAndTicks({
                     y1={mt5TickSvg.lastBidY}
                     x2={mt5TickSvg.plotRight}
                     y2={mt5TickSvg.lastBidY}
-                    stroke="var(--bull)"
+                    stroke="var(--color-profit)"
                     strokeWidth="1.2"
                   />
 
                   <g transform={`translate(${mt5TickSvg.plotRight + 1}, ${mt5TickSvg.askBadgeY - 7.5})`}>
-                    <rect width={64} height={15} rx={2} fill="var(--bear)" />
+                    <rect width={64} height={15} rx={2} fill="var(--color-loss)" />
                     <text
                       x={32}
                       y={10.5}
@@ -882,7 +882,7 @@ export function OrderBookAndTicks({
                   </g>
 
                   <g transform={`translate(${mt5TickSvg.plotRight + 1}, ${mt5TickSvg.bidBadgeY - 7.5})`}>
-                    <rect width={64} height={15} rx={2} fill="var(--bull)" />
+                    <rect width={64} height={15} rx={2} fill="var(--color-profit)" />
                     <text
                       x={32}
                       y={10.5}
@@ -897,17 +897,17 @@ export function OrderBookAndTicks({
                   </g>
                 </svg>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                 <span>
-                  Котировки: <span className="text-[var(--bull)]">↑{quoteUpCount}</span> /{" "}
-                  <span className="text-[var(--bear)]">↓{quoteDownCount}</span>
+                  Котировки: <span className="text-[var(--color-profit)]">↑{quoteUpCount}</span> /{" "}
+                  <span className="text-[var(--color-loss)]">↓{quoteDownCount}</span>
                 </span>
                 <span>Окно: {ticks.length} тиков</span>
                 <span>
                   {confirmedBuyCount + confirmedSellCount > 0 ? (
                     <>
-                      Сделки: <span className="text-[var(--bull)]">Buy {confirmedBuyCount}</span> /{" "}
-                      <span className="text-[var(--bear)]">Sell {confirmedSellCount}</span>
+                      Сделки: <span className="text-[var(--color-profit)]">Buy {confirmedBuyCount}</span> /{" "}
+                      <span className="text-[var(--color-loss)]">Sell {confirmedSellCount}</span>
                     </>
                   ) : (
                     "Сделки: N/A (поток котировок)"
@@ -916,7 +916,7 @@ export function OrderBookAndTicks({
               </div>
             </>
           ) : (
-            <div className="flex h-56 flex-col items-center justify-center rounded-[4px] border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
+            <div className="flex h-56 flex-col items-center justify-center rounded-[4px] border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-secondary)]">
               <Activity className="mb-1.5 size-4 opacity-70" />
               Ожидание реальных тиков от брокера…
             </div>

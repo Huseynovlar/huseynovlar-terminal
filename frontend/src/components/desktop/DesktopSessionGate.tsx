@@ -160,16 +160,16 @@ export function DesktopSessionGate({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  if (!ready) return <div className="min-h-dvh bg-[var(--bg-canvas)]" />;
+  if (!ready) return <div className="min-h-dvh bg-[var(--bg-workspace)]" />;
   if (secondaryLocked) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-canvas)] p-5 text-center text-[var(--text-primary)]">
-        <div className="max-w-sm space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 text-sm">
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-workspace)] p-5 text-center text-[var(--text-primary)]">
+        <div className="max-w-sm space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-sm">
           <div>Терминал заблокирован. Пройдите авторизацию в основном окне.</div>
           <button
             type="button"
             onClick={() => void focusMainWindow()}
-            className="inline-flex h-8 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+            className="inline-flex h-8 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
           >
             Перейти в основное окно
           </button>

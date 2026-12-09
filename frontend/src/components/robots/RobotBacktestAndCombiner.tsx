@@ -180,19 +180,19 @@ export function RobotDriftTab({ robotId, robotName }: { robotId: string; robotNa
         }}
         className={`flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-dashed px-3 py-2 text-xs transition-colors ${
           dragOver
-            ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)]"
-            : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
+            ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)]"
+            : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)]"
         }`}
       >
         <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-          <Upload className="size-4 text-[var(--accent-blue)]" />
+          <Upload className="size-4 text-[var(--color-primary)]" />
           <span>
             {data?.has_backtest
               ? `Эталон: ${data.filename} (перетащите новый .html / .xml для обновления)`
               : "Перетащите отчёт MT5 Strategy Tester (.html / .htm / .xml) сюда для анализа Live vs Backtest Drift"}
           </span>
         </div>
-        <label className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white hover:opacity-90">
+        <label className="inline-flex h-[var(--control-sm)] cursor-pointer items-center gap-1.5 rounded-[4px] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white hover:opacity-90">
           <span>{uploading ? "Парсинг..." : "Загрузить отчёт MT5"}</span>
           <input
             type="file"
@@ -209,7 +209,7 @@ export function RobotDriftTab({ robotId, robotName }: { robotId: string; robotNa
       {loading ? (
         <ChartSkeleton height={220} />
       ) : !data?.has_backtest || !data.drift ? (
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6 text-center text-xs text-[var(--text-muted)]">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-xs text-[var(--text-secondary)]">
           Загрузите эталонный отчёт тестера стратегий MT5, чтобы отслеживать отклонение живой торговли (Дрифт).
         </div>
       ) : (
@@ -218,10 +218,10 @@ export function RobotDriftTab({ robotId, robotName }: { robotId: string; robotNa
           <div
             className={`flex flex-wrap items-center justify-between gap-2 rounded-[4px] border px-3 py-2 text-xs ${
               data.drift.status === "CRITICAL"
-                ? "border-[var(--bear)] bg-[var(--bear-bg)] text-[var(--bear)]"
+                ? "border-[var(--color-loss)] bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
                 : data.drift.status === "WARN"
-                  ? "border-[var(--accent-amber)] bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                  : "border-[var(--bull)] bg-[var(--bull-bg)] text-[var(--bull)]"
+                  ? "border-[var(--color-warning)] bg-[var(--bg-toolbar)] text-[var(--color-warning)]"
+                  : "border-[var(--color-profit)] bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
             }`}
           >
             <div className="flex items-center gap-2 font-semibold">
@@ -242,9 +242,9 @@ export function RobotDriftTab({ robotId, robotName }: { robotId: string; robotNa
           </div>
 
           {/* 3-Column Comparison Table: Tester | Live | Delta */}
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             <table className="w-full border-collapse text-xs">
-              <thead className="bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
+              <thead className="bg-[var(--bg-toolbar)] text-[10px] uppercase text-[var(--text-secondary)]">
                 <tr>
                   <th className="px-3 py-1.5 text-left">Метрика</th>
                   <th className="px-3 py-1.5 text-right">Тестер (Эталон)</th>
@@ -264,10 +264,10 @@ export function RobotDriftTab({ robotId, robotName }: { robotId: string; robotNa
                       <td
                         className={`px-3 py-1.5 text-right font-semibold ${
                           Math.abs(r.delta) < 1e-6
-                            ? "text-[var(--text-muted)]"
+                            ? "text-[var(--text-secondary)]"
                             : isGood
-                              ? "text-[var(--bull)]"
-                              : "text-[var(--bear)]"
+                              ? "text-[var(--color-profit)]"
+                              : "text-[var(--color-loss)]"
                         }`}
                       >
                         {r.delta > 0 ? "+" : ""}
@@ -282,7 +282,7 @@ export function RobotDriftTab({ robotId, robotName }: { robotId: string; robotNa
           </div>
 
           {/* ECharts Overlay */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
             <div ref={chartRef} className="h-[220px] w-full" />
           </div>
         </>
@@ -366,10 +366,10 @@ export function MultiBacktestCombinerModal({ open, onClose }: { open: boolean; o
       size="xl"
     >
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]">
-              <Layers className="size-3.5 text-[var(--accent-blue)]" />
+            <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]">
+              <Layers className="size-3.5 text-[var(--color-primary)]" />
               Выбрать 2–10 отчётов MT5 (.html / .xml)
               <input
                 type="file"
@@ -382,18 +382,18 @@ export function MultiBacktestCombinerModal({ open, onClose }: { open: boolean; o
             <span className="font-mono text-xs text-[var(--text-secondary)]">Выбрано: {files.length}</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-xs text-[var(--text-muted)]">Капитал ($):</span>
+            <span className="text-xs text-[var(--text-secondary)]">Капитал ($):</span>
             <input
               type="number"
               value={capital}
               onChange={(e) => setCapital(e.target.value)}
-              className="h-8 w-[110px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-xs text-[var(--text-primary)]"
+              className="h-8 w-[110px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-xs text-[var(--text-primary)]"
             />
             <button
               type="button"
               disabled={running || files.length < 2}
               onClick={() => void handleCombine()}
-              className="h-8 rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white disabled:opacity-50"
+              className="h-8 rounded-[4px] bg-[var(--color-primary)] px-3 text-xs font-medium text-white disabled:opacity-50"
             >
               {running ? "Расчёт..." : "Построить связку"}
             </button>
@@ -403,51 +403,51 @@ export function MultiBacktestCombinerModal({ open, onClose }: { open: boolean; o
         {result ? (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">Итоговый капитал</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">Итоговый капитал</div>
                 <div className="font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
                   {fmtUsd(result.final_equity_usd)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">Чистая прибыль</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">Чистая прибыль</div>
                 <div
                   className={`font-mono text-sm font-semibold tabular-nums ${
-                    result.net_profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                    result.net_profit_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                   }`}
                 >
                   {fmtUsd(result.net_profit_usd)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">Совместная Max DD</div>
-                <div className="font-mono text-sm font-semibold text-[var(--bear)] tabular-nums">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">Совместная Max DD</div>
+                <div className="font-mono text-sm font-semibold text-[var(--color-loss)] tabular-nums">
                   -{result.joint_max_dd_pct.toFixed(2)}%
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">Оценка Sharpe</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">Оценка Sharpe</div>
                 <div className="font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
                   {result.sharpe_estimate.toFixed(2)}
                 </div>
               </div>
             </div>
 
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
               <div ref={chartRef} className="h-[210px] w-full" />
             </div>
 
             <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
               {/* Optimal Capital Weights */}
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   Оптимальные доли капитала (Risk Parity)
                 </div>
                 <div className="flex flex-col gap-1 font-mono text-xs tabular-nums">
                   {result.weights.map((w) => (
                     <div key={w.label} className="flex items-center justify-between">
                       <span className="truncate font-sans text-[var(--text-primary)]">{w.label}</span>
-                      <span className="font-semibold text-[var(--accent-blue)]">
+                      <span className="font-semibold text-[var(--color-primary)]">
                         {w.weight_pct.toFixed(1)}% ({fmtUsd((result.initial_capital_usd * w.weight_pct) / 100)})
                       </span>
                     </div>
@@ -456,16 +456,16 @@ export function MultiBacktestCombinerModal({ open, onClose }: { open: boolean; o
               </div>
 
               {/* Correlation Matrix */}
-              <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   Матрица корреляций (дневные результаты)
                 </div>
                 <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
                   <thead>
                     <tr>
-                      <th className="p-1 text-left text-[var(--text-muted)]" />
+                      <th className="p-1 text-left text-[var(--text-secondary)]" />
                       {result.labels.map((l) => (
-                        <th key={l} className="p-1 text-right text-[var(--text-muted)]">
+                        <th key={l} className="p-1 text-right text-[var(--text-secondary)]">
                           {l.slice(0, 8)}
                         </th>
                       ))}
@@ -480,11 +480,11 @@ export function MultiBacktestCombinerModal({ open, onClose }: { open: boolean; o
                             key={`${i}-${j}`}
                             className={`p-1 text-right ${
                               i === j
-                                ? "text-[var(--text-muted)]"
+                                ? "text-[var(--text-secondary)]"
                                 : val > 0.5
-                                  ? "text-[var(--bear)] font-semibold"
+                                  ? "text-[var(--color-loss)] font-semibold"
                                   : val < 0
-                                    ? "text-[var(--bull)]"
+                                    ? "text-[var(--color-profit)]"
                                     : "text-[var(--text-primary)]"
                             }`}
                           >

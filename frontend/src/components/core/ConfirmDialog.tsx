@@ -51,9 +51,9 @@ export function ConfirmDialog({
       title={title}
       icon={
         destructive ? (
-          <AlertTriangle className="size-4 text-[var(--bear)]" />
+          <AlertTriangle className="size-4 text-[var(--color-loss)]" />
         ) : (
-          <ShieldCheck className="size-4 text-[var(--accent-blue)]" />
+          <ShieldCheck className="size-4 text-[var(--color-primary)]" />
         )
       }
       closeOnOverlayClick={!loading}
@@ -64,7 +64,7 @@ export function ConfirmDialog({
             type="button"
             disabled={loading}
             onClick={onClose}
-            className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-50"
+            className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)] disabled:opacity-50"
           >
             {cancelLabel}
           </button>
@@ -74,8 +74,8 @@ export function ConfirmDialog({
             onClick={() => void onConfirm()}
             className={
               destructive
-                ? "ht-pressable h-8 rounded-[4px] border border-[var(--bear)] bg-[var(--bear)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
-                : "ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                ? "ht-pressable h-8 rounded-[4px] border border-[var(--color-loss)] bg-[var(--color-loss)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                : "ht-pressable h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
             }
           >
             {loading ? "Выполняется…" : confirmLabel}
@@ -87,7 +87,7 @@ export function ConfirmDialog({
         <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">{description}</p>
         {expectedValue !== undefined ? (
           <div className="space-y-1.5">
-            <label className="block text-[11px] font-medium text-[var(--text-muted)]">
+            <label className="block text-[11px] font-medium text-[var(--text-secondary)]">
               {expectedLabel ?? `Введите «${expectedValue}» для подтверждения`}
             </label>
             <input
@@ -95,7 +95,7 @@ export function ConfirmDialog({
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               placeholder={expectedValue}
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
             />
           </div>
         ) : null}

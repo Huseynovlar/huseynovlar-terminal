@@ -314,7 +314,7 @@ function OnchainDerivativesPage() {
         ),
       },
       { id: "mcap_b", header: "MCap", numeric: true, align: "right", sortable: true, accessor: (s) => s.mcap_b, render: (s) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">${s.mcap_b.toFixed(1)}B</span> },
-      { id: "share_pct", header: "Доля", numeric: true, align: "right", sortable: true, accessor: (s) => s.share_pct, render: (s) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{s.share_pct.toFixed(1)}%</span> },
+      { id: "share_pct", header: "Доля", numeric: true, align: "right", sortable: true, accessor: (s) => s.share_pct, render: (s) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{s.share_pct.toFixed(1)}%</span> },
       {
         id: "delta_7d_pct",
         header: "Δ 7d",
@@ -323,7 +323,7 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (s) => s.delta_7d_pct,
         render: (s) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: s.delta_7d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: s.delta_7d_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {s.delta_7d_pct >= 0 ? "+" : ""}{s.delta_7d_pct.toFixed(2)}%
           </span>
         ),
@@ -336,7 +336,7 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (s) => s.delta_30d_pct,
         render: (s) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: s.delta_30d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: s.delta_30d_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {s.delta_30d_pct >= 0 ? "+" : ""}{s.delta_30d_pct.toFixed(2)}%
           </span>
         ),
@@ -359,11 +359,11 @@ function OnchainDerivativesPage() {
           </div>
         ),
       },
-      { id: "dvol", header: "DVOL", numeric: true, align: "right", sortable: true, accessor: (o) => o.dvol, render: (o) => <span className="font-mono font-semibold text-[var(--accent-amber)] tabular-nums">{o.dvol.toFixed(2)}</span> },
+      { id: "dvol", header: "DVOL", numeric: true, align: "right", sortable: true, accessor: (o) => o.dvol, render: (o) => <span className="font-mono font-semibold text-[var(--color-warning)] tabular-nums">{o.dvol.toFixed(2)}</span> },
       { id: "put_call_oi", header: "Put/Call (OI)", numeric: true, align: "right", sortable: true, accessor: (o) => o.put_call_oi, render: (o) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{o.put_call_oi.toFixed(2)}</span> },
       { id: "put_call_vol", header: "Put/Call (Vol)", numeric: true, align: "right", sortable: true, accessor: (o) => o.put_call_vol, render: (o) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{o.put_call_vol.toFixed(2)}</span> },
       { id: "max_pain_usd", header: "Max Pain", numeric: true, align: "right", sortable: true, accessor: (o) => o.max_pain_usd, render: (o) => <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">${o.max_pain_usd.toLocaleString("en-US")}</span> },
-      { id: "skew_25d_pct", header: "25-Delta Skew", numeric: true, align: "right", sortable: true, accessor: (o) => o.skew_25d_pct, render: (o) => <span className="font-mono font-semibold text-[var(--bull)] tabular-nums">{o.skew_25d_pct.toFixed(1)}% ({o.skew_bias})</span> },
+      { id: "skew_25d_pct", header: "25-Delta Skew", numeric: true, align: "right", sortable: true, accessor: (o) => o.skew_25d_pct, render: (o) => <span className="font-mono font-semibold text-[var(--color-profit)] tabular-nums">{o.skew_25d_pct.toFixed(1)}% ({o.skew_bias})</span> },
     ],
     [],
   );
@@ -392,7 +392,7 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (d) => d.oi_change_24h_pct ?? 0,
         render: (d) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: d.oi_change_24h_pct === null ? "var(--text-muted)" : d.oi_change_24h_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: d.oi_change_24h_pct === null ? "var(--text-secondary)" : d.oi_change_24h_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {d.oi_change_24h_pct === null ? "—" : `${d.oi_change_24h_pct >= 0 ? "+" : ""}${d.oi_change_24h_pct.toFixed(2)}%`}
           </span>
         ),
@@ -405,7 +405,7 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (d) => d.funding_rate_pct,
         render: (d) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: d.funding_rate_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: d.funding_rate_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {d.funding_rate_pct >= 0 ? "+" : ""}{d.funding_rate_pct.toFixed(4)}%
           </span>
         ),
@@ -418,7 +418,7 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (d) => d.annualized_funding_pct,
         render: (d) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: d.annualized_funding_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: d.annualized_funding_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {d.annualized_funding_pct >= 0 ? "+" : ""}{d.annualized_funding_pct.toFixed(1)}%
           </span>
         ),
@@ -431,7 +431,7 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (d) => d.long_short_ratio,
         render: (d) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: d.long_short_ratio >= 1 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: d.long_short_ratio >= 1 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {d.long_short_ratio.toFixed(2)}
           </span>
         ),
@@ -463,7 +463,7 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (c) => c.net_flow_24h_m,
         render: (c) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: c.net_flow_24h_m < 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: c.net_flow_24h_m < 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {c.net_flow_24h_m >= 0 ? "+" : ""}${c.net_flow_24h_m.toFixed(1)}M
           </span>
         ),
@@ -476,7 +476,7 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (c) => c.net_flow_7d_m,
         render: (c) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: c.net_flow_7d_m < 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: c.net_flow_7d_m < 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {c.net_flow_7d_m >= 0 ? "+" : ""}${c.net_flow_7d_m.toFixed(1)}M
           </span>
         ),
@@ -510,7 +510,7 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (b) => b.net_flow_24h_m,
         render: (b) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: b.net_flow_24h_m >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: b.net_flow_24h_m >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {b.net_flow_24h_m >= 0 ? "+" : ""}${b.net_flow_24h_m.toFixed(1)}M
           </span>
         ),
@@ -523,19 +523,19 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (b) => b.net_flow_7d_m,
         render: (b) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: b.net_flow_7d_m >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: b.net_flow_7d_m >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {b.net_flow_7d_m >= 0 ? "+" : ""}${b.net_flow_7d_m.toFixed(1)}M
           </span>
         ),
       },
-      { id: "top_bridge", header: "Top Bridge", align: "right", sortable: true, accessor: (b) => b.top_bridge, render: (b) => <span className="text-[var(--text-muted)]">{b.top_bridge}</span> },
+      { id: "top_bridge", header: "Top Bridge", align: "right", sortable: true, accessor: (b) => b.top_bridge, render: (b) => <span className="text-[var(--text-secondary)]">{b.top_bridge}</span> },
     ],
     [],
   );
 
   const hacksColumns: DataTableColumn<OnchainResponse["hacks"][number]>[] = useMemo(
     () => [
-      { id: "date", header: "Дата", sortable: true, accessor: (h) => h.date, render: (h) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{h.date}</span> },
+      { id: "date", header: "Дата", sortable: true, accessor: (h) => h.date, render: (h) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{h.date}</span> },
       {
         id: "protocol",
         header: "Протокол",
@@ -546,12 +546,12 @@ function OnchainDerivativesPage() {
             <AssetIcon symbol={h.protocol} size="xs" />
             <div>
               <div className="font-semibold text-[var(--text-primary)]">{h.protocol}</div>
-              <div className="text-[9.5px] text-[var(--text-muted)]">{h.chain} · {h.classification}</div>
+              <div className="text-[9.5px] text-[var(--text-secondary)]">{h.chain} · {h.classification}</div>
             </div>
           </div>
         ),
       },
-      { id: "amount_usd", header: "Потери", numeric: true, align: "right", sortable: true, accessor: (h) => h.amount_usd, render: (h) => <span className="font-mono font-semibold text-[var(--bear)] tabular-nums">{fmtCompact(h.amount_usd)}</span> },
+      { id: "amount_usd", header: "Потери", numeric: true, align: "right", sortable: true, accessor: (h) => h.amount_usd, render: (h) => <span className="font-mono font-semibold text-[var(--color-loss)] tabular-nums">{fmtCompact(h.amount_usd)}</span> },
       {
         id: "source_url",
         header: "Инфо",
@@ -563,7 +563,7 @@ function OnchainDerivativesPage() {
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="text-[var(--accent-blue)] hover:underline"
+            className="text-[var(--color-primary)] hover:underline"
           >
             <ExternalLink className="inline size-3" />
           </a>
@@ -587,7 +587,7 @@ function OnchainDerivativesPage() {
           </div>
         ),
       },
-      { id: "category", header: "Категория", sortable: true, accessor: (p) => p.category, render: (p) => <span className="text-[var(--text-muted)]">{p.category}</span> },
+      { id: "category", header: "Категория", sortable: true, accessor: (p) => p.category, render: (p) => <span className="text-[var(--text-secondary)]">{p.category}</span> },
       { id: "chain", header: "Сеть", sortable: true, accessor: (p) => p.chain, render: (p) => <span className="text-[var(--text-secondary)]">{p.chain}</span> },
       { id: "tvl_usd", header: "TVL ($)", numeric: true, align: "right", sortable: true, accessor: (p) => p.tvl_usd, render: (p) => <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">{fmtCompact(p.tvl_usd)}</span> },
       {
@@ -598,7 +598,7 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (p) => p.change_1d_pct,
         render: (p) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: p.change_1d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: p.change_1d_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {p.change_1d_pct >= 0 ? "+" : ""}{p.change_1d_pct.toFixed(2)}%
           </span>
         ),
@@ -611,13 +611,13 @@ function OnchainDerivativesPage() {
         sortable: true,
         accessor: (p) => p.change_7d_pct,
         render: (p) => (
-          <span className="font-mono font-semibold tabular-nums" style={{ color: p.change_7d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-mono font-semibold tabular-nums" style={{ color: p.change_7d_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {p.change_7d_pct >= 0 ? "+" : ""}{p.change_7d_pct.toFixed(2)}%
           </span>
         ),
       },
       { id: "fees_24h_usd", header: "Fees 24h", numeric: true, align: "right", sortable: true, accessor: (p) => p.fees_24h_usd, render: (p) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{fmtCompact(p.fees_24h_usd)}</span> },
-      { id: "revenue_24h_usd", header: "Revenue 24h", numeric: true, align: "right", sortable: true, accessor: (p) => p.revenue_24h_usd, render: (p) => <span className="font-mono text-[var(--bull)] tabular-nums">{fmtCompact(p.revenue_24h_usd)}</span> },
+      { id: "revenue_24h_usd", header: "Revenue 24h", numeric: true, align: "right", sortable: true, accessor: (p) => p.revenue_24h_usd, render: (p) => <span className="font-mono text-[var(--color-profit)] tabular-nums">{fmtCompact(p.revenue_24h_usd)}</span> },
     ],
     [],
   );
@@ -649,7 +649,7 @@ function OnchainDerivativesPage() {
             <div className="font-semibold text-[var(--text-primary)]">
               {w.amount.toLocaleString("en-US")} {w.asset}
             </div>
-            <div className="text-[10px] text-[var(--text-muted)]">{fmtCompact(w.usd_value)}</div>
+            <div className="text-[10px] text-[var(--text-secondary)]">{fmtCompact(w.usd_value)}</div>
           </div>
         ),
       },
@@ -660,7 +660,7 @@ function OnchainDerivativesPage() {
         accessor: (w) => `${w.from_label} ${w.to_label}`,
         render: (w) => (
           <span className="text-[var(--text-secondary)]">
-            {w.from_label} <span className="text-[var(--text-muted)]">→</span> {w.to_label}
+            {w.from_label} <span className="text-[var(--text-secondary)]">→</span> {w.to_label}
           </span>
         ),
       },
@@ -677,11 +677,11 @@ function OnchainDerivativesPage() {
               className="rounded-[3px] px-1.5 py-0.5 text-[9.5px] font-bold"
               style={{
                 backgroundColor: isWithdrawal
-                  ? "color-mix(in srgb, var(--bull) 16%, transparent)"
+                  ? "color-mix(in srgb, var(--color-profit) 16%, transparent)"
                   : isDeposit
-                    ? "color-mix(in srgb, var(--bear) 16%, transparent)"
-                    : "var(--bg-elevated)",
-                color: isWithdrawal ? "var(--bull)" : isDeposit ? "var(--bear)" : "var(--text-muted)",
+                    ? "color-mix(in srgb, var(--color-loss) 16%, transparent)"
+                    : "var(--bg-toolbar)",
+                color: isWithdrawal ? "var(--color-profit)" : isDeposit ? "var(--color-loss)" : "var(--text-secondary)",
               }}
             >
               {w.flow_type}
@@ -700,7 +700,7 @@ function OnchainDerivativesPage() {
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 font-mono text-[var(--accent-blue)] hover:underline"
+            className="inline-flex items-center gap-1 font-mono text-[var(--color-primary)] hover:underline"
           >
             {w.tx_hash}
             <ExternalLink className="size-3" />
@@ -759,68 +759,68 @@ function OnchainDerivativesPage() {
         <div className="space-y-3">
           {/* 8-Cell Institutional KPI Strip */}
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-4 lg:grid-cols-8">
-            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-panel)] px-2.5">
-              <span className="text-[9px] uppercase text-[var(--text-muted)]">Total DeFi TVL</span>
+            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-surface)] px-2.5">
+              <span className="text-[9px] uppercase text-[var(--text-secondary)]">Total DeFi TVL</span>
               <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
                 ${k.total_defi_tvl_b.toFixed(2)}B
               </span>
             </div>
-            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-panel)] px-2.5">
-              <span className="text-[9px] uppercase text-[var(--text-muted)]">Stablecoins (Δ 7d)</span>
+            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-surface)] px-2.5">
+              <span className="text-[9px] uppercase text-[var(--text-secondary)]">Stablecoins (Δ 7d)</span>
               <span className="text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
                 ${k.stablecoins_mcap_b.toFixed(1)}B{" "}
-                <span style={{ color: k.stablecoins_7d_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+                <span style={{ color: k.stablecoins_7d_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
                   ({k.stablecoins_7d_pct >= 0 ? "+" : ""}{k.stablecoins_7d_pct.toFixed(1)}%)
                 </span>
               </span>
             </div>
-            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-panel)] px-2.5">
-              <span className="text-[9px] uppercase text-[var(--text-muted)]">DEX Vol 24h</span>
+            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-surface)] px-2.5">
+              <span className="text-[9px] uppercase text-[var(--text-secondary)]">DEX Vol 24h</span>
               <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
                 ${k.dex_vol_24h_b.toFixed(2)}B
               </span>
             </div>
-            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-panel)] px-2.5">
-              <span className="text-[9px] uppercase text-[var(--text-muted)]">BTC ETF Flow (1d)</span>
+            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-surface)] px-2.5">
+              <span className="text-[9px] uppercase text-[var(--text-secondary)]">BTC ETF Flow (1d)</span>
               <span
                 className="text-[14px] font-semibold tabular-nums"
-                style={{ color: k.btc_etf_net_flow_m >= 0 ? "var(--bull)" : "var(--bear)" }}
+                style={{ color: k.btc_etf_net_flow_m >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
               >
                 {k.btc_etf_net_flow_m >= 0 ? "+" : ""}${k.btc_etf_net_flow_m.toFixed(1)}M
               </span>
             </div>
-            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-panel)] px-2.5">
-              <span className="text-[9px] uppercase text-[var(--text-muted)]">BTC Mempool Fast</span>
-              <span className="text-[14px] font-semibold tabular-nums text-[var(--accent-amber)]">
+            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-surface)] px-2.5">
+              <span className="text-[9px] uppercase text-[var(--text-secondary)]">BTC Mempool Fast</span>
+              <span className="text-[14px] font-semibold tabular-nums text-[var(--color-warning)]">
                 {k.btc_mempool_fee} sat/vB
               </span>
             </div>
-            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-panel)] px-2.5">
-              <span className="text-[9px] uppercase text-[var(--text-muted)]">BTC Funding (8h)</span>
+            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-surface)] px-2.5">
+              <span className="text-[9px] uppercase text-[var(--text-secondary)]">BTC Funding (8h)</span>
               <span
                 className="text-[14px] font-semibold tabular-nums"
-                style={{ color: k.btc_funding_pct >= 0 ? "var(--bull)" : "var(--bear)" }}
+                style={{ color: k.btc_funding_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
               >
                 {k.btc_funding_pct >= 0 ? "+" : ""}{k.btc_funding_pct.toFixed(4)}%
               </span>
             </div>
-            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-panel)] px-2.5">
-              <span className="text-[9px] uppercase text-[var(--text-muted)]">Deribit DVOL</span>
+            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-surface)] px-2.5">
+              <span className="text-[9px] uppercase text-[var(--text-secondary)]">Deribit DVOL</span>
               <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
                 {k.deribit_dvol_btc.toFixed(2)}
               </span>
             </div>
-            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-panel)] px-2.5">
-              <span className="text-[9px] uppercase text-[var(--text-muted)]">Fear &amp; Greed</span>
+            <div className="flex h-[52px] flex-col justify-center bg-[var(--bg-surface)] px-2.5">
+              <span className="text-[9px] uppercase text-[var(--text-secondary)]">Fear &amp; Greed</span>
               <span
                 className="text-[13px] font-semibold tabular-nums"
                 style={{
                   color:
                     k.fear_greed_value >= 55
-                      ? "var(--bull)"
+                      ? "var(--color-profit)"
                       : k.fear_greed_value <= 40
-                        ? "var(--bear)"
-                        : "var(--accent-amber)",
+                        ? "var(--color-loss)"
+                        : "var(--color-warning)",
                 }}
               >
                 {k.fear_greed_value} ({k.fear_greed_label})
@@ -832,7 +832,7 @@ function OnchainDerivativesPage() {
           {tab === "overview" ? (
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-7">
                   <div className="mb-2 border-b border-[var(--border-subtle)] pb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                     Капитализация стейблкоинов (90D · DefiLlama)
                   </div>
@@ -880,18 +880,18 @@ function OnchainDerivativesPage() {
                     {data.liquidations.map((liq) => {
                       const longPct = liq.total_m > 0 ? (liq.longs_m / liq.total_m) * 100 : 50;
                       return (
-                        <div key={liq.window} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5 tabular-nums">
-                          <div className="flex items-center justify-between text-[10px] uppercase text-[var(--text-muted)]">
+                        <div key={liq.window} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 tabular-nums">
+                          <div className="flex items-center justify-between text-[10px] uppercase text-[var(--text-secondary)]">
                             <span>Ликвидации {liq.window}</span>
                             <span className="font-semibold text-[var(--text-primary)]">${liq.total_m.toFixed(1)}M</span>
                           </div>
-                          <div className="my-1.5 flex h-2 overflow-hidden rounded-[2px] bg-[var(--bg-canvas)]">
-                            <div style={{ width: `${longPct}%`, backgroundColor: "var(--bear)" }} />
-                            <div style={{ width: `${100 - longPct}%`, backgroundColor: "var(--bull)" }} />
+                          <div className="my-1.5 flex h-2 overflow-hidden rounded-[2px] bg-[var(--bg-workspace)]">
+                            <div style={{ width: `${longPct}%`, backgroundColor: "var(--color-loss)" }} />
+                            <div style={{ width: `${100 - longPct}%`, backgroundColor: "var(--color-profit)" }} />
                           </div>
                           <div className="flex justify-between text-[10px]">
-                            <span className="text-[var(--bear)]">Longs: ${liq.longs_m.toFixed(1)}M</span>
-                            <span className="text-[var(--bull)]">Shorts: ${liq.shorts_m.toFixed(1)}M</span>
+                            <span className="text-[var(--color-loss)]">Longs: ${liq.longs_m.toFixed(1)}M</span>
+                            <span className="text-[var(--color-profit)]">Shorts: ${liq.shorts_m.toFixed(1)}M</span>
                           </div>
                         </div>
                       );
@@ -899,21 +899,21 @@ function OnchainDerivativesPage() {
                   </div>
 
                   {/* Mining Pools & Difficulty Adjustment */}
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5 text-[11px] tabular-nums">
                       <span className="font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                         Майнинг-пулы BTC и пересчёт сложности ({k.btc_hashrate_ehs} EH/s · {k.btc_difficulty_t}T)
                       </span>
-                      <span className="font-semibold text-[var(--accent-amber)]">
+                      <span className="font-semibold text-[var(--color-warning)]">
                         Difficulty Adj: {data.mining.difficulty_change_pct >= 0 ? "+" : ""}{data.mining.difficulty_change_pct}% ({data.mining.progress_pct}% · {data.mining.remaining_blocks} бл.)
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
                       {data.mining.pools.slice(0, 5).map((pl) => (
-                        <div key={pl.name} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 tabular-nums">
+                        <div key={pl.name} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 tabular-nums">
                           <div className="truncate text-[10px] font-semibold text-[var(--text-primary)]">{pl.name}</div>
-                          <div className="text-[13px] font-bold text-[var(--accent-blue)]">{pl.share_pct}%</div>
-                          <div className="text-[9px] text-[var(--text-muted)]">{pl.blocks_7d} блоков / 7д</div>
+                          <div className="text-[13px] font-bold text-[var(--color-primary)]">{pl.share_pct}%</div>
+                          <div className="text-[9px] text-[var(--text-secondary)]">{pl.blocks_7d} блоков / 7д</div>
                         </div>
                       ))}
                     </div>
@@ -921,38 +921,38 @@ function OnchainDerivativesPage() {
                 </div>
 
                 {/* Live Bitcoin Mempool */}
-                <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-4">
+                <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-4">
                   <div className="mb-2 flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
                     <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                       Bitcoin Mempool
                     </span>
                   </div>
                   <div className="mb-2.5 grid grid-cols-3 gap-1.5 text-center tabular-nums">
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1.5">
-                      <div className="text-[9px] uppercase text-[var(--text-muted)]">Fast</div>
-                      <div className="text-[13px] font-semibold text-[var(--bear)]">{data.mempool_fees.fastest} sat/vB</div>
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-1.5">
+                      <div className="text-[9px] uppercase text-[var(--text-secondary)]">Fast</div>
+                      <div className="text-[13px] font-semibold text-[var(--color-loss)]">{data.mempool_fees.fastest} sat/vB</div>
                     </div>
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1.5">
-                      <div className="text-[9px] uppercase text-[var(--text-muted)]">Medium</div>
-                      <div className="text-[13px] font-semibold text-[var(--accent-amber)]">{data.mempool_fees.half_hour} sat/vB</div>
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-1.5">
+                      <div className="text-[9px] uppercase text-[var(--text-secondary)]">Medium</div>
+                      <div className="text-[13px] font-semibold text-[var(--color-warning)]">{data.mempool_fees.half_hour} sat/vB</div>
                     </div>
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1.5">
-                      <div className="text-[9px] uppercase text-[var(--text-muted)]">Economy</div>
-                      <div className="text-[13px] font-semibold text-[var(--bull)]">{data.mempool_fees.economy} sat/vB</div>
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-1.5">
+                      <div className="text-[9px] uppercase text-[var(--text-secondary)]">Economy</div>
+                      <div className="text-[13px] font-semibold text-[var(--color-profit)]">{data.mempool_fees.economy} sat/vB</div>
                     </div>
                   </div>
                   <div className="space-y-1.5 text-[11px] tabular-nums">
                     {data.mempool_blocks.map((b) => (
-                      <div key={b.label} className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
+                      <div key={b.label} className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 py-2">
                         <div>
                           <div className="font-semibold text-[var(--text-primary)]">
-                            {b.label} · <span className="text-[var(--accent-amber)]">~{b.median_fee} sat/vB</span>
+                            {b.label} · <span className="text-[var(--color-warning)]">~{b.median_fee} sat/vB</span>
                           </div>
-                          <div className="text-[10px] text-[var(--text-muted)]">
+                          <div className="text-[10px] text-[var(--text-secondary)]">
                             {b.tx_count.toLocaleString("en-US")} tx · {b.block_vsize_mb} vMB · {b.total_fees_btc.toFixed(3)} BTC
                           </div>
                         </div>
-                        <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                        <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
                           {b.fee_min}–{b.fee_max} sat/vB
                         </span>
                       </div>
@@ -984,12 +984,12 @@ function OnchainDerivativesPage() {
           {/* TAB 2: CEX Transparency & Exchange Flows */}
           {tab === "cex" ? (
             <div className="space-y-3">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                 <div className="mb-2 flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5 text-[11px]">
                   <span className="font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                     Чистый приток / отток средств по биржам (24h · DefiLlama CEX)
                   </span>
-                  <span className="text-[10px] text-[var(--text-muted)]">
+                  <span className="text-[10px] text-[var(--text-secondary)]">
                     Зелёный = вывод с бирж (накопление) · Красный = завод на биржи (давление продаж)
                   </span>
                 </div>
@@ -1037,7 +1037,7 @@ function OnchainDerivativesPage() {
                             : `На бирже ${c.exchange} зафиксирован чистый приток средств (+$${c.net_flow_24h_m.toFixed(1)}M за 24ч), что может формировать краткосрочное давление продаж.`,
                       })
                     }
-                    rowClassName={(c) => (inspectedItem?.title === c.exchange ? "bg-[var(--bg-elevated)]" : "")}
+                    rowClassName={(c) => (inspectedItem?.title === c.exchange ? "bg-[var(--bg-toolbar)]" : "")}
                   />
                 </div>
                 <SplitViewInspector
@@ -1052,8 +1052,8 @@ function OnchainDerivativesPage() {
                     <div className="space-y-3 text-[12px]">
                       <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
                         {inspectedItem.metrics.map((m) => (
-                          <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                          <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                            <div className="font-sans text-[10px] text-[var(--text-secondary)]">{m.label}</div>
                             <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
                           </div>
                         ))}
@@ -1125,7 +1125,7 @@ function OnchainDerivativesPage() {
                               : `Зафиксирован чистый отток ликвидности из сети ${b.chain} за последние 24 часа через мост ${b.top_bridge}.`,
                         });
                       }}
-                      rowClassName={(b) => (inspectedItem?.title === b.chain ? "bg-[var(--bg-elevated)]" : "")}
+                      rowClassName={(b) => (inspectedItem?.title === b.chain ? "bg-[var(--bg-toolbar)]" : "")}
                     />
                   </div>
 
@@ -1139,7 +1139,7 @@ function OnchainDerivativesPage() {
                       searchPlaceholder="Поиск инцидента…"
                       toolbarLeft={
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                          <AlertTriangle className="size-3.5 text-[var(--bear)]" />
+                          <AlertTriangle className="size-3.5 text-[var(--color-loss)]" />
                           Лента взломов и инцидентов (DefiLlama Hacks)
                         </span>
                       }
@@ -1158,7 +1158,7 @@ function OnchainDerivativesPage() {
                           externalLabel: "Отчёт об инциденте ↗",
                         })
                       }
-                      rowClassName={(h) => (inspectedItem?.title === h.protocol ? "bg-[var(--bg-elevated)]" : "")}
+                      rowClassName={(h) => (inspectedItem?.title === h.protocol ? "bg-[var(--bg-toolbar)]" : "")}
                     />
                   </div>
                 </div>
@@ -1177,7 +1177,7 @@ function OnchainDerivativesPage() {
                       href={inspectedItem.externalUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="ht-pressable inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                      className="ht-pressable inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
                     >
                       <span>{inspectedItem.externalLabel ?? "Источник ↗"}</span>
                     </a>
@@ -1188,8 +1188,8 @@ function OnchainDerivativesPage() {
                   <div className="space-y-3 text-[12px]">
                     <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
                       {inspectedItem.metrics.map((m) => (
-                        <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                          <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                        <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-secondary)]">{m.label}</div>
                           <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
                         </div>
                       ))}
@@ -1250,8 +1250,8 @@ function OnchainDerivativesPage() {
                   <div className="space-y-3 text-[12px]">
                     <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
                       {inspectedItem.metrics.map((m) => (
-                        <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                          <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                        <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-secondary)]">{m.label}</div>
                           <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
                         </div>
                       ))}
@@ -1294,7 +1294,7 @@ function OnchainDerivativesPage() {
                           if (e.target.checked) soundEngine.play("liquidationSpike", true);
                         }}
                       />
-                      <Bell className="size-3.5 text-[var(--accent-amber)]" />
+                      <Bell className="size-3.5 text-[var(--color-warning)]" />
                       <span>Звук при заводе на биржу</span>
                     </label>
                   }
@@ -1325,8 +1325,8 @@ function OnchainDerivativesPage() {
                   <div className="space-y-3 text-[12px]">
                     <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
                       {inspectedItem.metrics.map((m) => (
-                        <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                          <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                        <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-secondary)]">{m.label}</div>
                           <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
                         </div>
                       ))}

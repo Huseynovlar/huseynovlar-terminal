@@ -284,7 +284,7 @@ function OwnershipInstitutionalPage() {
         mono: true,
         accessor: (c) => c.long,
         sortable: true,
-        render: (c) => <span className="text-[var(--bull)]">{c.long.toLocaleString("en-US")}</span>,
+        render: (c) => <span className="text-[var(--color-profit)]">{c.long.toLocaleString("en-US")}</span>,
       },
       {
         id: "short",
@@ -293,7 +293,7 @@ function OwnershipInstitutionalPage() {
         mono: true,
         accessor: (c) => c.short,
         sortable: true,
-        render: (c) => <span className="text-[var(--bear)]">{c.short.toLocaleString("en-US")}</span>,
+        render: (c) => <span className="text-[var(--color-loss)]">{c.short.toLocaleString("en-US")}</span>,
       },
       {
         id: "spreading",
@@ -303,7 +303,7 @@ function OwnershipInstitutionalPage() {
         accessor: (c) => c.spreading,
         sortable: true,
         render: (c) => (
-          <span className="text-[var(--text-muted)]">{c.spreading > 0 ? c.spreading.toLocaleString("en-US") : "—"}</span>
+          <span className="text-[var(--text-secondary)]">{c.spreading > 0 ? c.spreading.toLocaleString("en-US") : "—"}</span>
         ),
       },
       {
@@ -314,7 +314,7 @@ function OwnershipInstitutionalPage() {
         accessor: (c) => c.net,
         sortable: true,
         render: (c) => (
-          <span className="font-semibold" style={{ color: c.net >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-semibold" style={{ color: c.net >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {c.net >= 0 ? "+" : ""}
             {c.net.toLocaleString("en-US")}
           </span>
@@ -342,7 +342,7 @@ function OwnershipInstitutionalPage() {
         accessor: (c) => c.delta_1w,
         sortable: true,
         render: (c) => (
-          <span className="font-semibold" style={{ color: c.delta_1w >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-semibold" style={{ color: c.delta_1w >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {c.delta_1w >= 0 ? "+" : ""}
             {c.delta_1w.toLocaleString("en-US")}
           </span>
@@ -356,7 +356,7 @@ function OwnershipInstitutionalPage() {
         accessor: (c) => c.cot_index_52w ?? -1,
         sortable: true,
         render: (c) => (
-          <span className="font-semibold text-[var(--accent-amber)]">
+          <span className="font-semibold text-[var(--color-warning)]">
             {c.cot_index_52w !== null ? `${c.cot_index_52w.toFixed(1)}%` : "—"}
           </span>
         ),
@@ -376,7 +376,7 @@ function OwnershipInstitutionalPage() {
           <div className="flex items-center gap-2">
             <AssetIcon symbol={p.linked_symbol} size={20} />
             <span className="font-semibold text-[var(--text-primary)]">{p.contract}</span>
-            <span className="font-mono text-[10px] text-[var(--accent-blue)]">({p.linked_symbol})</span>
+            <span className="font-mono text-[10px] text-[var(--color-primary)]">({p.linked_symbol})</span>
           </div>
         ),
       },
@@ -388,7 +388,7 @@ function OwnershipInstitutionalPage() {
         accessor: (p) => p.mm_net,
         sortable: true,
         render: (p) => (
-          <span className="font-semibold" style={{ color: p.mm_net >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-semibold" style={{ color: p.mm_net >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {p.mm_net >= 0 ? "+" : ""}
             {p.mm_net.toLocaleString("en-US")}
           </span>
@@ -402,7 +402,7 @@ function OwnershipInstitutionalPage() {
         accessor: (p) => p.mm_net_delta_1w,
         sortable: true,
         render: (p) => (
-          <span className="font-semibold" style={{ color: p.mm_net_delta_1w >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-semibold" style={{ color: p.mm_net_delta_1w >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {p.mm_net_delta_1w >= 0 ? "+" : ""}
             {p.mm_net_delta_1w.toLocaleString("en-US")}
           </span>
@@ -424,7 +424,7 @@ function OwnershipInstitutionalPage() {
         mono: true,
         accessor: (p) => p.cot_index_52w,
         sortable: true,
-        render: (p) => <span className="font-semibold text-[var(--accent-amber)]">{p.cot_index_52w.toFixed(1)}%</span>,
+        render: (p) => <span className="font-semibold text-[var(--color-warning)]">{p.cot_index_52w.toFixed(1)}%</span>,
       },
       {
         id: "bias",
@@ -439,9 +439,9 @@ function OwnershipInstitutionalPage() {
               className="rounded-[2px] px-1.5 py-0.5 text-[9.5px] font-bold"
               style={{
                 backgroundColor: isBull
-                  ? "color-mix(in srgb, var(--bull) 16%, transparent)"
-                  : "color-mix(in srgb, var(--bear) 16%, transparent)",
-                color: isBull ? "var(--bull)" : "var(--bear)",
+                  ? "color-mix(in srgb, var(--color-profit) 16%, transparent)"
+                  : "color-mix(in srgb, var(--color-loss) 16%, transparent)",
+                color: isBull ? "var(--color-profit)" : "var(--color-loss)",
               }}
             >
               {p.bias}
@@ -471,7 +471,7 @@ function OwnershipInstitutionalPage() {
         render: (r) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={r.ticker} size={18} />
-            <span className="font-semibold text-[var(--accent-blue)]">{r.ticker}</span>
+            <span className="font-semibold text-[var(--color-primary)]">{r.ticker}</span>
           </div>
         ),
       },
@@ -483,7 +483,7 @@ function OwnershipInstitutionalPage() {
         accessor: (r) => r.qoq_pct,
         sortable: true,
         render: (r) => (
-          <span className="font-semibold" style={{ color: r.qoq_pct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+          <span className="font-semibold" style={{ color: r.qoq_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
             {r.qoq_pct >= 0 ? "+" : ""}
             {r.qoq_pct.toFixed(1)}%
           </span>
@@ -520,7 +520,7 @@ function OwnershipInstitutionalPage() {
         render: (t) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={t.asset} size={18} />
-            <span className="font-semibold text-[var(--accent-amber)]">{t.asset}</span>
+            <span className="font-semibold text-[var(--color-warning)]">{t.asset}</span>
           </div>
         ),
       },
@@ -540,7 +540,7 @@ function OwnershipInstitutionalPage() {
         mono: true,
         accessor: (t) => t.pct_supply,
         sortable: true,
-        render: (t) => <span className="text-[var(--text-muted)]">{t.pct_supply.toFixed(2)}%</span>,
+        render: (t) => <span className="text-[var(--text-secondary)]">{t.pct_supply.toFixed(2)}%</span>,
       },
     ],
     [],
@@ -565,7 +565,7 @@ function OwnershipInstitutionalPage() {
         render: (f) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={f.ticker} size={18} />
-            <span className="font-semibold text-[var(--accent-blue)]">{f.ticker}</span>
+            <span className="font-semibold text-[var(--color-primary)]">{f.ticker}</span>
           </div>
         ),
       },
@@ -577,7 +577,7 @@ function OwnershipInstitutionalPage() {
         render: (f) => (
           <div>
             <div className="font-medium text-[var(--text-primary)]">{f.insider}</div>
-            <div className="text-[10px] text-[var(--text-muted)]">{f.description}</div>
+            <div className="text-[10px] text-[var(--text-secondary)]">{f.description}</div>
           </div>
         ),
       },
@@ -593,7 +593,7 @@ function OwnershipInstitutionalPage() {
             className="font-semibold"
             style={{
               color:
-                f.tx_type === "BUY" ? "var(--bull)" : f.tx_type === "SELL" ? "var(--bear)" : "var(--text-secondary)",
+                f.tx_type === "BUY" ? "var(--color-profit)" : f.tx_type === "SELL" ? "var(--color-loss)" : "var(--text-secondary)",
             }}
           >
             {fmtUsdCompact(f.value_usd)}
@@ -610,7 +610,7 @@ function OwnershipInstitutionalPage() {
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 font-semibold text-[var(--accent-blue)] hover:underline"
+            className="inline-flex items-center gap-1 font-semibold text-[var(--color-primary)] hover:underline"
           >
             SEC <ExternalLink className="size-3" />
           </a>
@@ -655,10 +655,10 @@ function OwnershipInstitutionalPage() {
             style={{
               color:
                 h.qoq_change_pct === null
-                  ? "var(--text-muted)"
+                  ? "var(--text-secondary)"
                   : h.qoq_change_pct >= 0
-                    ? "var(--bull)"
-                    : "var(--bear)",
+                    ? "var(--color-profit)"
+                    : "var(--color-loss)",
             }}
           >
             {h.qoq_change_pct !== null ? `${h.qoq_change_pct >= 0 ? "+" : ""}${h.qoq_change_pct.toFixed(1)}%` : "—"}
@@ -675,7 +675,7 @@ function OwnershipInstitutionalPage() {
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 font-semibold text-[var(--accent-blue)] hover:underline"
+            className="inline-flex items-center gap-1 font-semibold text-[var(--color-primary)] hover:underline"
           >
             13F <ExternalLink className="size-3" />
           </a>
@@ -690,7 +690,7 @@ function OwnershipInstitutionalPage() {
       title="Владение и фонды"
       badge={tab === "cot" && cot ? `CFTC #${cot.cftc_code} · ${reportType.toUpperCase()}` : "SEC 13F · CFTC · OFAC · LDA"}
       actions={
-        <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[10.5px] tabular-nums">
+        <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 font-mono text-[10.5px] tabular-nums">
           {PERIOD_OPTIONS.map((p) => (
             <button
               key={p}
@@ -698,8 +698,8 @@ function OwnershipInstitutionalPage() {
               onClick={() => setParams({ period: p })}
               className={`rounded-[3px] px-2 py-1 font-semibold transition-colors ${
                 period === p
-                  ? "bg-[var(--accent-blue)] text-white"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--color-primary)] text-white"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               {p}
@@ -715,10 +715,10 @@ function OwnershipInstitutionalPage() {
             key={t.id}
             type="button"
             onClick={() => setParams({ tab: t.id })}
-            className={`h-7 rounded-[4px] border px-3 text-[11px] font-semibold transition-colors ${
+            className={`h-[var(--control-sm)] rounded-[4px] border px-3 text-[11px] font-semibold transition-colors ${
               tab === t.id
-                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             {t.label}
@@ -729,17 +729,17 @@ function OwnershipInstitutionalPage() {
       {tab === "cot" ? (
         <div className="space-y-3">
           {/* Controls Strip: Contracts + Disaggregated/TFF */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
             <div className="flex flex-wrap items-center gap-1">
               {COT_CONTRACTS.map((c) => (
                 <button
                   key={c.id}
                   type="button"
                   onClick={() => setContract(c.id)}
-                  className={`h-7 rounded-[4px] px-2.5 text-[11px] font-semibold transition-colors ${
+                  className={`h-[var(--control-sm)] rounded-[4px] px-2.5 text-[11px] font-semibold transition-colors ${
                     contract === c.id
-                      ? "bg-[var(--accent-blue)] text-white"
-                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+                      ? "bg-[var(--color-primary)] text-white"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]"
                   }`}
                 >
                   {c.label}
@@ -747,7 +747,7 @@ function OwnershipInstitutionalPage() {
               ))}
             </div>
 
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10.5px]">
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[10.5px]">
               {[
                 { id: "disaggregated", label: "Disaggregated" },
                 { id: "tff", label: "TFF" },
@@ -758,8 +758,8 @@ function OwnershipInstitutionalPage() {
                   onClick={() => setReportType(rt.id as "disaggregated" | "tff")}
                   className={`rounded-[3px] px-2.5 py-0.5 font-semibold transition-colors ${
                     reportType === rt.id
-                      ? "bg-[var(--accent-blue)] text-white"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--color-primary)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {rt.label}
@@ -775,7 +775,7 @@ function OwnershipInstitutionalPage() {
             </div>
           ) : cot ? (
             <>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5 text-[11px]">
                   <span className="font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                     {cot.cftc_name} (#{cot.cftc_code} · {cot.report_type.toUpperCase()})
@@ -786,28 +786,28 @@ function OwnershipInstitutionalPage() {
                     · Managed Money Net vs OI (контракты)
                   </span>
                   <div className="flex items-center gap-3 font-mono tabular-nums">
-                    <span className="text-[var(--text-muted)]">
+                    <span className="text-[var(--text-secondary)]">
                       52W COT Index:{" "}
                       <b
                         style={{
                           color:
                             cot.cot_index_52w >= 80
-                              ? "var(--bull)"
+                              ? "var(--color-profit)"
                               : cot.cot_index_52w <= 20
-                                ? "var(--bear)"
-                                : "var(--accent-amber)",
+                                ? "var(--color-loss)"
+                                : "var(--color-warning)",
                         }}
                       >
                         {cot.cot_index_52w.toFixed(1)}%
                       </b>
                     </span>
-                    <span className="text-[var(--text-muted)]">Отчёт: {cot.latest.date}</span>
+                    <span className="text-[var(--text-secondary)]">Отчёт: {cot.latest.date}</span>
                   </div>
                 </div>
                 <CotNetPositionChart series={cot.series} />
               </div>
 
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                 <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                   Разбивка позиций CFTC ({cot.report_type.toUpperCase()} · 5 категорий · 52W Percentile)
                 </div>
@@ -820,7 +820,7 @@ function OwnershipInstitutionalPage() {
               </div>
 
               {cotPulse.length > 0 ? (
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                   <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                     52W COT Percentile Pulse по всем контрактам (клик → график)
                   </div>
@@ -848,16 +848,16 @@ function OwnershipInstitutionalPage() {
               if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
               setParams({ q: secInput.trim() ? secInput.trim().toUpperCase() : undefined });
             }}
-            className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5 text-xs"
+            className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-xs"
           >
             <div className="relative min-w-[200px] flex-1">
-              <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-[var(--text-muted)]" />
+              <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-[var(--text-secondary)]" />
               <input
                 type="text"
                 value={secInput}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder="Поиск тикера, фонда, холдинга или крипто-казны (AAPL, MSFT, BlackRock, MSTR, LMT)..."
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-7 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-7 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--color-primary)] focus:outline-none"
               />
               {secInput ? (
                 <button
@@ -867,24 +867,24 @@ function OwnershipInstitutionalPage() {
                     setParams({ q: undefined });
                   }}
                   aria-label="Очистить поиск"
-                  className="absolute top-2 right-2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  className="absolute top-2 right-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
                   <X className="size-3.5" />
                 </button>
               ) : null}
             </div>
 
-            <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[11px] text-[var(--text-secondary)]">
+            <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-[11px] text-[var(--text-secondary)]">
               <input type="checkbox" checked={buyOnly} onChange={(e) => setBuyOnly(e.target.checked)} />
               <span>Только покупки</span>
             </label>
-            <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[11px] text-[var(--text-secondary)]">
+            <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-[11px] text-[var(--text-secondary)]">
               <input type="checkbox" checked={min100k} onChange={(e) => setMin100k(e.target.checked)} />
               <span>Сумма &gt; $100k</span>
             </label>
             <button
               type="submit"
-              className="h-8 shrink-0 whitespace-nowrap rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-semibold text-white hover:opacity-90"
+              className="h-8 shrink-0 whitespace-nowrap rounded-[4px] bg-[var(--color-primary)] px-3 text-xs font-semibold text-white hover:opacity-90"
             >
               Найти в SEC EDGAR
             </button>
@@ -909,12 +909,12 @@ function OwnershipInstitutionalPage() {
           ) : summary ? (
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
               <div className="space-y-3 lg:col-span-4">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                  <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                  <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                     Инсайдерский индекс (Buy / Sell Ratio · 30д)
                   </div>
                   <div className="flex items-baseline justify-between font-mono tabular-nums">
-                    <span className="text-xl font-bold text-[var(--accent-blue)]">
+                    <span className="text-xl font-bold text-[var(--color-primary)]">
                       {summary.insider_buy_sell_ratio.ratio.toFixed(2)}×
                     </span>
                     <span className="font-sans text-[11px] font-medium text-[var(--text-secondary)]">
@@ -923,22 +923,22 @@ function OwnershipInstitutionalPage() {
                   </div>
                   <div className="mt-2 grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-2 font-mono text-[11px] tabular-nums">
                     <div>
-                      <span className="font-sans text-[10px] text-[var(--text-muted)]">Покупки: </span>
-                      <span className="font-semibold text-[var(--bull)]">
+                      <span className="font-sans text-[10px] text-[var(--text-secondary)]">Покупки: </span>
+                      <span className="font-semibold text-[var(--color-profit)]">
                         {fmtUsdCompact(summary.insider_buy_sell_ratio.buys_30d_usd)}
                       </span>
                     </div>
                     <div className="text-right">
-                      <span className="font-sans text-[10px] text-[var(--text-muted)]">Продажи: </span>
-                      <span className="font-semibold text-[var(--bear)]">
+                      <span className="font-sans text-[10px] text-[var(--text-secondary)]">Продажи: </span>
+                      <span className="font-semibold text-[var(--color-loss)]">
                         {fmtUsdCompact(summary.insider_buy_sell_ratio.sells_30d_usd)}
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                     Разбивка институционалов по секторам (13F)
                   </div>
                   <div className="space-y-1.5">
@@ -949,7 +949,7 @@ function OwnershipInstitutionalPage() {
                           <span className="font-semibold text-[var(--text-primary)]">{s.weight_pct.toFixed(1)}%</span>
                           <span
                             className="w-12 text-right text-[10px]"
-                            style={{ color: s.qoq_delta_pct >= 0 ? "var(--bull)" : "var(--bear)" }}
+                            style={{ color: s.qoq_delta_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                           >
                             {s.qoq_delta_pct >= 0 ? "+" : ""}
                             {s.qoq_delta_pct.toFixed(1)}%
@@ -961,7 +961,7 @@ function OwnershipInstitutionalPage() {
                 </div>
               </div>
 
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-4">
                 <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                   Топ покупок и продаж фондов за квартал (QoQ)
                 </div>
@@ -977,7 +977,7 @@ function OwnershipInstitutionalPage() {
                 />
               </div>
 
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-4">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-4">
                 <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
                   <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                     Крипто-казны компаний, ETF и государств
@@ -990,7 +990,7 @@ function OwnershipInstitutionalPage() {
                         search: { tab: "overlap", funds: "SPY,QQQ,BTC" } as never,
                       })
                     }
-                    className="shrink-0 rounded-[3px] border border-[var(--accent-blue)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                    className="shrink-0 rounded-[3px] border border-[var(--color-primary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
                   >
                     ETF Overlap →
                   </button>
@@ -1022,13 +1022,13 @@ function OwnershipInstitutionalPage() {
             <div className="space-y-3">
               <div className={`grid grid-cols-1 gap-3 ${selectedForm4 ? "lg:grid-cols-12 items-start" : "lg:grid-cols-12"}`}>
                 <div
-                  className={`rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
+                  className={`rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
                     selectedForm4 ? "lg:col-span-8" : "lg:col-span-7"
                   }`}
                 >
                   <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                     <span>SEC Form 4 — Инсайдерские сделки ({sec.entity_name})</span>
-                    <span className="font-mono text-[10px] text-[var(--text-muted)]">CIK {sec.cik}</span>
+                    <span className="font-mono text-[10px] text-[var(--text-secondary)]">CIK {sec.cik}</span>
                   </div>
                   <DataTable
                     tableId="ownership-sec-form4"
@@ -1043,7 +1043,7 @@ function OwnershipInstitutionalPage() {
                       selectedForm4.accession === f.accession &&
                       selectedForm4.date === f.date &&
                       selectedForm4.ticker === f.ticker
-                        ? "bg-[var(--bg-elevated)]"
+                        ? "bg-[var(--bg-toolbar)]"
                         : ""
                     }
                   />
@@ -1065,7 +1065,7 @@ function OwnershipInstitutionalPage() {
                           href={selectedForm4.sec_url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                          className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
                         >
                           <span>SEC EDGAR</span>
                           <ExternalLink className="size-3" />
@@ -1091,65 +1091,65 @@ function OwnershipInstitutionalPage() {
                       return (
                         <div className="space-y-3 text-[11.5px]">
                           <div className="grid grid-cols-2 gap-2">
-                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                              <div className="text-[10px] uppercase text-[var(--text-muted)]">Тип сделки</div>
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                              <div className="text-[10px] uppercase text-[var(--text-secondary)]">Тип сделки</div>
                               <div
                                 className="mt-0.5 font-mono text-[12px] font-bold"
                                 style={{
                                   color: isBuy
-                                    ? "var(--bull)"
+                                    ? "var(--color-profit)"
                                     : isSell
-                                      ? "var(--bear)"
+                                      ? "var(--color-loss)"
                                       : "var(--text-primary)",
                                 }}
                               >
                                 {selectedForm4.tx_type || "—"}
                               </div>
                             </div>
-                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                              <div className="text-[10px] uppercase text-[var(--text-muted)]">Сумма ($ USD)</div>
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                              <div className="text-[10px] uppercase text-[var(--text-secondary)]">Сумма ($ USD)</div>
                               <div className="mt-0.5 font-mono text-[12px] font-bold text-[var(--text-primary)] tabular-nums">
                                 {selectedForm4.value_usd != null
                                   ? `$${selectedForm4.value_usd.toLocaleString("en-US", { maximumFractionDigits: 0 })}`
                                   : "—"}
                               </div>
                             </div>
-                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                              <div className="text-[10px] uppercase text-[var(--text-muted)]">Цена</div>
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                              <div className="text-[10px] uppercase text-[var(--text-secondary)]">Цена</div>
                               <div className="mt-0.5 font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
                                 {selectedForm4.price != null ? `$${selectedForm4.price.toFixed(2)}` : "—"}
                               </div>
                             </div>
-                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                              <div className="text-[10px] uppercase text-[var(--text-muted)]">Кол-во акций (оц.)</div>
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                              <div className="text-[10px] uppercase text-[var(--text-secondary)]">Кол-во акций (оц.)</div>
                               <div className="mt-0.5 font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
                                 {estShares != null ? estShares.toLocaleString("en-US") : "—"}
                               </div>
                             </div>
                           </div>
 
-                          <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                          <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 text-[11px]">
                             <div className="flex justify-between gap-2">
-                              <span className="text-[var(--text-muted)]">Инсайдер</span>
+                              <span className="text-[var(--text-secondary)]">Инсайдер</span>
                               <span className="text-right font-medium text-[var(--text-primary)]">{selectedForm4.insider}</span>
                             </div>
                             <div className="flex justify-between gap-2">
-                              <span className="text-[var(--text-muted)]">Должность</span>
+                              <span className="text-[var(--text-secondary)]">Должность</span>
                               <span className="text-right text-[var(--text-secondary)]">{selectedForm4.role || "—"}</span>
                             </div>
                             <div className="flex justify-between gap-2">
-                              <span className="text-[var(--text-muted)]">Тикер / Эмитент</span>
-                              <span className="text-right font-mono font-semibold text-[var(--accent-blue)]">
+                              <span className="text-[var(--text-secondary)]">Тикер / Эмитент</span>
+                              <span className="text-right font-mono font-semibold text-[var(--color-primary)]">
                                 {selectedForm4.ticker} · {sec.entity_name}
                               </span>
                             </div>
                             <div className="flex justify-between gap-2">
-                              <span className="text-[var(--text-muted)]">Дата подачи</span>
+                              <span className="text-[var(--text-secondary)]">Дата подачи</span>
                               <span className="font-mono text-[var(--text-primary)] tabular-nums">{selectedForm4.date}</span>
                             </div>
                             {selectedForm4.accession ? (
                               <div className="flex justify-between gap-2">
-                                <span className="text-[var(--text-muted)]">Accession №</span>
+                                <span className="text-[var(--text-secondary)]">Accession №</span>
                                 <span className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
                                   {selectedForm4.accession}
                                 </span>
@@ -1158,8 +1158,8 @@ function OwnershipInstitutionalPage() {
                           </div>
 
                           {selectedForm4.description ? (
-                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                                 Детали отчёта Form 4
                               </div>
                               <p className="leading-relaxed text-[var(--text-secondary)]">{selectedForm4.description}</p>
@@ -1170,7 +1170,7 @@ function OwnershipInstitutionalPage() {
                     })()}
                   </SplitViewInspector>
                 ) : (
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-5">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-5">
                     <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                       SEC 13F-HR — Крупнейшие фонды и держатели
                     </div>
@@ -1191,7 +1191,7 @@ function OwnershipInstitutionalPage() {
               </div>
 
               {selectedForm4 ? (
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                   <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                     SEC 13F-HR — Крупнейшие фонды и держатели
                   </div>

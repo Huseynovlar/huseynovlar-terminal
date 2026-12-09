@@ -113,11 +113,11 @@ export function EtfDeepComparePanel() {
           const val = r.values[cSym] ?? 0;
           const color =
             r.symbol === cSym
-              ? "text-[var(--text-muted)]"
+              ? "text-[var(--text-secondary)]"
               : val >= 0.75
-                ? "text-[var(--bear)]"
+                ? "text-[var(--color-loss)]"
                 : val <= 0.25
-                  ? "text-[var(--bull)]"
+                  ? "text-[var(--color-profit)]"
                   : "text-[var(--text-primary)]";
           return <span className={`font-semibold ${color}`}>{val.toFixed(2)}</span>;
         },
@@ -159,7 +159,7 @@ export function EtfDeepComparePanel() {
   return (
     <div className="flex flex-col gap-2">
       {/* Selector Row */}
-      <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+      <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
         <span className="text-[11px] font-semibold text-[var(--text-primary)]">Сравнение 2–3 ETF:</span>
         <div className="w-[210px]">
           <DropSelect value={sym1} onValueChange={setSym1} options={etfList} searchable placeholder="ETF #1" />
@@ -179,7 +179,7 @@ export function EtfDeepComparePanel() {
       </div>
 
       {loading || !data ? (
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           <TableSkeleton rows={6} columns={5} />
         </div>
       ) : (
@@ -189,40 +189,40 @@ export function EtfDeepComparePanel() {
             {data.funds.map((f) => (
               <div
                 key={f.symbol}
-                className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[11.5px]"
+                className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[11.5px]"
               >
                 <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
                   <div className="flex items-center gap-2">
                     <AssetIcon symbol={f.symbol} size={22} />
                     <div>
                       <div className="font-mono text-[13px] font-semibold text-[var(--text-primary)]">{f.symbol}</div>
-                      <div className="truncate text-[10.5px] text-[var(--text-muted)]">{f.name}</div>
+                      <div className="truncate text-[10.5px] text-[var(--text-secondary)]">{f.name}</div>
                     </div>
                   </div>
-                  <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                  <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
                     {f.issuer}
                   </span>
                 </div>
                 <div className="mt-2 grid grid-cols-3 gap-2 font-mono tabular-nums">
                   <div>
-                    <div className="text-[10px] text-[var(--text-muted)]">TER %</div>
+                    <div className="text-[10px] text-[var(--text-secondary)]">TER %</div>
                     <div
                       className={`font-semibold ${
-                        f.symbol === data.summary.lowest_ter_symbol ? "text-[var(--bull)]" : "text-[var(--text-primary)]"
+                        f.symbol === data.summary.lowest_ter_symbol ? "text-[var(--color-profit)]" : "text-[var(--text-primary)]"
                       }`}
                     >
                       {f.expense_ratio_pct.toFixed(2)}%
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-[var(--text-muted)]">AUM</div>
+                    <div className="text-[10px] text-[var(--text-secondary)]">AUM</div>
                     <div className="font-semibold text-[var(--text-primary)]">${f.aum_billions.toFixed(1)}B</div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-[var(--text-muted)]">Див. %</div>
+                    <div className="text-[10px] text-[var(--text-secondary)]">Див. %</div>
                     <div
                       className={`font-semibold ${
-                        f.symbol === data.summary.highest_yield_symbol ? "text-[var(--bull)]" : "text-[var(--text-primary)]"
+                        f.symbol === data.summary.highest_yield_symbol ? "text-[var(--color-profit)]" : "text-[var(--text-primary)]"
                       }`}
                     >
                       {f.dividend_yield_pct > 0 ? `${f.dividend_yield_pct.toFixed(2)}%` : "—"}
@@ -235,7 +235,7 @@ export function EtfDeepComparePanel() {
 
           {/* Overlap & Correlation Matrix */}
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
               <div className="mb-2 text-[11px] font-semibold text-[var(--text-primary)]">
                 Пересечение бумаг (Holdings Overlap %)
               </div>
@@ -243,15 +243,15 @@ export function EtfDeepComparePanel() {
                 {data.pairwise.map((pw) => (
                   <div
                     key={pw.pair}
-                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5"
+                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5"
                   >
                     <div>
                       <span className="font-mono font-semibold text-[var(--text-primary)]">{pw.pair}</span>
-                      <span className="ml-2 text-[10.5px] text-[var(--text-muted)]">
+                      <span className="ml-2 text-[10.5px] text-[var(--text-secondary)]">
                         общих бумаг: {pw.shared_holdings_count}
                       </span>
                     </div>
-                    <span className="font-mono font-semibold text-[var(--accent-blue)] tabular-nums">
+                    <span className="font-mono font-semibold text-[var(--color-primary)] tabular-nums">
                       {pw.overlap_pct.toFixed(2)}%
                     </span>
                   </div>
@@ -259,7 +259,7 @@ export function EtfDeepComparePanel() {
               </div>
             </div>
 
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
               <div className="mb-2 text-[11px] font-semibold text-[var(--text-primary)]">Матрица корреляций</div>
               <DataTable<CorrRow>
                 tableId="etf-compare-correlation"
@@ -272,7 +272,7 @@ export function EtfDeepComparePanel() {
           </div>
 
           {/* Holdings Comparison Table (Unified DataTable) */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
               Веса топ-бумаг по сравниваемым ETF (%)
             </div>

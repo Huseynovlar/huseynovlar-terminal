@@ -112,17 +112,17 @@ export function Mt5BridgesPanel() {
   };
 
   return (
-    <div className="mt-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+    <div className="mt-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-          <Radio className="size-3.5 text-[var(--accent-blue)]" />
+          <Radio className="size-3.5 text-[var(--color-primary)]" />
           Мосты MT5 (ExnessPanelBridge · {bridges.length})
         </div>
         <button
           type="button"
           onClick={() => void load()}
           disabled={loading}
-          className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
           <RefreshCw className={`size-3 ${loading ? "animate-spin" : ""}`} />
           Обновить
@@ -132,54 +132,54 @@ export function Mt5BridgesPanel() {
       {editing && (
         <form
           onSubmit={(e) => void handleSave(e)}
-          className="grid grid-cols-1 gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[11px] md:grid-cols-12"
+          className="grid grid-cols-1 gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3 text-[11px] md:grid-cols-12"
         >
           <div className="md:col-span-3">
-            <label className="mb-1 block text-[10px] uppercase text-[var(--text-muted)]">Название моста</label>
+            <label className="mb-1 block text-[10px] uppercase text-[var(--text-secondary)]">Название моста</label>
             <input
               required
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
-              className="h-7 w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 focus:border-[var(--accent-blue)] focus:outline-none"
+              className="h-[var(--control-sm)] w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 focus:border-[var(--color-primary)] focus:outline-none"
             />
           </div>
           <div className="md:col-span-2">
-            <label className="mb-1 block text-[10px] uppercase text-[var(--text-muted)]">Опрос (сек)</label>
+            <label className="mb-1 block text-[10px] uppercase text-[var(--text-secondary)]">Опрос (сек)</label>
             <input
               type="number"
               min={1}
               value={editPollSec}
               onChange={(e) => setEditPollSec(e.target.value)}
-              className="h-7 w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono focus:border-[var(--accent-blue)] focus:outline-none"
+              className="h-[var(--control-sm)] w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono focus:border-[var(--color-primary)] focus:outline-none"
             />
           </div>
           <div className="md:col-span-2">
-            <label className="mb-1 block text-[10px] uppercase text-[var(--text-muted)]">Порог алерта (сек)</label>
+            <label className="mb-1 block text-[10px] uppercase text-[var(--text-secondary)]">Порог алерта (сек)</label>
             <input
               type="number"
               min={5}
               value={editAlertSec}
               onChange={(e) => setEditAlertSec(e.target.value)}
-              className="h-7 w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono focus:border-[var(--accent-blue)] focus:outline-none"
+              className="h-[var(--control-sm)] w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono focus:border-[var(--color-primary)] focus:outline-none"
             />
           </div>
           <div className="md:col-span-3">
-            <label className="mb-1 block text-[10px] uppercase text-[var(--text-muted)]">Заметки / Параметры</label>
+            <label className="mb-1 block text-[10px] uppercase text-[var(--text-secondary)]">Заметки / Параметры</label>
             <input
               value={editNotes}
               onChange={(e) => setEditNotes(e.target.value)}
-              className="h-7 w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 focus:border-[var(--accent-blue)] focus:outline-none"
+              className="h-[var(--control-sm)] w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 focus:border-[var(--color-primary)] focus:outline-none"
             />
           </div>
           <div className="flex items-end justify-end gap-1.5 md:col-span-2">
-            <label className="flex h-7 items-center gap-1 text-[10.5px]">
+            <label className="flex h-[var(--control-sm)] items-center gap-1 text-[10.5px]">
               <input type="checkbox" checked={editActive} onChange={(e) => setEditActive(e.target.checked)} />
               Активен
             </label>
-            <Button type="submit" size="sm" disabled={saving} className="h-7 gap-1 px-2 text-[11px]">
+            <Button type="submit" size="sm" disabled={saving} className="h-[var(--control-sm)] gap-1 px-2 text-[11px]">
               <Save className="size-3" />
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => setEditing(null)} className="h-7 px-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setEditing(null)} className="h-[var(--control-sm)] px-2">
               <X className="size-3" />
             </Button>
           </div>
@@ -189,7 +189,7 @@ export function Mt5BridgesPanel() {
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left text-[11.5px] tabular-nums">
           <thead>
-            <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] uppercase text-[var(--text-muted)]">
+            <tr className="h-8 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[10px] uppercase text-[var(--text-secondary)]">
               <th className="px-3">Мост</th>
               <th className="px-2">Статус</th>
               <th className="px-2">Счёт MT5</th>
@@ -202,7 +202,7 @@ export function Mt5BridgesPanel() {
           <tbody className="divide-y divide-[var(--border-subtle)]">
             {bridges.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-3 py-5 text-center text-[11px] text-[var(--text-muted)]">
+                <td colSpan={7} className="px-3 py-5 text-center text-[11px] text-[var(--text-secondary)]">
                   {loading ? "Загрузка подключённых мостов MT5..." : "Подключённых системных мостов не найдено"}
                 </td>
               </tr>
@@ -222,11 +222,11 @@ export function Mt5BridgesPanel() {
                     ? "STALE"
                     : "OFFLINE";
                 return (
-                  <tr key={b.id} className="h-9 hover:bg-[var(--bg-elevated)]/40">
+                  <tr key={b.id} className="h-9 hover:bg-[var(--bg-toolbar)]/40">
                     <td className="px-3 font-semibold text-[var(--text-primary)]">
                       {b.name}
                       {b.version && (
-                        <span className="ml-1.5 font-mono text-[10px] font-normal text-[var(--text-muted)]">
+                        <span className="ml-1.5 font-mono text-[10px] font-normal text-[var(--text-secondary)]">
                           v{b.version}
                         </span>
                       )}
@@ -237,11 +237,11 @@ export function Mt5BridgesPanel() {
                         style={{
                           color:
                             badgeStatus === "CONNECTED"
-                              ? "var(--bull)"
+                              ? "var(--color-profit)"
                               : badgeStatus === "STALE"
-                                ? "var(--accent-amber)"
-                                : "var(--bear)",
-                          backgroundColor: "var(--bg-canvas)",
+                                ? "var(--color-warning)"
+                                : "var(--color-loss)",
+                          backgroundColor: "var(--bg-workspace)",
                         }}
                       >
                         {badgeStatus}
@@ -250,12 +250,12 @@ export function Mt5BridgesPanel() {
                     <td className="px-2 text-[var(--text-secondary)]">
                       {b.account_name || "—"}
                       {b.account_login && (
-                        <span className="ml-1 font-mono text-[10px] text-[var(--text-muted)]">#{b.account_login}</span>
+                        <span className="ml-1 font-mono text-[10px] text-[var(--text-secondary)]">#{b.account_login}</span>
                       )}
                     </td>
                     <td className="px-2 text-right font-mono text-[var(--text-secondary)]">{String(seq)}</td>
                     <td className="px-2 font-mono text-[10.5px] text-[var(--text-secondary)]">{chartsLabel}</td>
-                    <td className="px-2 text-right font-mono text-[10.5px] text-[var(--text-muted)]">
+                    <td className="px-2 text-right font-mono text-[10.5px] text-[var(--text-secondary)]">
                       {b.last_heartbeat_at ? b.last_heartbeat_at.slice(0, 19).replace("T", " ") : "—"}
                     </td>
                     <td className="px-3 text-right">
@@ -263,7 +263,7 @@ export function Mt5BridgesPanel() {
                         <button
                           type="button"
                           onClick={() => startEdit(b)}
-                          className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                          className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                         >
                           <Pencil className="size-2.5" />
                           Редактировать
@@ -273,14 +273,14 @@ export function Mt5BridgesPanel() {
                             <button
                               type="button"
                               onClick={() => void handleDelete(b)}
-                              className="inline-flex h-6 items-center rounded-[3px] bg-[var(--bear)] px-2 text-[10px] font-semibold text-white hover:opacity-90"
+                              className="inline-flex h-6 items-center rounded-[3px] bg-[var(--color-loss)] px-2 text-[10px] font-semibold text-white hover:opacity-90"
                             >
                               Удалить?
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="inline-flex h-6 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[10px] text-[var(--text-secondary)]"
+                              className="inline-flex h-6 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1.5 text-[10px] text-[var(--text-secondary)]"
                             >
                               Отмена
                             </button>
@@ -289,7 +289,7 @@ export function Mt5BridgesPanel() {
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(b.id)}
-                            className="inline-flex h-6 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[var(--text-muted)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+                            className="inline-flex h-6 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1.5 text-[var(--text-secondary)] hover:border-[var(--color-loss)] hover:text-[var(--color-loss)]"
                             title="Удалить мост"
                           >
                             <Trash2 className="size-3" />

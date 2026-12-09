@@ -206,13 +206,13 @@ export function CompetingRisksPanel({
   return (
     <div className="space-y-2">
       {/* Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--text-primary)]">
-            <Clock className="size-3.5 text-[var(--accent-blue)]" />
+            <Clock className="size-3.5 text-[var(--color-primary)]" />
             Вероятность первого достижения SL/TP и стоимость времени
           </span>
-          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
             Без угадывания на OHLC
           </span>
         </div>
@@ -244,51 +244,51 @@ export function CompetingRisksPanel({
 
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-4">
-        <div className="bg-[var(--bg-panel)] px-3 py-2">
-          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-surface)] px-3 py-2">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
             Оценено сделок
           </div>
           <div className="mt-0.5 font-mono text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
             {s?.total_trades_evaluated ?? 0}
           </div>
-          <div className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+          <div className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
             По тикам: {s?.tick_verified_trades ?? 0} · Неоднозн. (без тиков): {s?.ambiguous_no_ticks_count ?? 0}
           </div>
         </div>
-        <div className="bg-[var(--bg-panel)] px-3 py-2">
-          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-surface)] px-3 py-2">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
             Ожидание без Time-Stop
           </div>
           <div
             className="mt-0.5 font-mono text-[16px] font-semibold tabular-nums"
-            style={{ color: (s?.baseline_expectancy_r ?? 0) >= 0 ? "var(--bull)" : "var(--bear)" }}
+            style={{ color: (s?.baseline_expectancy_r ?? 0) >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
           >
             {fmtR(s?.baseline_expectancy_r ?? 0)}
           </div>
-          <div className="text-[10.5px] text-[var(--text-muted)]">Фактический средний R на сделку</div>
+          <div className="text-[10.5px] text-[var(--text-secondary)]">Фактический средний R на сделку</div>
         </div>
-        <div className="bg-[var(--bg-panel)] px-3 py-2">
-          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-surface)] px-3 py-2">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
             Оптимальный Time-Stop
           </div>
-          <div className="mt-0.5 font-mono text-[16px] font-semibold text-[var(--accent-blue)] tabular-nums">
+          <div className="mt-0.5 font-mono text-[16px] font-semibold text-[var(--color-primary)] tabular-nums">
             {s?.recommended_time_stop_bars !== null && s?.recommended_time_stop_bars !== undefined
               ? `${s.recommended_time_stop_bars} баров (${s.recommended_time_stop_bars * Number(barMinutes)}м)`
               : "Не требуется"}
           </div>
-          <div className="text-[10.5px] text-[var(--text-muted)]">Максимизирует E[R] по кривой возраста</div>
+          <div className="text-[10.5px] text-[var(--text-secondary)]">Максимизирует E[R] по кривой возраста</div>
         </div>
-        <div className="bg-[var(--bg-panel)] px-3 py-2">
-          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-surface)] px-3 py-2">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
             Эффект Time-Stop (Δ E[R])
           </div>
           <div
             className="mt-0.5 font-mono text-[16px] font-semibold tabular-nums"
-            style={{ color: (s?.timestop_delta_r ?? 0) > 0 ? "var(--bull)" : "var(--text-secondary)" }}
+            style={{ color: (s?.timestop_delta_r ?? 0) > 0 ? "var(--color-profit)" : "var(--text-secondary)" }}
           >
             {fmtR(s?.timestop_delta_r ?? 0)}
           </div>
-          <div className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+          <div className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
             С time-stop: {fmtR(s?.expectancy_with_recommended_timestop_r ?? 0)}
           </div>
         </div>
@@ -296,12 +296,12 @@ export function CompetingRisksPanel({
 
       {/* Main Chart + Side Breakdown */}
       <div className="grid grid-cols-1 gap-2 xl:grid-cols-12">
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 xl:col-span-8">
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 xl:col-span-8">
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
             Кривые Competing Risks: P(TP first | age ≥ k) vs P(SL first | age ≥ k)
           </div>
           {(s?.total_trades_evaluated ?? 0) === 0 ? (
-            <div className="flex h-[260px] items-center justify-center text-[12px] text-[var(--text-muted)]">
+            <div className="flex h-[260px] items-center justify-center text-[12px] text-[var(--text-secondary)]">
               Нет закрытых сделок для оценки competing risks по выбранным фильтрам.
             </div>
           ) : (
@@ -309,13 +309,13 @@ export function CompetingRisksPanel({
           )}
         </div>
 
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 xl:col-span-4">
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 xl:col-span-4">
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
             Разбивка по сторонам (BUY / SELL)
           </div>
           <table className="w-full text-[12px]">
             <thead>
-              <tr className="border-b border-[var(--border-subtle)] text-[10.5px] uppercase text-[var(--text-muted)]">
+              <tr className="border-b border-[var(--border-subtle)] text-[10.5px] uppercase text-[var(--text-secondary)]">
                 <th className="py-1.5 text-left">Сторона</th>
                 <th className="py-1.5 text-right">Сделок</th>
                 <th className="py-1.5 text-right">TP 1st</th>
@@ -329,17 +329,17 @@ export function CompetingRisksPanel({
                 <tr key={row.side}>
                   <td
                     className="py-2 font-semibold"
-                    style={{ color: row.side === "BUY" ? "var(--bull)" : "var(--bear)" }}
+                    style={{ color: row.side === "BUY" ? "var(--color-profit)" : "var(--color-loss)" }}
                   >
                     {row.side}
                   </td>
                   <td className="py-2 text-right">{row.trades}</td>
-                  <td className="py-2 text-right text-[var(--bull)]">{row.tp_first_pct.toFixed(1)}%</td>
-                  <td className="py-2 text-right text-[var(--bear)]">{row.sl_first_pct.toFixed(1)}%</td>
+                  <td className="py-2 text-right text-[var(--color-profit)]">{row.tp_first_pct.toFixed(1)}%</td>
+                  <td className="py-2 text-right text-[var(--color-loss)]">{row.sl_first_pct.toFixed(1)}%</td>
                   <td className="py-2 text-right text-[var(--text-secondary)]">{row.avg_age_bars.toFixed(1)}</td>
                   <td
                     className="py-2 text-right font-semibold"
-                    style={{ color: row.expectancy_r >= 0 ? "var(--bull)" : "var(--bear)" }}
+                    style={{ color: row.expectancy_r >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                   >
                     {fmtR(row.expectancy_r)}
                   </td>
@@ -347,7 +347,7 @@ export function CompetingRisksPanel({
               ))}
             </tbody>
           </table>
-          <div className="mt-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+          <div className="mt-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
             Бары без тиковой истории помечаются как неоднозначные ({s?.ambiguous_no_ticks_count ?? 0}) и никогда не
             интерполируются по OHLC, чтобы не искажать оценку порядка касаний SL/TP.
           </div>

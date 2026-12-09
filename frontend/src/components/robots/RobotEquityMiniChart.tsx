@@ -124,14 +124,14 @@ export function RobotEquityMiniChart({
 
   if (points.length === 0) {
     return (
-      <div className="flex h-[150px] items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px] text-[var(--text-muted)]">
+      <div className="flex h-[150px] items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[11px] text-[var(--text-secondary)]">
         Нет закрытых сделок по Magic #{magicNumber}
       </div>
     );
   }
 
   return (
-    <div className="h-[160px] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1">
+    <div className="h-[160px] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-1">
       <div ref={containerRef} className="h-full w-full" />
     </div>
   );

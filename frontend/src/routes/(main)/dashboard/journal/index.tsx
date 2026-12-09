@@ -340,8 +340,8 @@ function JournalPage() {
       ) : (
         <>
       {/* 1-Row Compact Filter Bar (40px) */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs">
-        <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[12px] tabular-nums">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs">
+        <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[12px] tabular-nums">
           {(["TODAY", "7D", "30D", "90D", "YTD", "ALL"] as PeriodKey[]).map((p) => (
             <button
               key={p}
@@ -349,8 +349,8 @@ function JournalPage() {
               onClick={() => setPeriod(p)}
               className={`h-8 rounded-[4px] px-2.5 font-medium transition-colors ${
                 period === p
-                  ? "bg-[var(--accent-blue)] text-white"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--color-primary)] text-white"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               {p === "TODAY" ? "Сегодня" : p}
@@ -359,13 +359,13 @@ function JournalPage() {
         </div>
 
         {dateFilter ? (
-          <div className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)]/12 px-2 font-mono text-[11px] font-medium text-[var(--accent-blue)]">
+          <div className="inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)]/12 px-2 font-mono text-[11px] font-medium text-[var(--color-primary)]">
             <span>Дата: {dateFilter}</span>
             <button
               type="button"
               onClick={() => setDateFilter("")}
               aria-label="Сбросить фильтр даты"
-              className="rounded-[2px] p-0.5 hover:bg-[var(--accent-blue)]/20"
+              className="rounded-[2px] p-0.5 hover:bg-[var(--color-primary)]/20"
             >
               <X className="size-3" />
             </button>
@@ -374,7 +374,7 @@ function JournalPage() {
 
         <div className="w-36">
           <DropSelect
-            className="h-7 text-xs"
+            className="h-[var(--control-sm)] text-xs"
             value={brokerId}
             onValueChange={setBrokerId}
             placeholder="Все брокеры"
@@ -383,7 +383,7 @@ function JournalPage() {
         </div>
 
         <div className="w-44">
-          <SearchSelect value={accountId} onValueChange={setAccountId} className="h-7 text-[11px]">
+          <SearchSelect value={accountId} onValueChange={setAccountId} className="h-[var(--control-sm)] text-[11px]">
             <option value="">Все счета</option>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
@@ -394,7 +394,7 @@ function JournalPage() {
         </div>
 
         <div className="w-44">
-          <SearchSelect value={robotFilter} onValueChange={setRobotFilter} className="h-7 text-[11px]">
+          <SearchSelect value={robotFilter} onValueChange={setRobotFilter} className="h-[var(--control-sm)] text-[11px]">
             <option value="ALL">Все (EA + Manual)</option>
             <option value="MANUAL">Только ручные</option>
             {robots.map((r) => (
@@ -409,7 +409,7 @@ function JournalPage() {
           <SearchSelect
             value={sideFilter}
             onValueChange={(v) => setSideFilter(v as "" | "LONG" | "SHORT")}
-            className="h-7 text-[11px]"
+            className="h-[var(--control-sm)] text-[11px]"
           >
             <option value="">Сторона</option>
             <option value="LONG">LONG</option>
@@ -421,7 +421,7 @@ function JournalPage() {
           <SearchSelect
             value={resultFilter}
             onValueChange={(v) => setResultFilter(v as "" | "WIN" | "LOSS")}
-            className="h-7 text-[11px]"
+            className="h-[var(--control-sm)] text-[11px]"
           >
             <option value="">Результат</option>
             <option value="WIN">Win (+)</option>
@@ -430,7 +430,7 @@ function JournalPage() {
         </div>
 
         <div className="w-32">
-          <SearchSelect value={tagFilter} onValueChange={setTagFilter} className="h-7 text-[11px]">
+          <SearchSelect value={tagFilter} onValueChange={setTagFilter} className="h-[var(--control-sm)] text-[11px]">
             <option value="">Все теги</option>
             {QUICK_TAGS.map((tg) => (
               <option key={tg} value={tg}>
@@ -441,12 +441,12 @@ function JournalPage() {
         </div>
 
         <div className="relative ml-auto w-44">
-          <Search className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-[var(--text-muted)]" />
+          <Search className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-[var(--text-secondary)]" />
           <Input
             value={searchQ}
             onChange={(e) => setSearchQ(e.target.value)}
             placeholder="Тикер, заметка..."
-            className="h-7 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-7 text-[11px]"
+            className="h-[var(--control-sm)] rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-workspace)] pl-7 text-[11px]"
           />
         </div>
       </div>
@@ -457,49 +457,49 @@ function JournalPage() {
         const netZero = Math.abs(sum.net_pnl_usd) < 0.005;
         return (
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 lg:grid-cols-6">
-            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-              <span className="text-[10px] uppercase text-[var(--text-muted)]">Сделок</span>
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-secondary)]">Сделок</span>
               <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
                 {sum.total_trades}
               </span>
             </div>
-            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-              <span className="text-[10px] uppercase text-[var(--text-muted)]">Net PnL</span>
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-secondary)]">Net PnL</span>
               <span
                 className="text-[14px] font-semibold tabular-nums"
                 style={{
-                  color: !hasTrades || netZero ? "var(--text-primary)" : sum.net_pnl_usd > 0 ? "var(--bull)" : "var(--bear)",
+                  color: !hasTrades || netZero ? "var(--text-primary)" : sum.net_pnl_usd > 0 ? "var(--color-profit)" : "var(--color-loss)",
                 }}
               >
                 {!hasTrades || netZero ? mask(formatUsd(0)) : mask(formatSignedUsd(sum.net_pnl_usd))}
               </span>
             </div>
-            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-              <span className="text-[10px] uppercase text-[var(--text-muted)]">Winrate</span>
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-secondary)]">Winrate</span>
               <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
                 {hasTrades ? `${sum.win_rate_pct.toFixed(1)}%` : "—"}
               </span>
             </div>
-            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-              <span className="text-[10px] uppercase text-[var(--text-muted)]">Profit Factor</span>
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-secondary)]">Profit Factor</span>
               <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
                 {hasTrades ? sum.profit_factor.toFixed(2) : "—"}
               </span>
             </div>
-            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-              <span className="text-[10px] uppercase text-[var(--text-muted)]">Avg Win / Loss</span>
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-secondary)]">Avg Win / Loss</span>
               {hasTrades ? (
                 <span className="text-[12px] font-semibold tabular-nums">
-                  <span className="text-[var(--bull)]">+{formatUsd(sum.avg_win_usd)}</span>
-                  <span className="mx-1 text-[var(--text-muted)]">/</span>
-                  <span className="text-[var(--bear)]">-{formatUsd(Math.abs(sum.avg_loss_usd))}</span>
+                  <span className="text-[var(--color-profit)]">+{formatUsd(sum.avg_win_usd)}</span>
+                  <span className="mx-1 text-[var(--text-secondary)]">/</span>
+                  <span className="text-[var(--color-loss)]">-{formatUsd(Math.abs(sum.avg_loss_usd))}</span>
                 </span>
               ) : (
                 <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">—</span>
               )}
             </div>
-            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-              <span className="text-[10px] uppercase text-[var(--text-muted)]">Ср. удержание</span>
+            <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+              <span className="text-[10px] uppercase text-[var(--text-secondary)]">Ср. удержание</span>
               <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
                 {formatDuration(sum.avg_duration_sec, hasTrades)}
               </span>
@@ -511,7 +511,7 @@ function JournalPage() {
       {/* Main Split: Table + Right Trade Detail Drawer */}
       <div className={`grid grid-cols-1 gap-3 ${selected ? "xl:grid-cols-12 items-start" : ""}`}>
         <div
-          className={`max-h-[65vh] overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
+          className={`max-h-[65vh] overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
             selected ? "xl:col-span-8" : ""
           }`}
         >
@@ -526,7 +526,7 @@ function JournalPage() {
             enableExport
             exportFilename="journal_deals"
             onRowClick={(tr) => openTradeDrawer(tr)}
-            rowClassName={(tr) => (selected?.id === tr.id ? "bg-[var(--bg-elevated)]" : "")}
+            rowClassName={(tr) => (selected?.id === tr.id ? "bg-[var(--bg-toolbar)]" : "")}
             columns={[
               {
                 id: "close_time_msc",
@@ -577,8 +577,8 @@ function JournalPage() {
                   <span
                     className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[9px] font-bold ${
                       tr.side === "LONG"
-                        ? "bg-[var(--bull-bg)] text-[var(--bull)]"
-                        : "bg-[var(--bear-bg)] text-[var(--bear)]"
+                        ? "bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+                        : "bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
                     }`}
                   >
                     {tr.side}
@@ -614,7 +614,7 @@ function JournalPage() {
                 numeric: true,
                 sortable: true,
                 sortValue: (tr) => tr.duration_sec,
-                render: (tr) => <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">{formatDuration(tr.duration_sec)}</span>,
+                render: (tr) => <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">{formatDuration(tr.duration_sec)}</span>,
               },
               {
                 id: "mae_usd",
@@ -625,9 +625,9 @@ function JournalPage() {
                 sortValue: (tr) => tr.mae_usd ?? 0,
                 render: (tr) => (
                   <span className="font-mono text-[11px] tabular-nums">
-                    <span className="text-[var(--bear)]">{mask(formatSignedUsd(tr.mae_usd ?? 0))}</span>
-                    <span className="text-[var(--text-muted)]"> / </span>
-                    <span className="text-[var(--bull)]">{mask(formatSignedUsd(tr.mfe_usd ?? 0))}</span>
+                    <span className="text-[var(--color-loss)]">{mask(formatSignedUsd(tr.mae_usd ?? 0))}</span>
+                    <span className="text-[var(--text-secondary)]"> / </span>
+                    <span className="text-[var(--color-profit)]">{mask(formatSignedUsd(tr.mfe_usd ?? 0))}</span>
                   </span>
                 ),
               },
@@ -641,7 +641,7 @@ function JournalPage() {
                 render: (tr) => {
                   const rMult = tr.r_multiple ?? 0;
                   return (
-                    <span className={`font-mono text-[11px] font-semibold tabular-nums ${rMult >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                    <span className={`font-mono text-[11px] font-semibold tabular-nums ${rMult >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                       {rMult > 0 ? "+" : ""}
                       {rMult.toFixed(2)}R
                     </span>
@@ -656,7 +656,7 @@ function JournalPage() {
                 sortable: true,
                 sortValue: (tr) => tr.commission_swap_usd ?? tr.commission_usd + tr.swap_usd,
                 render: (tr) => (
-                  <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                  <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
                     {mask(formatSignedUsd(tr.commission_swap_usd ?? tr.commission_usd + tr.swap_usd))}
                   </span>
                 ),
@@ -671,7 +671,7 @@ function JournalPage() {
                 render: (tr) => (
                   <span
                     className="font-mono text-[11px] font-semibold tabular-nums"
-                    style={{ color: tr.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                    style={{ color: tr.net_pnl_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                   >
                     {mask(formatSignedUsd(tr.net_pnl_usd))}
                   </span>
@@ -688,7 +688,7 @@ function JournalPage() {
                       {tr.magic_number > 0 ? `${tr.robot_name} (#${tr.magic_number})` : "Ручная"}
                     </div>
                     {tr.tags.length > 0 ? (
-                      <div className="text-[9px] text-[var(--accent-blue)]">{tr.tags.slice(0, 2).join(" ")}</div>
+                      <div className="text-[9px] text-[var(--color-primary)]">{tr.tags.slice(0, 2).join(" ")}</div>
                     ) : null}
                   </div>
                 ),
@@ -707,7 +707,7 @@ function JournalPage() {
           >
             {/* Rating 1-5 */}
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                 Оценка исполнения (1–5)
               </div>
               <div className="flex items-center gap-1">
@@ -716,13 +716,13 @@ function JournalPage() {
                     key={star}
                     type="button"
                     onClick={() => setRatingDraft(star)}
-                    className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1 hover:bg-[var(--bg-elevated)]"
+                    className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-1 hover:bg-[var(--bg-toolbar)]"
                   >
                     <Star
                       className="size-3.5"
                       style={{
-                        color: star <= ratingDraft ? "var(--accent-amber)" : "var(--text-muted)",
-                        fill: star <= ratingDraft ? "var(--accent-amber)" : "none",
+                        color: star <= ratingDraft ? "var(--color-warning)" : "var(--text-secondary)",
+                        fill: star <= ratingDraft ? "var(--color-warning)" : "none",
                       }}
                     />
                   </button>
@@ -732,7 +732,7 @@ function JournalPage() {
 
             {/* Tags */}
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                 Теги
               </div>
               <div className="flex flex-wrap gap-1">
@@ -745,8 +745,8 @@ function JournalPage() {
                       onClick={() => toggleQuickTag(tg)}
                       className={`rounded-[3px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                         active
-                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+                          ? "border-[var(--color-primary)] bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
                       }`}
                     >
                       {tg}
@@ -759,7 +759,7 @@ function JournalPage() {
                   value={customTag}
                   onChange={(e) => setCustomTag(e.target.value)}
                   placeholder="#свой-тег"
-                  className="h-7 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px]"
+                  className="h-[var(--control-sm)] rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[11px]"
                 />
                 <button
                   type="button"
@@ -770,7 +770,7 @@ function JournalPage() {
                       setCustomTag("");
                     }
                   }}
-                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] hover:bg-[var(--bg-elevated)]"
+                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[11px] hover:bg-[var(--bg-toolbar)]"
                 >
                   +
                 </button>
@@ -779,7 +779,7 @@ function JournalPage() {
 
             {/* Notes */}
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+              <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                 Заметки трейдера (Markdown)
               </div>
               <textarea
@@ -787,7 +787,7 @@ function JournalPage() {
                 value={notesDraft}
                 onChange={(e) => setNotesDraft(e.target.value)}
                 placeholder="Разбор входа, контекст рынка, ошибки..."
-                className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               />
             </div>
 

@@ -157,7 +157,7 @@ export function NavMain({ items }: NavMainProps) {
                     data-no-press="true"
                     onClick={() => toggleGroup(groupKey)}
                     aria-expanded={isGroupOpen}
-                    className="group/grp flex w-full items-center justify-between text-left transition-colors duration-[150ms] ease-[var(--ease-pro)] hover:text-[var(--text-primary)] group-data-[collapsible=icon]:pointer-events-none"
+                    className="group/grp flex w-full items-center justify-between text-left transition-colors duration-[150ms] ease-[var(--ease-standard)] hover:text-[var(--text-primary)] group-data-[collapsible=icon]:pointer-events-none"
                   />
                 }
               >

@@ -199,7 +199,7 @@ export function SettingsSecurityPanels() {
 
   return (
     <div className="w-full space-y-3 text-[11.5px]">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
         <div className="flex flex-wrap items-center gap-1">
           {(
             [
@@ -218,10 +218,10 @@ export function SettingsSecurityPanels() {
                   setSubTab(t.id);
                   setSelectedUser(null);
                 }}
-                className={`ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-semibold transition-colors ${
+                className={`ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-semibold transition-colors ${
                   subTab === t.id
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                    : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                    : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Icon className="size-3.5" />
@@ -263,7 +263,7 @@ export function SettingsSecurityPanels() {
                         <div className="truncate font-semibold text-[var(--text-primary)]">
                           {u.display_name || u.username}
                         </div>
-                        <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">@{u.username}</div>
+                        <div className="truncate font-mono text-[10px] text-[var(--text-secondary)]">@{u.username}</div>
                       </div>
                     </div>
                   ),
@@ -281,7 +281,7 @@ export function SettingsSecurityPanels() {
                   sortable: true,
                   accessor: (u) => ROLE_LABELS[u.role] ?? u.role,
                   render: (u) => (
-                    <span className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]">
+                    <span className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]">
                       {ROLE_LABELS[u.role] ?? u.role}
                     </span>
                   ),
@@ -296,8 +296,8 @@ export function SettingsSecurityPanels() {
                     <span
                       className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
                       style={{
-                        color: u.is_active ? "var(--bull)" : "var(--bear)",
-                        backgroundColor: u.is_active ? "var(--bull-bg)" : "var(--bear-bg)",
+                        color: u.is_active ? "var(--color-profit)" : "var(--color-loss)",
+                        backgroundColor: u.is_active ? "var(--bg-flash-up)" : "var(--bg-flash-down)",
                       }}
                     >
                       {u.is_active ? "Активен" : "Отключён"}
@@ -317,7 +317,7 @@ export function SettingsSecurityPanels() {
                         setRoleModalUser(u);
                         setPendingRole(u.role);
                       }}
-                      className="ht-pressable h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
+                      className="ht-pressable h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] font-medium text-[var(--text-secondary)] hover:border-[var(--color-primary)] hover:text-[var(--text-primary)]"
                     >
                       Изменить роль
                     </button>
@@ -328,17 +328,17 @@ export function SettingsSecurityPanels() {
           </div>
 
           {selectedUser ? (
-            <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 lg:col-span-4">
+            <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 lg:col-span-4">
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
                 <button
                   type="button"
                   onClick={() => setSelectedUser(null)}
-                  className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
                   <ArrowLeft className="size-3.5" />
                   <span>Назад</span>
                 </button>
-                <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)]">
+                <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-primary)]">
                   {ROLE_LABELS[selectedUser.role] ?? selectedUser.role}
                 </span>
               </div>
@@ -354,23 +354,23 @@ export function SettingsSecurityPanels() {
                   <div className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                     {selectedUser.display_name || selectedUser.username}
                   </div>
-                  <div className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+                  <div className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
                     @{selectedUser.username}
                   </div>
                 </div>
               </div>
 
-              <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+              <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 text-[11px]">
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--text-muted)]">Email</span>
+                  <span className="text-[var(--text-secondary)]">Email</span>
                   <span className="font-mono text-[var(--text-primary)]">{selectedUser.email || "—"}</span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--text-muted)]">Специализация</span>
+                  <span className="text-[var(--text-secondary)]">Специализация</span>
                   <span className="text-[var(--text-primary)]">{selectedUser.specialization || "—"}</span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--text-muted)]">Часовой пояс</span>
+                  <span className="text-[var(--text-secondary)]">Часовой пояс</span>
                   <span className="font-mono text-[var(--text-primary)]">{selectedUser.timezone || "UTC"}</span>
                 </div>
               </div>
@@ -382,7 +382,7 @@ export function SettingsSecurityPanels() {
                     setRoleModalUser(selectedUser);
                     setPendingRole(selectedUser.role);
                   }}
-                  className="ht-pressable h-7 w-full rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                  className="ht-pressable h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--color-primary)]/50 bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
                 >
                   Изменить роль пользователя
                 </button>
@@ -392,7 +392,7 @@ export function SettingsSecurityPanels() {
                     setUserFilter(selectedUser.id);
                     setSubTab("sessions");
                   }}
-                  className="ht-pressable h-7 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                  className="ht-pressable h-[var(--control-sm)] flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                 >
                   Сессии пользователя
                 </button>
@@ -402,7 +402,7 @@ export function SettingsSecurityPanels() {
                     setUserFilter(selectedUser.id);
                     setSubTab("audit");
                   }}
-                  className="ht-pressable h-7 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                  className="ht-pressable h-[var(--control-sm)] flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                 >
                   Журнал аудита
                 </button>
@@ -425,7 +425,7 @@ export function SettingsSecurityPanels() {
               type="button"
               disabled={savingRole}
               onClick={() => setRoleModalUser(null)}
-              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] text-[var(--text-secondary)]"
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] text-[var(--text-secondary)]"
             >
               Отмена
             </button>
@@ -442,7 +442,7 @@ export function SettingsSecurityPanels() {
                 setSavingRole(false);
                 setRoleModalUser(null);
               }}
-              className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-45"
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white disabled:opacity-45"
             >
               {savingRole ? "Сохранение…" : "Подтвердить смену роли"}
             </button>
@@ -456,10 +456,10 @@ export function SettingsSecurityPanels() {
               <strong className="text-[var(--text-primary)]">
                 {roleModalUser.display_name || roleModalUser.username}
               </strong>{" "}
-              <span className="font-mono text-[11px] text-[var(--text-muted)]">(@{roleModalUser.username})</span>
+              <span className="font-mono text-[11px] text-[var(--text-secondary)]">(@{roleModalUser.username})</span>
             </p>
             <div className="space-y-1">
-              <span className="text-[11px] text-[var(--text-muted)]">Новая роль доступа</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">Новая роль доступа</span>
               <DropSelect
                 value={pendingRole}
                 onValueChange={setPendingRole}
@@ -489,7 +489,7 @@ export function SettingsSecurityPanels() {
             <button
               type="button"
               onClick={() => void handleRevokeOtherSessions()}
-              className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 text-[11px] font-semibold text-[var(--bear)] hover:opacity-90"
+              className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--color-loss)]/50 bg-[var(--bg-flash-down)] px-2.5 text-[11px] font-semibold text-[var(--color-loss)] hover:opacity-90"
             >
               <LogOut className="size-3.5" />
               Выйти со всех устройств
@@ -509,7 +509,7 @@ export function SettingsSecurityPanels() {
                     <div className="min-w-0">
                       <span className="font-medium text-[var(--text-primary)]">{u.name}</span>
                       {u.username ? (
-                        <span className="ml-1.5 font-mono text-[10px] text-[var(--text-muted)]">@{u.username}</span>
+                        <span className="ml-1.5 font-mono text-[10px] text-[var(--text-secondary)]">@{u.username}</span>
                       ) : null}
                     </div>
                   </div>
@@ -540,7 +540,7 @@ export function SettingsSecurityPanels() {
               sortable: true,
               accessor: (s) => s.created_at || "",
               render: (s) => (
-                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
                   {s.created_at ? formatTerminalDateTime(s.created_at) : "—"}
                 </span>
               ),
@@ -551,7 +551,7 @@ export function SettingsSecurityPanels() {
               align: "right",
               render: (s) =>
                 s.is_current ? (
-                  <span className="rounded-[2px] bg-[var(--bull-bg)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--bull)]">
+                  <span className="rounded-[2px] bg-[var(--bg-flash-up)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-profit)]">
                     Текущая
                   </span>
                 ) : (
@@ -561,7 +561,7 @@ export function SettingsSecurityPanels() {
                       e.stopPropagation();
                       void handleRevokeSession(s.id);
                     }}
-                    className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bear-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--bear)] hover:opacity-90"
+                    className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] px-2 py-0.5 text-[10px] font-semibold text-[var(--color-loss)] hover:opacity-90"
                   >
                     <Trash2 className="size-3" /> Завершить
                   </button>
@@ -619,7 +619,7 @@ export function SettingsSecurityPanels() {
               sortable: true,
               accessor: (l) => l.created_at || "",
               render: (l) => (
-                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
                   {l.created_at ? formatTerminalDateTime(l.created_at) : "—"}
                 </span>
               ),
@@ -634,8 +634,8 @@ export function SettingsSecurityPanels() {
                 <span
                   className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
                   style={{
-                    color: l.success === false ? "var(--bear)" : "var(--bull)",
-                    backgroundColor: l.success === false ? "var(--bear-bg)" : "var(--bull-bg)",
+                    color: l.success === false ? "var(--color-loss)" : "var(--color-profit)",
+                    backgroundColor: l.success === false ? "var(--bg-flash-down)" : "var(--bg-flash-up)",
                   }}
                 >
                   {l.success === false ? "Ошибка" : "Успешно"}
@@ -667,7 +667,7 @@ export function SettingsSecurityPanels() {
                   sortable: true,
                   accessor: (a) => a.created_at,
                   render: (a) => (
-                    <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                    <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
                       {formatTerminalDateTime(a.created_at)}
                     </span>
                   ),
@@ -716,7 +716,7 @@ export function SettingsSecurityPanels() {
                   align: "right",
                   sortable: true,
                   accessor: (a) => a.ip_address || "",
-                  render: (a) => <span className="font-mono text-[11px] text-[var(--text-muted)]">{a.ip_address || "—"}</span>,
+                  render: (a) => <span className="font-mono text-[11px] text-[var(--text-secondary)]">{a.ip_address || "—"}</span>,
                 },
               ]}
             />
@@ -730,41 +730,41 @@ export function SettingsSecurityPanels() {
                 title={selectedAudit.action_label?.ru || selectedAudit.action}
                 subtitle={formatTerminalDateTime(selectedAudit.created_at)}
                 badge={selectedAudit.status || "Успешно"}
-                icon={<Shield className="size-3.5 text-[var(--accent-blue)]" />}
+                icon={<Shield className="size-3.5 text-[var(--color-primary)]" />}
               >
                 <div className="space-y-3 text-[11.5px]">
-                  <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                  <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">Пользователь</span>
+                      <span className="text-[var(--text-secondary)]">Пользователь</span>
                       <span className="font-medium text-[var(--text-primary)]">
                         {resolveUser(selectedAudit.user_id, selectedAudit.username || selectedAudit.user_name).name}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">Код действия</span>
+                      <span className="text-[var(--text-secondary)]">Код действия</span>
                       <span className="font-mono text-[11px] text-[var(--text-primary)]">{selectedAudit.action}</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">IP-адрес</span>
+                      <span className="text-[var(--text-secondary)]">IP-адрес</span>
                       <span className="font-mono tabular-nums text-[var(--text-primary)]">
                         {selectedAudit.ip_address || "—"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">Клиент / Метод</span>
+                      <span className="text-[var(--text-secondary)]">Клиент / Метод</span>
                       <span className="font-mono text-[11px] text-[var(--text-secondary)]">
                         {selectedAudit.client_type || "Сайт"} · {selectedAudit.verification_method || "Password"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">Объект</span>
+                      <span className="text-[var(--text-secondary)]">Объект</span>
                       <span className="font-mono text-[11px] text-[var(--text-secondary)]">
                         {selectedAudit.resource_type || "—"}
                         {selectedAudit.resource_id ? ` · ${selectedAudit.resource_id}` : ""}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">Время (UTC)</span>
+                      <span className="text-[var(--text-secondary)]">Время (UTC)</span>
                       <span className="font-mono tabular-nums text-[var(--text-secondary)]">
                         {formatTerminalDateTime(selectedAudit.created_at)}
                       </span>
@@ -774,20 +774,20 @@ export function SettingsSecurityPanels() {
                   {selectedAudit.user_agent ||
                   (selectedAudit.details && typeof selectedAudit.details.user_agent === "string") ? (
                     <div className="space-y-1">
-                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                         User-Agent
                       </div>
-                      <div className="break-all rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                      <div className="break-all rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 font-mono text-[10.5px] text-[var(--text-secondary)]">
                         {selectedAudit.user_agent || String(selectedAudit.details?.user_agent || "")}
                       </div>
                     </div>
                   ) : null}
 
                   <div className="space-y-1">
-                    <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                       Payload / Детали события
                     </div>
-                    <pre className="max-h-72 overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[10.5px] text-[var(--text-primary)]">
+                    <pre className="max-h-72 overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 font-mono text-[10.5px] text-[var(--text-primary)]">
                       {JSON.stringify(
                         selectedAudit.details && Object.keys(selectedAudit.details).length > 0
                           ? selectedAudit.details

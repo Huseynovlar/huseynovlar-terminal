@@ -1,5 +1,5 @@
 /* ============================================================================
- * Huseynovlar Institutional Terminal UI v1.0 (rev 1.2) — Centralized Design Tokens
+ * Huseynovlar Institutional Terminal UI v1.0 (rev 1.3) — Centralized Design Tokens
  * Single Source of Visual Truth: Colors (Light/Dark), Geometry, Typography,
  * Controls, Tables, Shell Dimensions, Overlays, Charts, and Motion Tokens.
  * ========================================================================== */
@@ -137,6 +137,8 @@
   --ease-enter: cubic-bezier(0, 0, 0.2, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ease-layout: cubic-bezier(0.4, 0, 0.2, 1);
+  /* Shadcn src/components/ui/ compatibility bridge ONLY — forbidden in feature code */
+  --ease-pro: var(--ease-standard);
 
   --motion-distance-xs: 4px;
   --motion-distance-sm: 8px;
@@ -199,17 +201,14 @@
   --scrollbar-thumb: #b6c2d2;
   --scrollbar-thumb-hover: #94a3b8;
 
-  /* Legacy compatibility aliases (transition period; remove in Stage 3 after all pages migrate) */
+  /* Shadcn src/components/ui/ compatibility bridge ONLY (0 consumers in feature code) */
   --bg-canvas: var(--bg-workspace);
   --bg-panel: var(--bg-surface);
   --bg-elevated: var(--bg-toolbar);
-  --bg-input: var(--bg-surface);
   --border-strong: var(--border-active);
   --text-muted: var(--text-secondary);
   --bull: var(--color-profit);
-  --bull-bg: var(--bg-flash-up);
   --bear: var(--color-loss);
-  --bear-bg: var(--bg-flash-down);
   --accent-amber: var(--color-warning);
   --accent-blue: var(--color-primary);
   --skeleton-base: #dde5ef;
@@ -269,17 +268,14 @@
   --scrollbar-thumb: #3a4759;
   --scrollbar-thumb-hover: #4e5f76;
 
-  /* Legacy compatibility aliases (transition period; remove in Stage 3 after all pages migrate) */
+  /* Shadcn src/components/ui/ compatibility bridge ONLY (0 consumers in feature code) */
   --bg-canvas: var(--bg-workspace);
   --bg-panel: var(--bg-surface);
   --bg-elevated: var(--bg-toolbar);
-  --bg-input: var(--bg-control);
   --border-strong: var(--border-active);
   --text-muted: var(--text-secondary);
   --bull: var(--color-profit);
-  --bull-bg: var(--bg-flash-up);
   --bear: var(--color-loss);
-  --bear-bg: var(--bg-flash-down);
   --accent-amber: var(--color-warning);
   --accent-blue: var(--color-primary);
   --skeleton-base: #202936;

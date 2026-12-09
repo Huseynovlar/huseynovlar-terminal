@@ -95,10 +95,10 @@ type SortCol = "z_score" | "corr" | "adf_pvalue" | "half_life_bars" | "hedge_rat
 const PERIODS: PeriodId[] = ["7D", "30D", "90D", "180D", "1Y"];
 
 function signalColor(sig: string): string {
-  if (sig === "LONG SPREAD") return "var(--bull)";
-  if (sig === "SHORT SPREAD" || sig.startsWith("BROKEN")) return "var(--bear)";
-  if (sig === "MEAN REVERTED") return "var(--accent-amber)";
-  return "var(--text-muted)";
+  if (sig === "LONG SPREAD") return "var(--color-profit)";
+  if (sig === "SHORT SPREAD" || sig.startsWith("BROKEN")) return "var(--color-loss)";
+  if (sig === "MEAN REVERTED") return "var(--color-warning)";
+  return "var(--text-secondary)";
 }
 
 function readUrlPeriod(): PeriodId {
@@ -397,16 +397,16 @@ function StatArbCockpitPage() {
       actions={
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Global Period Switcher (URL ?period=) */}
-          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px] tabular-nums">
+          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 font-mono text-[11px] tabular-nums">
             {PERIODS.map((p) => (
               <button
                 key={p}
                 type="button"
                 onClick={() => handleChangePeriod(p)}
-                className={`h-7 rounded-[2px] px-2 font-semibold transition-colors ${
+                className={`h-[var(--control-sm)] rounded-[2px] px-2 font-semibold transition-colors ${
                   period === p
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--color-primary)] text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {p}
@@ -415,7 +415,7 @@ function StatArbCockpitPage() {
           </div>
 
           {/* 3 Layout Presets */}
-          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
             {[
               { id: "focus", label: "Focus 3-Pane", icon: LayoutPanelLeft },
               { id: "grid4", label: "Multi-Chart 4-Grid", icon: Grid2x2 },
@@ -427,10 +427,10 @@ function StatArbCockpitPage() {
                   key={p.id}
                   type="button"
                   onClick={() => setPreset(p.id as LayoutPreset)}
-                  className={`inline-flex h-7 items-center gap-1 rounded-[2px] px-2.5 font-semibold ${
+                  className={`inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[2px] px-2.5 font-semibold ${
                     preset === p.id
-                      ? "bg-[var(--accent-blue)] text-white"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--color-primary)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   <Icon className="size-3.5" />
@@ -443,7 +443,7 @@ function StatArbCockpitPage() {
           <button
             type="button"
             onClick={() => setShowCustomModal((v) => !v)}
-            className="inline-flex h-8 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-semibold text-white hover:opacity-90"
+            className="inline-flex h-8 items-center gap-1 rounded-[4px] bg-[var(--color-primary)] px-2.5 text-xs font-semibold text-white hover:opacity-90"
           >
             <Plus className="size-3.5" />
             Своя пара
@@ -453,10 +453,10 @@ function StatArbCockpitPage() {
     >
       <div className="space-y-2.5">
         {/* 44px Top Control & Filter Bar */}
-        <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[11px]">
+        <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px]">
           <div className="flex flex-wrap items-center gap-2">
             {/* Universe */}
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5">
               {[
                 { id: "crypto", label: "Крипто" },
                 { id: "equities", label: "Акции США" },
@@ -467,7 +467,7 @@ function StatArbCockpitPage() {
                   type="button"
                   onClick={() => setUniverse(u.id as UniverseId)}
                   className={`h-6 rounded-[2px] px-2 font-semibold ${
-                    universe === u.id ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]" : "text-[var(--text-muted)]"
+                    universe === u.id ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]" : "text-[var(--text-secondary)]"
                   }`}
                 >
                   {u.label}
@@ -476,14 +476,14 @@ function StatArbCockpitPage() {
             </div>
 
             {/* Timeframe */}
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono tabular-nums">
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 font-mono tabular-nums">
               {(["M5", "M15", "H1", "H4", "D1"] as TimeframeId[]).map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setTf(t)}
                   className={`h-6 rounded-[2px] px-2 font-semibold ${
-                    tf === t ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"
+                    tf === t ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)]"
                   }`}
                 >
                   {t}
@@ -496,7 +496,7 @@ function StatArbCockpitPage() {
               <DropSelect
                 value={String(lookback)}
                 onValueChange={(v) => setLookback(Number(v))}
-                className="h-7 text-[11px]"
+                className="h-[var(--control-sm)] text-[11px]"
                 options={[
                   { value: "100", label: "100 баров" },
                   { value: "200", label: "200 баров" },
@@ -509,34 +509,34 @@ function StatArbCockpitPage() {
 
           {/* Thresholds */}
           <div className="flex flex-wrap items-center gap-2 tabular-nums">
-            <label className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+            <label className="flex items-center gap-1 text-[10px] text-[var(--text-secondary)]">
               Вход |Z|≥
               <input
                 type="number"
                 step="0.1"
                 value={entryZ}
                 onChange={(e) => setEntryZ(Number(e.target.value) || 2.0)}
-                className="h-6 w-12 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 text-center text-[11px] font-semibold text-[var(--text-primary)]"
+                className="h-6 w-12 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1 text-center text-[11px] font-semibold text-[var(--text-primary)]"
               />
             </label>
-            <label className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+            <label className="flex items-center gap-1 text-[10px] text-[var(--text-secondary)]">
               Выход |Z|≤
               <input
                 type="number"
                 step="0.1"
                 value={exitZ}
                 onChange={(e) => setExitZ(Number(e.target.value) || 0.2)}
-                className="h-6 w-12 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 text-center text-[11px] font-semibold text-[var(--text-primary)]"
+                className="h-6 w-12 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1 text-center text-[11px] font-semibold text-[var(--text-primary)]"
               />
             </label>
-            <label className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+            <label className="flex items-center gap-1 text-[10px] text-[var(--text-secondary)]">
               Стоп |Z|≥
               <input
                 type="number"
                 step="0.1"
                 value={stopZ}
                 onChange={(e) => setStopZ(Number(e.target.value) || 3.5)}
-                className="h-6 w-12 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 text-center text-[11px] font-semibold text-[var(--text-primary)]"
+                className="h-6 w-12 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1 text-center text-[11px] font-semibold text-[var(--text-primary)]"
               />
             </label>
           </div>
@@ -544,7 +544,7 @@ function StatArbCockpitPage() {
 
         {/* Inline Custom Pair Builder */}
         {showCustomModal ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-panel)] px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-surface)] px-3 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-[var(--text-primary)]">Произвольная пара:</span>
               <input
@@ -552,15 +552,15 @@ function StatArbCockpitPage() {
                 value={customA}
                 onChange={(e) => setCustomA(e.target.value.toUpperCase())}
                 placeholder="XAUUSD"
-                className="h-7 w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-semibold text-[var(--text-primary)]"
+                className="h-[var(--control-sm)] w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 font-semibold text-[var(--text-primary)]"
               />
-              <span className="text-[var(--text-muted)]">vs</span>
+              <span className="text-[var(--text-secondary)]">vs</span>
               <input
                 type="text"
                 value={customB}
                 onChange={(e) => setCustomB(e.target.value.toUpperCase())}
                 placeholder="XAGUSD"
-                className="h-7 w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-semibold text-[var(--text-primary)]"
+                className="h-[var(--control-sm)] w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 font-semibold text-[var(--text-primary)]"
               />
               <button
                 type="button"
@@ -570,12 +570,12 @@ function StatArbCockpitPage() {
                   setPreset("focus");
                   setShowCustomModal(false);
                 }}
-                className="h-7 rounded-[4px] bg-[var(--accent-blue)] px-3 font-semibold text-white"
+                className="h-[var(--control-sm)] rounded-[4px] bg-[var(--color-primary)] px-3 font-semibold text-white"
               >
                 Прогнать коинтеграцию
               </button>
             </div>
-            <button type="button" onClick={() => setShowCustomModal(false)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+            <button type="button" onClick={() => setShowCustomModal(false)} className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
               <X className="size-4" />
             </button>
           </div>
@@ -594,7 +594,7 @@ function StatArbCockpitPage() {
                 return (
                   <div
                     key={p.pair_id}
-                    className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5"
+                    className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
                   >
                     <div className="mb-1.5 flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
                       <div className="flex items-center gap-1.5">
@@ -623,7 +623,7 @@ function StatArbCockpitPage() {
                             setSelectedPair({ a: p.asset_a, b: p.asset_b });
                             setPreset("focus");
                           }}
-                          className="rounded-[3px] border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          className="rounded-[3px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           title="Развернуть в Focus"
                         >
                           <Maximize2 className="size-3" />
@@ -631,7 +631,7 @@ function StatArbCockpitPage() {
                       </div>
                     </div>
                     <MiniZScoreSparkChart values={spark} entryZ={entryZ} stopZ={stopZ} />
-                    <div className="mt-1 flex items-center justify-between text-[10px] tabular-nums text-[var(--text-muted)]">
+                    <div className="mt-1 flex items-center justify-between text-[10px] tabular-nums text-[var(--text-secondary)]">
                       <span>β: {p.hedge_ratio.toFixed(3)}</span>
                       <span>ADF p: {p.adf_pvalue.toFixed(3)}</span>
                       <span>HL: {p.half_life_bars}b</span>
@@ -645,12 +645,12 @@ function StatArbCockpitPage() {
 
         {/* PRESET 3: Matrix & Quant Lab */}
         {preset === "matrix" ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
               <span className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                 Матрица корреляции и коинтеграции (клик по ячейке → анализ пары)
               </span>
-              <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+              <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
                 {[
                   { id: "correlation", label: "Корреляция (Pearson)" },
                   { id: "cointegration", label: "Коинтеграция (ADF p)" },
@@ -661,7 +661,7 @@ function StatArbCockpitPage() {
                     type="button"
                     onClick={() => setMatrixMode(m.id as typeof matrixMode)}
                     className={`rounded-[3px] px-2.5 py-0.5 font-semibold ${
-                      matrixMode === m.id ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"
+                      matrixMode === m.id ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)]"
                     }`}
                   >
                     {m.label}
@@ -686,8 +686,8 @@ function StatArbCockpitPage() {
         {preset === "focus" ? (
           <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
             {/* Panel 1 — Quant Screener Table */}
-            <div className="flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] xl:col-span-5">
-              <div className="flex h-8 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            <div className="flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] xl:col-span-5">
+              <div className="flex h-8 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 <span>Сканер коинтегрированных пар ({sortedPairs.length})</span>
                 <span>Клик по строке → 4 графика</span>
               </div>
@@ -699,7 +699,7 @@ function StatArbCockpitPage() {
                 ) : (
                   <table className="w-full border-collapse text-left text-[11px] tabular-nums">
                     <thead>
-                      <tr className="h-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[9px] uppercase text-[var(--text-muted)]">
+                      <tr className="h-[var(--active-table-row-height)] border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[9px] uppercase text-[var(--text-secondary)]">
                         <th className="px-2">Пара</th>
                         <th className="cursor-pointer px-1.5 text-right" onClick={() => handleSort("z_score")}>Z-Score</th>
                         <th className="px-1.5">Сигнал</th>
@@ -722,7 +722,7 @@ function StatArbCockpitPage() {
                             key={p.pair_id}
                             onClick={() => setSelectedPair({ a: p.asset_a, b: p.asset_b })}
                             className={`h-9 cursor-pointer transition-colors ${
-                              isSel ? "bg-[var(--bg-elevated)]" : "hover:bg-[var(--bg-elevated)]/40"
+                              isSel ? "bg-[var(--bg-toolbar)]" : "hover:bg-[var(--bg-toolbar)]/40"
                             }`}
                           >
                             <td className="px-2 font-semibold text-[var(--text-primary)]">
@@ -755,7 +755,7 @@ function StatArbCockpitPage() {
                               <span
                                 className="rounded-[2px] px-1 py-0.5 text-[10px] font-semibold"
                                 style={{
-                                  color: p.adf_pvalue < 0.05 ? "var(--bull)" : "var(--text-muted)",
+                                  color: p.adf_pvalue < 0.05 ? "var(--color-profit)" : "var(--text-secondary)",
                                 }}
                               >
                                 {p.adf_pvalue.toFixed(3)}
@@ -765,7 +765,7 @@ function StatArbCockpitPage() {
                             <td className="px-1.5 text-right font-mono text-[var(--text-secondary)]">{p.hedge_ratio.toFixed(2)}</td>
                             <td
                               className="px-1.5 text-right font-mono font-semibold"
-                              style={{ color: p.hurst < 0.5 ? "var(--bull)" : "var(--accent-amber)" }}
+                              style={{ color: p.hurst < 0.5 ? "var(--color-profit)" : "var(--color-warning)" }}
                             >
                               {p.hurst.toFixed(2)}
                             </td>
@@ -780,8 +780,8 @@ function StatArbCockpitPage() {
                                     e.stopPropagation();
                                     togglePin(p.pair_id);
                                   }}
-                                  className="rounded p-0.5 hover:bg-[var(--bg-canvas)]"
-                                  style={{ color: isPinned ? "var(--accent-blue)" : "var(--text-muted)" }}
+                                  className="rounded p-0.5 hover:bg-[var(--bg-workspace)]"
+                                  style={{ color: isPinned ? "var(--color-primary)" : "var(--text-secondary)" }}
                                   title="Закрепить в 4-Grid"
                                 >
                                   <Pin className="size-3" />
@@ -792,7 +792,7 @@ function StatArbCockpitPage() {
                                     e.stopPropagation();
                                     void handleSendAlert(p);
                                   }}
-                                  className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--accent-amber)]"
+                                  className="rounded p-0.5 text-[var(--text-secondary)] hover:text-[var(--color-warning)]"
                                   title="Отправить карточку в Telegram"
                                 >
                                   <Bell className="size-3" />
@@ -822,16 +822,16 @@ function StatArbCockpitPage() {
               ) : (
                 <>
                   {/* Window A: Live Z-Score */}
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
                     <div className="mb-1 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5 text-[11px]">
                       <span className="font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                         Окно А · Живой Z-Score ({analysis.asset_a} / {analysis.asset_b})
                       </span>
-                      <div className="flex items-center gap-3 tabular-nums text-[10px] text-[var(--text-muted)]">
-                        <span>ADF p: <b style={{ color: analysis.adf_pvalue < 0.05 ? "var(--bull)" : "var(--text-primary)" }}>{analysis.adf_pvalue.toFixed(4)}</b></span>
+                      <div className="flex items-center gap-3 tabular-nums text-[10px] text-[var(--text-secondary)]">
+                        <span>ADF p: <b style={{ color: analysis.adf_pvalue < 0.05 ? "var(--color-profit)" : "var(--text-primary)" }}>{analysis.adf_pvalue.toFixed(4)}</b></span>
                         <span>Half-Life: <b className="text-[var(--text-primary)]">{analysis.half_life_bars}b ({analysis.half_life_hours}h)</b></span>
-                        <span>Hurst: <b style={{ color: analysis.hurst < 0.5 ? "var(--bull)" : "var(--accent-amber)" }}>{analysis.hurst.toFixed(3)}</b></span>
-                        <span>Перцентиль: <b className="text-[var(--accent-amber)]">{analysis.percentile.toFixed(1)}%</b></span>
+                        <span>Hurst: <b style={{ color: analysis.hurst < 0.5 ? "var(--color-profit)" : "var(--color-warning)" }}>{analysis.hurst.toFixed(3)}</b></span>
+                        <span>Перцентиль: <b className="text-[var(--color-warning)]">{analysis.percentile.toFixed(1)}%</b></span>
                       </div>
                     </div>
                     {(() => {
@@ -847,17 +847,17 @@ function StatArbCockpitPage() {
                           ? `Z = ${zTxt} · Перепродан (Лонг ${legA} / Шорт ${legB})`
                           : `Z = ${zTxt} · Внутри диапазона (Нет сигнала)`;
                       const summaryColor = isOverbought
-                        ? "var(--bear)"
+                        ? "var(--color-loss)"
                         : isOversold
-                          ? "var(--bull)"
+                          ? "var(--color-profit)"
                           : "var(--text-secondary)";
                       return (
                         <div
-                          className="mb-1.5 flex items-center justify-between rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium tabular-nums"
+                          className="mb-1.5 flex items-center justify-between rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1 text-[11px] font-medium tabular-nums"
                           style={{ color: summaryColor }}
                         >
                           <span>{summaryText}</span>
-                          <span className="text-[10px] font-normal text-[var(--text-muted)]">
+                          <span className="text-[10px] font-normal text-[var(--text-secondary)]">
                             Порог входа: ±{entryZ.toFixed(1)}σ
                           </span>
                         </div>
@@ -882,7 +882,7 @@ function StatArbCockpitPage() {
 
                   {/* Window B + Window C */}
                   <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
                       <div className="mb-1 border-b border-[var(--border-subtle)] pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                         Окно Б · Наложенные цены (Base = 100)
                       </div>
@@ -895,7 +895,7 @@ function StatArbCockpitPage() {
                       />
                     </div>
 
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
                       <div className="mb-1 border-b border-[var(--border-subtle)] pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                         Окно В · Rolling Correlation & Hedge Ratio (β)
                       </div>
@@ -909,23 +909,23 @@ function StatArbCockpitPage() {
 
                   {/* Window D + Panel 3 Dollar-Neutral Sizing */}
                   <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12">
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5 md:col-span-7">
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 md:col-span-7">
                       <div className="mb-1 flex items-center justify-between border-b border-[var(--border-subtle)] pb-1">
                         <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                           Окно Г · {distMode === "equity" ? `Эквити бэктеста (${analysis.backtest.total_return_pct >= 0 ? "+" : ""}${analysis.backtest.total_return_pct}%)` : `Гистограмма Z (${analysis.percentile.toFixed(1)}th)`}
                         </span>
-                        <div className="inline-flex rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[9px]">
+                        <div className="inline-flex rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[9px]">
                           <button
                             type="button"
                             onClick={() => setDistMode("equity")}
-                            className={`rounded-[2px] px-1.5 py-0.5 font-semibold ${distMode === "equity" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"}`}
+                            className={`rounded-[2px] px-1.5 py-0.5 font-semibold ${distMode === "equity" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)]"}`}
                           >
                             Эквити
                           </button>
                           <button
                             type="button"
                             onClick={() => setDistMode("histogram")}
-                            className={`rounded-[2px] px-1.5 py-0.5 font-semibold ${distMode === "histogram" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"}`}
+                            className={`rounded-[2px] px-1.5 py-0.5 font-semibold ${distMode === "histogram" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)]"}`}
                           >
                             Гистограмма
                           </button>
@@ -939,31 +939,31 @@ function StatArbCockpitPage() {
                     </div>
 
                     {/* Panel 3: Dollar-Neutral Position Sizing Calculator */}
-                    <div className="flex flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 md:col-span-5">
+                    <div className="flex flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 md:col-span-5">
                       <div className="space-y-2.5">
                         <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] pb-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                          <Calculator className="size-3.5 text-[var(--accent-blue)]" />
+                          <Calculator className="size-3.5 text-[var(--color-primary)]" />
                           Dollar-Neutral Sizing (β = {analysis.hedge_ratio.toFixed(3)})
                         </div>
 
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="text-[var(--text-muted)]">Капитал ($ USD):</span>
+                          <span className="text-[var(--text-secondary)]">Капитал ($ USD):</span>
                           <input
                             type="number"
                             min={10}
                             step={100}
                             value={capitalUsd}
                             onChange={(e) => setCapitalUsd(Number(e.target.value) || 1000)}
-                            className="h-7 w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-right font-semibold tabular-nums text-[var(--text-primary)]"
+                            className="h-[var(--control-sm)] w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-right font-semibold tabular-nums text-[var(--text-primary)]"
                           />
                         </div>
 
                         {sizing ? (
                           <div className="space-y-1.5 text-[11px] tabular-nums">
-                            <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
+                            <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 py-1.5">
                               <span
                                 className="font-bold"
-                                style={{ color: sizing.sideA === "LONG" ? "var(--bull)" : "var(--bear)" }}
+                                style={{ color: sizing.sideA === "LONG" ? "var(--color-profit)" : "var(--color-loss)" }}
                               >
                                 {sizing.sideA} {analysis.asset_a}
                               </span>
@@ -971,10 +971,10 @@ function StatArbCockpitPage() {
                                 {formatUsd(sizing.usdA)} ({sizing.qtyA.toFixed(4)})
                               </span>
                             </div>
-                            <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
+                            <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 py-1.5">
                               <span
                                 className="font-bold"
-                                style={{ color: sizing.sideB === "LONG" ? "var(--bull)" : "var(--bear)" }}
+                                style={{ color: sizing.sideB === "LONG" ? "var(--color-profit)" : "var(--color-loss)" }}
                               >
                                 {sizing.sideB} {analysis.asset_b}
                               </span>
@@ -989,7 +989,7 @@ function StatArbCockpitPage() {
                       <button
                         type="button"
                         onClick={() => void handleSendAlert(analysis)}
-                        className="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-xs font-semibold text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                        className="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)]/15 text-xs font-semibold text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
                       >
                         <Bell className="size-3.5" />
                         Отправить карточку в Telegram

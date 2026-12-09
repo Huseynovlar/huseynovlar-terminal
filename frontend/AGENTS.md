@@ -114,14 +114,17 @@ Keep a component inside its route until it is reused by another feature. Do not 
 - Explain new reusable patterns or dependencies in the pull request.
 - Follow `CONTRIBUTING.md` for the contribution workflow.
 
-## Huseynovlar Institutional Terminal UI v1.0 (rev 1.3)
+## Huseynovlar Institutional Terminal UI v1.0 (rev 1.3 — Stage 3 Enforced)
 
-- **Normative spec:** `docs/TERMINAL_DESIGN_SYSTEM.md` (v1.3), UI copy standard: `docs/UI_COPY_STANDARD.md`, component catalog: `docs/UI_COMPONENTS.md`, migration progress: `docs/DESIGN_MIGRATION_PROGRESS.md`.
-- **Single source of visual truth:** `src/styles/tokens.css` and `import { ... } from "@/design-system"`.
-- **Control & Input Heights (v1.3):** `lg = 40px`, `md = 36px`, `sm = 32px`, `xs = 24px` (replaced legacy 36/32/28/24). Topbar (44px), PageHeader (44px), PageToolbar (40px), Sidebar (216/48px, row 32px), and Table rows (30/24px) remain unchanged. Table action buttons MUST stay `xs` (24px) so rows never expand.
-- **No Empty Bottom Strips (v1.3):** Never render non-functional empty footers, bottom reserve bands, or hardcoded `calc(100dvh - X)` gaps. The last active workspace block must reach the bottom edge of the viewport; use `StatusBar` (24–28px) only when carrying real functional telemetry.
-- **No arbitrary colors/radii/heights** on base controls in feature pages. Use semantic tokens (`--bg-workspace`, `--bg-surface`, `--bg-toolbar`, `--border-default`, `--text-primary`, `--text-secondary`, `--color-primary`, `--color-profit`, `--color-loss`, `--color-warning`).
+- **Master Guide & Normative Docs:** [`../AGENTS.md`](../AGENTS.md), [`../docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`](../docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md), [`../docs/TERMINAL_DESIGN_SYSTEM.md`](../docs/TERMINAL_DESIGN_SYSTEM.md) (v1.3), [`../docs/TERMINAL_DEVELOPMENT_STANDARD.md`](../docs/TERMINAL_DEVELOPMENT_STANDARD.md), [`../docs/UI_COPY_STANDARD.md`](../docs/UI_COPY_STANDARD.md), [`../docs/UI_COMPONENTS.md`](../docs/UI_COMPONENTS.md), [`../docs/MOTION_SYSTEM.md`](../docs/MOTION_SYSTEM.md), [`../docs/TESTING_STANDARD.md`](../docs/TESTING_STANDARD.md).
+- **Single Source of Visual Truth:** `src/styles/tokens.css` and `import { ... } from "@/design-system"`. Reference templates: `src/design-system/examples/ReferenceTemplates.tsx`.
+- **Control & Input Heights (v1.3):** `lg = 40px`, `md = 36px`, `sm = 32px`, `xs = 24px`. Legacy 28px (`h-7`) interactive controls are prohibited (enforced by `stage3-audit-and-governance.test.ts`). Table rows are `30px` standard / `24px` compact; table action buttons MUST stay `xs` (`24px`).
+- **Zero Legacy CSS Aliases in Feature Code:** Use normative tokens (`--bg-workspace`, `--bg-surface`, `--bg-toolbar`, `--border-default`, `--border-active`, `--text-primary`, `--text-secondary`, `--color-primary`, `--color-profit`, `--color-loss`, `--color-warning`, `--motion-*`, `--ease-*`). Legacy `--bg-canvas`/`--bg-panel`/`--bg-elevated`/`--border-strong`/`--text-muted`/`--bull`/`--bear`/`--accent-*`/`--dur-*`/`--ease-pro` are forbidden outside untouched `src/components/ui/`.
+- **No Empty Bottom Strips (v1.3):** Never render non-functional empty footers or `calc(100d?vh - X)` hacks. Use `FixedLayout` / `AnalyticsLayout` / `MultiPaneLayout` / `DashboardLayout` and `StatusBar` (26px) only with real telemetry.
+- **Honest `LIVE` Freshness & Precision:** Never gate `LIVE` solely on `livePrice !== null` or an open WebSocket; always use `isLiveDataFresh` / `resolveLiveFreshnessState`. Missing values MUST render `—` (`MISSING_VALUE`), never `0.00`.
 - **Typography:** Local `Inter` (`/fonts/inter/font.css`) with `.financial-number` (`tabular-nums lining-nums`); `IBM Plex Mono` only for technical logs/code.
 - **Monitoring & Analytics First:** Never add manual BUY/SELL order execution forms, execution endpoints, or trading shortcuts.
-- **Motion System (MD §31):** Consume `--motion-*` / `--ease-*` tokens and `@/lib/motion` helpers. No `transition-all`, no button scale-on-hover/press, no financial number count-up, 0ms delay on Lock Screen and live prices.
+- **Motion System (MD §31):** Consume `--motion-*` / `--ease-*` tokens and `@/lib/motion` helpers. Zero `animate-pulse`, zero `transition-all`, zero button/icon scale-on-hover/press, zero financial number count-up, 0ms delay on Lock Screen and live prices.
+- **Governance Gate:** Run `npm run lint:safety && npm run typecheck && node --experimental-strip-types --test $(ls src/__tests__/*.test.ts | grep -v market-data-v2.test.ts) && npm run build:vite`.
+
 

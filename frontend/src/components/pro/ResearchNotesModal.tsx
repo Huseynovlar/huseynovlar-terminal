@@ -149,17 +149,17 @@ export function ResearchNotesModal() {
         <form onSubmit={(e) => void handleCreate(e)} className="space-y-2.5 lg:col-span-5">
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">Тикер</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-secondary)]">Тикер</label>
               <input
                 type="text"
                 value={symbol}
                 onChange={(e) => setSymbol(e.target.value.toUpperCase())}
                 placeholder="XAUUSD"
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                 Теги (через запятую)
               </label>
               <input
@@ -167,24 +167,24 @@ export function ResearchNotesModal() {
                 value={tagsText}
                 onChange={(e) => setTagsText(e.target.value)}
                 placeholder="breakout, london, thesis"
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">Заголовок</label>
+            <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-secondary)]">Заголовок</label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Торговый тезис / наблюдение"
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+            <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
               Markdown-заметка
             </label>
             <textarea
@@ -192,18 +192,18 @@ export function ResearchNotesModal() {
               value={body}
               onChange={(e) => setBody(e.target.value)}
               placeholder="Уровни, сценарий входа, инвалидация, риски…"
-              className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
             />
           </div>
 
           {snapshotUrl ? (
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-              <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+              <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
                 <span>Прикреплённый снимок графика ({timeframe || "PNG"})</span>
                 <button
                   type="button"
                   onClick={() => setSnapshotUrl(null)}
-                  className="text-[var(--bear)] hover:underline"
+                  className="text-[var(--color-loss)] hover:underline"
                 >
                   Убрать
                 </button>
@@ -215,7 +215,7 @@ export function ResearchNotesModal() {
           <button
             type="submit"
             disabled={saving}
-            className="ht-pressable inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
+            className="ht-pressable inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[4px] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
           >
             <Plus className="size-3.5" />
             {saving ? "Сохранение…" : "Сохранить заметку (⌘↵)"}
@@ -223,8 +223,8 @@ export function ResearchNotesModal() {
         </form>
 
         <div className="space-y-2 lg:col-span-7">
-          <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5">
-            <Search className="size-3.5 text-[var(--text-muted)]" />
+          <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+            <Search className="size-3.5 text-[var(--text-secondary)]" />
             <input
               type="search"
               value={searchQ}
@@ -233,33 +233,33 @@ export function ResearchNotesModal() {
                 void loadNotes(undefined, e.target.value);
               }}
               placeholder="Поиск по заметкам, тикерам и тегам…"
-              className="w-full bg-transparent text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
+              className="w-full bg-transparent text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none"
             />
           </div>
 
           <div className="pro-scroll max-h-[380px] space-y-2 overflow-y-auto pr-1">
             {loading ? (
-              <div className="py-8 text-center text-[11px] text-[var(--text-muted)]">Загрузка заметок…</div>
+              <div className="py-8 text-center text-[11px] text-[var(--text-secondary)]">Загрузка заметок…</div>
             ) : notes.length === 0 ? (
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-8 text-center text-[11px] text-[var(--text-muted)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] py-8 text-center text-[11px] text-[var(--text-secondary)]">
                 Заметок пока нет. Добавьте тезис слева или через правый клик на графике.
               </div>
             ) : (
               notes.map((n) => (
                 <div
                   key={n.id}
-                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5"
+                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {n.symbol ? (
-                          <span className="rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)]">
+                          <span className="rounded-[2px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-primary)]">
                             {n.symbol}
                           </span>
                         ) : null}
                         {n.price_ref ? (
-                          <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                          <span className="font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                             ${n.price_ref}
                           </span>
                         ) : null}
@@ -280,7 +280,7 @@ export function ResearchNotesModal() {
                           {n.tags.map((t) => (
                             <span
                               key={t}
-                              className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]"
+                              className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]"
                             >
                               <Tag className="size-2.5" />
                               {t}
@@ -292,7 +292,7 @@ export function ResearchNotesModal() {
                     <button
                       type="button"
                       onClick={() => void handleDelete(n.id)}
-                      className="text-[var(--text-muted)] hover:text-[var(--bear)]"
+                      className="text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                       title="Удалить заметку"
                     >
                       <Trash2 className="size-3.5" />

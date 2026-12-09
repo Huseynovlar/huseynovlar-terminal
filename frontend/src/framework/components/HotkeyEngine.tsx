@@ -407,7 +407,7 @@ export function HotkeyEngine() {
       icon={<History className="size-4" />}
       badge={formatHotkeyLabel("Ctrl+Tab")}
     >
-      <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+      <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
         {recentScreens.map((sc, idx) => (
           <button
             key={sc.path}
@@ -418,8 +418,8 @@ export function HotkeyEngine() {
             }}
             className={`flex w-full items-center justify-between px-3 py-2 text-left text-[12px] transition-colors ${
               idx === switcherIdx
-                ? "bg-[var(--accent-blue)] text-white"
-                : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                ? "bg-[var(--color-primary)] text-white"
+                : "text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
             }`}
           >
             <span className="truncate font-medium">{sc.label}</span>

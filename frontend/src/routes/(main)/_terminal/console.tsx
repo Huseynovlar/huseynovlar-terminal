@@ -404,7 +404,7 @@ function ConsolePage() {
               type="button"
               onClick={() => void handleExportSessionMd()}
               disabled={feed.length === 0}
-              className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-45"
+              className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] disabled:opacity-45"
             >
               <Download className="size-3.5" />
               <span>Экспорт MD</span>
@@ -412,7 +412,7 @@ function ConsolePage() {
             <button
               type="button"
               onClick={() => setRefOpen((v) => !v)}
-              className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
             >
               {refOpen ? <PanelRightClose className="size-3.5" /> : <PanelRightOpen className="size-3.5" />}
               <span>Справочник</span>
@@ -425,24 +425,24 @@ function ConsolePage() {
         {/* LEFT: INTERACTIVE REPL */}
         <div className={`flex min-h-0 flex-col gap-2 ${refOpen ? "lg:col-span-8" : "lg:col-span-12"}`}>
           {/* Macro Bar */}
-          <div className="flex flex-wrap items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
-            <span className="mr-1 font-mono text-[10px] font-semibold uppercase text-[var(--text-muted)]">Макросы:</span>
+          <div className="flex flex-wrap items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
+            <span className="mr-1 font-mono text-[10px] font-semibold uppercase text-[var(--text-secondary)]">Макросы:</span>
             {macros.map((m) => (
-              <div key={m.id} className="inline-flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
+              <div key={m.id} className="inline-flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)]">
                 <button
                   type="button"
                   onClick={() => void runCommand(m.alias)}
                   title={`${m.title}: ${m.commands.join(" → ")}`}
-                  className="ht-pressable inline-flex h-6 items-center gap-1 px-2 font-mono text-[11px] font-semibold text-[var(--text-primary)] hover:text-[var(--accent-blue)]"
+                  className="ht-pressable inline-flex h-6 items-center gap-1 px-2 font-mono text-[11px] font-semibold text-[var(--text-primary)] hover:text-[var(--color-primary)]"
                 >
-                  <Play className="size-2.5 text-[var(--bull)]" />
+                  <Play className="size-2.5 text-[var(--color-profit)]" />
                   <span>{m.alias}</span>
                 </button>
                 {!m.builtin ? (
                   <button
                     type="button"
                     onClick={() => void handleDeleteMacro(m.id)}
-                    className="px-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                    className="px-1 text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                     title="Удалить макрос"
                   >
                     <Trash2 className="size-3" />
@@ -453,7 +453,7 @@ function ConsolePage() {
             <button
               type="button"
               onClick={() => setMacroModalOpen(true)}
-              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-dashed border-[var(--border-strong)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-dashed border-[var(--border-active)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
             >
               <Plus className="size-3" />
               <span>Новый макрос</span>
@@ -461,21 +461,21 @@ function ConsolePage() {
           </div>
 
           {/* Command Prompt Input */}
-          <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 py-1.5">
-            <TerminalIcon className="size-4 shrink-0 text-[var(--accent-blue)]" />
+          <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+            <TerminalIcon className="size-4 shrink-0 text-[var(--color-primary)]" />
             <input
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Введите команду (напр. MORNING, DIV SCHD, DCF AAPL, COMEX, OVERLAP SPY QQQ, GEX BTC, AI …) — Tab автодополнение, ↑/↓ история"
-              className="h-7 flex-1 bg-transparent font-mono text-[12.5px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+              className="h-[var(--control-sm)] flex-1 bg-transparent font-mono text-[12.5px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]"
             />
             <button
               type="button"
               disabled={running || !input.trim()}
               onClick={() => void runCommand(input)}
-              className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 font-mono text-[11px] font-semibold text-white disabled:opacity-45"
+              className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 font-mono text-[11px] font-semibold text-white disabled:opacity-45"
             >
               <Play className="size-3" />
               <span>Выполнить</span>
@@ -485,12 +485,12 @@ function ConsolePage() {
           {/* Output Feed */}
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
             {sortedFeed.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6 text-center">
-                <TerminalIcon className="mb-2 size-7 text-[var(--text-muted)]" />
+              <div className="flex h-full flex-col items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center">
+                <TerminalIcon className="mb-2 size-7 text-[var(--text-secondary)]" />
                 <div className="font-mono text-[12.5px] font-semibold text-[var(--text-primary)]">
                   Huseynovlar Terminal Console — Готова к вводу
                 </div>
-                <p className="mt-1 max-w-md text-[11.5px] text-[var(--text-muted)]">
+                <p className="mt-1 max-w-md text-[11.5px] text-[var(--text-secondary)]">
                   Запустите макрос <b>MORNING</b> или введите команду: <code>DIV SCHD</code>, <code>DCF AAPL</code>,{" "}
                   <code>COMEX</code>, <code>FEDWATCH</code>, <code>OVERLAP SPY QQQ</code>, <code>ROBOTS</code>.
                 </p>
@@ -517,14 +517,14 @@ function ConsolePage() {
                       }),
                     )
                   }
-                  className={`ht-console-card-enter space-y-2 rounded-[4px] border bg-[var(--bg-panel)] p-3 ${
-                    blk.pinned ? "border-[var(--accent-blue)]" : "border-[var(--border-subtle)]"
+                  className={`ht-console-card-enter space-y-2 rounded-[4px] border bg-[var(--bg-surface)] p-3 ${
+                    blk.pinned ? "border-[var(--color-primary)]" : "border-[var(--border-subtle)]"
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-[10.5px] text-[var(--text-muted)]">{blk.timestamp}</span>
-                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-[var(--accent-blue)]">
+                      <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">{blk.timestamp}</span>
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-[var(--color-primary)]">
                         &gt; {blk.command}
                       </span>
                       <span className="text-[12px] font-semibold text-[var(--text-primary)]">{blk.title}</span>
@@ -534,7 +534,7 @@ function ConsolePage() {
                         <button
                           type="button"
                           onClick={() => void navigate({ to: blk.route as never })}
-                          className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                          className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                         >
                           <span>Открыть в полном разделе</span>
                           <ExternalLink className="size-3" />
@@ -547,7 +547,7 @@ function ConsolePage() {
                           soundEngine.play("levelClick");
                           notify.success("Скопировано");
                         }}
-                        className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         title="Копировать"
                       >
                         <Copy className="size-3" />
@@ -555,7 +555,7 @@ function ConsolePage() {
                       <button
                         type="button"
                         onClick={() => void handleSaveToNotes(blk)}
-                        className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         title="Сохранить в заметку (Research Notes)"
                       >
                         <BookmarkPlus className="size-3" />
@@ -563,7 +563,7 @@ function ConsolePage() {
                       <button
                         type="button"
                         onClick={() => notify.info("Telegram", "Вывод подготовлен для отправки в Telegram-бот")}
-                        className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         title="Отправить в Telegram"
                       >
                         <Send className="size-3" />
@@ -575,8 +575,8 @@ function ConsolePage() {
                         }
                         className={`ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border px-1.5 text-[10.5px] ${
                           blk.pinned
-                            ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                            ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                         }`}
                         title="Закрепить"
                       >
@@ -588,16 +588,16 @@ function ConsolePage() {
                   {blk.metrics ? (
                     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                       {blk.metrics.map((m) => (
-                        <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5">
-                          <div className="text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                        <div key={m.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5">
+                          <div className="text-[10px] text-[var(--text-secondary)]">{m.label}</div>
                           <div
                             className={`font-mono text-[12.5px] font-semibold tabular-nums ${
                               m.tone === "bull"
-                                ? "text-[var(--bull)]"
+                                ? "text-[var(--color-profit)]"
                                 : m.tone === "bear"
-                                  ? "text-[var(--bear)]"
+                                  ? "text-[var(--color-loss)]"
                                   : m.tone === "amber"
-                                    ? "text-[var(--accent-amber)]"
+                                    ? "text-[var(--color-warning)]"
                                     : "text-[var(--text-primary)]"
                             }`}
                           >
@@ -683,36 +683,36 @@ function ConsolePage() {
 
         {/* RIGHT: COLLAPSIBLE COMMAND REFERENCE */}
         {refOpen ? (
-          <div className="flex min-h-0 flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5 lg:col-span-4">
+          <div className="flex min-h-0 flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 lg:col-span-4">
             <div className="mb-2 flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
               <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--text-primary)]">
-                <BookOpen className="size-3.5 text-[var(--accent-blue)]" />
+                <BookOpen className="size-3.5 text-[var(--color-primary)]" />
                 <span>Справочник команд (6 категорий)</span>
               </div>
               <button
                 type="button"
                 onClick={() => setRefOpen(false)}
                 title="Скрыть справочник"
-                className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 <X className="size-3.5" />
               </button>
             </div>
 
             <div className="relative mb-2">
-              <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+              <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
               <input
                 value={refQuery}
                 onChange={(e) => setRefQuery(e.target.value)}
                 placeholder="Поиск по командам и примерам…"
-                className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-7 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               />
             </div>
 
             <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
               {filteredRef.map((cat) => (
                 <div key={cat.category} className="space-y-1">
-                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                     {cat.category}
                   </div>
                   {cat.commands.map((c) => {
@@ -740,11 +740,11 @@ function ConsolePage() {
                             void runCommand(c.example);
                           }
                         }}
-                        className="ht-pressable group block w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-left transition-colors hover:border-[var(--accent-blue)] hover:bg-[var(--bg-elevated)]"
+                        className="ht-pressable group block w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 text-left transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--bg-toolbar)]"
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className="font-mono text-[11px] font-bold text-[var(--accent-blue)]">{c.syntax}</span>
-                          <span className="font-mono text-[9.5px] text-[var(--text-muted)] group-hover:text-[var(--text-primary)]">
+                          <span className="font-mono text-[11px] font-bold text-[var(--color-primary)]">{c.syntax}</span>
+                          <span className="font-mono text-[9.5px] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">
                             {hasParam ? "Шаблон →" : "Запуск ↵"}
                           </span>
                         </div>
@@ -770,7 +770,7 @@ function ConsolePage() {
                 value={macroAlias}
                 onChange={(e) => setMacroAlias(e.target.value.toUpperCase())}
                 placeholder="MY_MORNING"
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] uppercase"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] uppercase"
               />
             </label>
             <label className="space-y-1">
@@ -779,7 +779,7 @@ function ConsolePage() {
                 value={macroTitle}
                 onChange={(e) => setMacroTitle(e.target.value)}
                 placeholder="Мой утренний чеклист"
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[12px]"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px]"
               />
             </label>
           </div>
@@ -790,20 +790,20 @@ function ConsolePage() {
               required
               value={macroCommandsText}
               onChange={(e) => setMacroCommandsText(e.target.value)}
-              className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2 font-mono text-[12px]"
+              className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 font-mono text-[12px]"
             />
           </label>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setMacroModalOpen(false)}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px]"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-[12px]"
             >
               Отмена
             </button>
             <button
               type="submit"
-              className="h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3.5 text-[12px] font-medium text-white"
+              className="h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3.5 text-[12px] font-medium text-white"
             >
               Сохранить макрос
             </button>

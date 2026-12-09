@@ -557,18 +557,18 @@ function CalculatorsPage() {
             <button
               type="button"
               onClick={() => copyResult("header", activeSummaryText)}
-              className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
             >
-              {copiedId === "header" ? <Check className="ht-copy-morph size-3.5 text-[var(--bull)]" /> : <Copy className="size-3.5" />}
+              {copiedId === "header" ? <Check className="ht-copy-morph size-3.5 text-[var(--color-profit)]" /> : <Copy className="size-3.5" />}
               <span>{copiedId === "header" ? "Скопировано" : "Копировать расчёт"}</span>
             </button>
             <button
               type="button"
               disabled={presetBusy}
               onClick={() => void savePreset()}
-              className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-50"
+              className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] disabled:opacity-50"
             >
-              <Bookmark className="size-3.5 text-[var(--accent-blue)]" />
+              <Bookmark className="size-3.5 text-[var(--color-primary)]" />
               <span>Сохранить пресет</span>
             </button>
           </div>
@@ -576,7 +576,7 @@ function CalculatorsPage() {
       />
 
       {/* 8-Calculator Selector Bar */}
-      <div className="flex flex-wrap gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+      <div className="flex flex-wrap gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
         {TABS.map((t) => {
           const Icon = t.icon;
           const active = search.tab === t.id;
@@ -585,10 +585,10 @@ function CalculatorsPage() {
               key={t.id}
               type="button"
               onClick={() => void navigate({ to: "/calculators", search: { tab: t.id }, replace: true })}
-              className={`ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2 text-[11px] font-medium ${
+              className={`ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border px-2 text-[11px] font-medium ${
                 active
-                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                  : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                  : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Icon className="size-3.5" />
@@ -599,18 +599,18 @@ function CalculatorsPage() {
       </div>
 
       {/* Server-persisted «Мои пресеты» panel (PostgreSQL calculator_presets) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
             Мои пресеты ({presets.length}):
           </span>
           {presets.length === 0 ? (
-            <span className="text-[11px] text-[var(--text-muted)]">Нет сохранённых пресетов для этого калькулятора</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">Нет сохранённых пресетов для этого калькулятора</span>
           ) : (
             presets.map((p) => (
               <div
                 key={p.id}
-                className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px]"
+                className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-0.5 text-[11px]"
               >
                 {editingPresetId === p.id ? (
                   <>
@@ -618,13 +618,13 @@ function CalculatorsPage() {
                       type="text"
                       value={editingPresetName}
                       onChange={(e) => setEditingPresetName(e.target.value)}
-                      className="h-5 w-28 rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-1 text-[11px] text-[var(--text-primary)] outline-none"
+                      className="h-5 w-28 rounded-[2px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-1 text-[11px] text-[var(--text-primary)] outline-none"
                     />
                     <button
                       type="button"
                       disabled={presetBusy}
                       onClick={() => void updatePreset(p.id, editingPresetName, true)}
-                      className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--bull)] hover:underline"
+                      className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--color-profit)] hover:underline"
                       title="Сохранить имя и текущие значения полей"
                     >
                       <Save className="size-3" />
@@ -635,7 +635,7 @@ function CalculatorsPage() {
                     <button
                       type="button"
                       onClick={() => applyPresetParams(p)}
-                      className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-blue)]"
+                      className="font-medium text-[var(--text-primary)] hover:text-[var(--color-primary)]"
                       title="Применить пресет"
                     >
                       {p.name}
@@ -646,7 +646,7 @@ function CalculatorsPage() {
                         setEditingPresetId(p.id);
                         setEditingPresetName(p.name);
                       }}
-                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       title="Переименовать / перезаписать текущими полями"
                     >
                       <Pencil className="size-3" />
@@ -655,7 +655,7 @@ function CalculatorsPage() {
                       type="button"
                       disabled={presetBusy}
                       onClick={() => void deletePreset(p.id, p.name)}
-                      className="text-[var(--text-muted)] hover:text-[var(--bear)]"
+                      className="text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                       title="Удалить пресет"
                     >
                       <Trash2 className="size-3" />
@@ -679,12 +679,12 @@ function CalculatorsPage() {
             value={presetNameInput}
             onChange={(e) => setPresetNameInput(e.target.value)}
             placeholder="Название пресета…"
-            className="h-6 w-40 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+            className="h-6 w-40 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
           />
           <button
             type="submit"
             disabled={presetBusy}
-            className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2 text-[11px] font-medium text-white disabled:opacity-50"
+            className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2 text-[11px] font-medium text-white disabled:opacity-50"
           >
             <Bookmark className="size-3" />
             <span>Сохранить</span>
@@ -695,9 +695,9 @@ function CalculatorsPage() {
       {/* 1. MT5 Position Size & Risk */}
       {search.tab === "mt5" ? (
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-          <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+          <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
             <div className="col-span-2">
-              <span className="mb-1 block text-[10.5px] text-[var(--text-muted)]">Счёт MT5 (авто-подстановка баланса USC ÷ 100)</span>
+              <span className="mb-1 block text-[10.5px] text-[var(--text-secondary)]">Счёт MT5 (авто-подстановка баланса USC ÷ 100)</span>
               <DropSelect
                 value={mt5AccountId}
                 onValueChange={(val) => {
@@ -715,53 +715,53 @@ function CalculatorsPage() {
               />
             </div>
             <label className="space-y-0.5">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Баланс ({mt5Currency})</span>
-              <input type="number" value={mt5Balance} onChange={(e) => setMt5Balance(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" />
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Баланс ({mt5Currency})</span>
+              <input type="number" value={mt5Balance} onChange={(e) => setMt5Balance(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" />
             </label>
             <div className="space-y-0.5">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Валюта счёта</span>
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Валюта счёта</span>
               <div className="flex gap-1">
                 {(["USD", "USC"] as const).map((c) => (
-                  <button key={c} type="button" onClick={() => setMt5Currency(c)} className={`h-7 flex-1 rounded-[4px] border font-mono text-[11px] ${mt5Currency === c ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white" : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]"}`}>{c}</button>
+                  <button key={c} type="button" onClick={() => setMt5Currency(c)} className={`h-[var(--control-sm)] flex-1 rounded-[4px] border font-mono text-[11px] ${mt5Currency === c ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white" : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)]"}`}>{c}</button>
                 ))}
               </div>
             </div>
             <label className="space-y-0.5">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Тикер</span>
-              <input value={mt5Symbol} onChange={(e) => setMt5Symbol(e.target.value.toUpperCase())} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" />
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Тикер</span>
+              <input value={mt5Symbol} onChange={(e) => setMt5Symbol(e.target.value.toUpperCase())} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" />
             </label>
             <label className="space-y-0.5">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Риск на сделку (%)</span>
-              <input type="number" step="0.25" value={mt5RiskPct} onChange={(e) => setMt5RiskPct(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" />
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Риск на сделку (%)</span>
+              <input type="number" step="0.25" value={mt5RiskPct} onChange={(e) => setMt5RiskPct(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" />
             </label>
             <label className="space-y-0.5">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Цена входа</span>
-              <input type="number" step="0.1" value={mt5Entry} onChange={(e) => setMt5Entry(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" />
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Цена входа</span>
+              <input type="number" step="0.1" value={mt5Entry} onChange={(e) => setMt5Entry(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" />
             </label>
             <label className="space-y-0.5">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Stop Loss</span>
-              <input type="number" step="0.1" value={mt5Sl} onChange={(e) => setMt5Sl(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" />
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Stop Loss</span>
+              <input type="number" step="0.1" value={mt5Sl} onChange={(e) => setMt5Sl(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" />
             </label>
             <label className="space-y-0.5">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Take Profit</span>
-              <input type="number" step="0.1" value={mt5Tp} onChange={(e) => setMt5Tp(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" />
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Take Profit</span>
+              <input type="number" step="0.1" value={mt5Tp} onChange={(e) => setMt5Tp(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" />
             </label>
             <label className="space-y-0.5">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Плечо (1:N)</span>
-              <input type="number" value={mt5Leverage} onChange={(e) => setMt5Leverage(Math.max(1, Number(e.target.value) || 1))} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" />
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Плечо (1:N)</span>
+              <input type="number" value={mt5Leverage} onChange={(e) => setMt5Leverage(Math.max(1, Number(e.target.value) || 1))} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" />
             </label>
           </div>
           <div className="flex flex-col gap-2 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px]">
               <span className="font-medium text-[var(--text-primary)]">
                 Результат расчёта · <span className="font-mono">{mt5Symbol}</span>
               </span>
               {mt5AccountId === "manual" ? (
-                <span className="rounded-[2px] border border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-amber)]">
+                <span className="rounded-[2px] border border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-warning)]">
                   Ручной сценарий · баланс и цены заданы вручную
                 </span>
               ) : (
-                <span className="rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--bull)]">
+                <span className="rounded-[2px] border border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-profit)]">
                   Счёт MT5 · шаг лота {mt5Calc.lotStep}
                 </span>
               )}
@@ -769,22 +769,22 @@ function CalculatorsPage() {
 
             {/* Primary Hero Pair: Calculated Volume & Actual Monetary Risk */}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div className="rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-panel)] p-3.5">
-                <div className="text-[11px] font-medium text-[var(--text-muted)]">Расчётный объём</div>
-                <div className="mt-1 font-mono text-[26px] font-bold leading-tight text-[var(--accent-blue)] tabular-nums">
+              <div className="rounded-[4px] border border-[var(--color-primary)]/50 bg-[var(--bg-surface)] p-3.5">
+                <div className="text-[11px] font-medium text-[var(--text-secondary)]">Расчётный объём</div>
+                <div className="mt-1 font-mono text-[26px] font-bold leading-tight text-[var(--color-primary)] tabular-nums">
                   {mt5Calc.lots.toFixed(2)} <span className="text-[13px] font-semibold text-[var(--text-secondary)]">lot</span>
                 </div>
-                <div className="mt-1 font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                <div className="mt-1 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
                   До округления: {mt5Calc.rawLots.toFixed(4)} · шаг брокера {mt5Calc.lotStep}
                 </div>
               </div>
 
-              <div className="rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bg-panel)] p-3.5">
-                <div className="text-[11px] font-medium text-[var(--text-muted)]">Фактический денежный риск</div>
-                <div className="mt-1 font-mono text-[26px] font-bold leading-tight text-[var(--bear)] tabular-nums">
+              <div className="rounded-[4px] border border-[var(--color-loss)]/40 bg-[var(--bg-surface)] p-3.5">
+                <div className="text-[11px] font-medium text-[var(--text-secondary)]">Фактический денежный риск</div>
+                <div className="mt-1 font-mono text-[26px] font-bold leading-tight text-[var(--color-loss)] tabular-nums">
                   {formatUsd(mt5Calc.riskUsd)}
                 </div>
-                <div className="mt-1 font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                <div className="mt-1 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
                   {mt5Calc.actualRiskPct.toFixed(2)}% от баланса (целевой: {formatUsd(mt5Calc.targetRiskUsd)})
                 </div>
               </div>
@@ -793,13 +793,13 @@ function CalculatorsPage() {
             {/* Secondary Metrics */}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[
-                { label: "Потенциал TP ($)", val: formatUsd(mt5Calc.rewardUsd), cls: "text-[var(--bull)]" },
+                { label: "Потенциал TP ($)", val: formatUsd(mt5Calc.rewardUsd), cls: "text-[var(--color-profit)]" },
                 { label: "Соотношение R:R", val: `1 : ${mt5Calc.rr.toFixed(2)}`, cls: "text-[var(--text-primary)]" },
                 { label: "Требуемая маржа", val: formatUsd(mt5Calc.marginUsd), cls: "text-[var(--text-primary)]" },
                 { label: "Баланс (USD)", val: formatUsd(mt5Calc.balUsd), cls: "text-[var(--text-secondary)]" },
               ].map((k) => (
-                <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                  <div className="text-[10px] text-[var(--text-muted)]">{k.label}</div>
+                <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                  <div className="text-[10px] text-[var(--text-secondary)]">{k.label}</div>
                   <div className={`mt-0.5 font-mono text-[14px] font-semibold tabular-nums ${k.cls}`}>{k.val}</div>
                 </div>
               ))}
@@ -811,22 +811,22 @@ function CalculatorsPage() {
       {/* 2. Quick Dividend / DRIP */}
       {search.tab === "dividend" ? (
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-          <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Капитал ($)</span><input type="number" value={divCap} onChange={(e) => setDivCap(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Yield (%)</span><input type="number" step="0.1" value={divYield} onChange={(e) => setDivYield(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Налог (%)</span><input type="number" value={divTax} onChange={(e) => setDivTax(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Рост див. (%/год)</span><input type="number" step="0.5" value={divGrowth} onChange={(e) => setDivGrowth(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="col-span-2 space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Горизонт ({divYears} лет)</span><input type="range" min={1} max={30} value={divYears} onChange={(e) => setDivYears(Number(e.target.value))} className="w-full accent-[var(--accent-blue)]" /></label>
-            <button type="button" onClick={() => void navigate({ to: "/dividends", search: { tab: "calc" } as never })} className="ht-pressable col-span-2 inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] text-[11.5px] font-medium text-white">
+          <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Капитал ($)</span><input type="number" value={divCap} onChange={(e) => setDivCap(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Yield (%)</span><input type="number" step="0.1" value={divYield} onChange={(e) => setDivYield(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Налог (%)</span><input type="number" value={divTax} onChange={(e) => setDivTax(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Рост див. (%/год)</span><input type="number" step="0.5" value={divGrowth} onChange={(e) => setDivGrowth(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="col-span-2 space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Горизонт ({divYears} лет)</span><input type="range" min={1} max={30} value={divYears} onChange={(e) => setDivYears(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" /></label>
+            <button type="button" onClick={() => void navigate({ to: "/dividends", search: { tab: "calc" } as never })} className="ht-pressable col-span-2 inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] text-[11.5px] font-medium text-white">
               <span>Открыть полный дивидендный терминал (/dividends)</span>
               <ExternalLink className="size-3.5" />
             </button>
           </div>
           <div className="grid grid-cols-2 gap-2 lg:col-span-7">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Доход в месяц (чистыми)</div><div className="font-mono text-[18px] font-bold text-[var(--bull)]">{formatUsd(divCalc.monthlyNet)}</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Доход в год (чистыми)</div><div className="font-mono text-[18px] font-bold text-[var(--bull)]">{formatUsd(divCalc.annualNet)}</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Капитал через {divYears} лет (DRIP)</div><div className="font-mono text-[18px] font-bold text-[var(--text-primary)]">{formatUsd(divCalc.capDrip)}</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Чистый доход в год через {divYears} лет</div><div className="font-mono text-[18px] font-bold text-[var(--accent-blue)]">{formatUsd(divCalc.futureAnnualNet)}</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Доход в месяц (чистыми)</div><div className="font-mono text-[18px] font-bold text-[var(--color-profit)]">{formatUsd(divCalc.monthlyNet)}</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Доход в год (чистыми)</div><div className="font-mono text-[18px] font-bold text-[var(--color-profit)]">{formatUsd(divCalc.annualNet)}</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Капитал через {divYears} лет (DRIP)</div><div className="font-mono text-[18px] font-bold text-[var(--text-primary)]">{formatUsd(divCalc.capDrip)}</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Чистый доход в год через {divYears} лет</div><div className="font-mono text-[18px] font-bold text-[var(--color-primary)]">{formatUsd(divCalc.futureAnnualNet)}</div></div>
           </div>
         </div>
       ) : null}
@@ -834,20 +834,20 @@ function CalculatorsPage() {
       {/* 3. Compound Interest / DCA / CPI */}
       {search.tab === "compound" ? (
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-          <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-4">
-            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Стартовый капитал ($)</span><input type="number" value={compStart} onChange={(e) => setCompStart(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Ежемесячный взнос DCA ($)</span><input type="number" value={compMonthly} onChange={(e) => setCompMonthly(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Доходность (%/год)</span><input type="number" step="0.5" value={compRate} onChange={(e) => setCompRate(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Инфляция FRED CPI (%/год)</span><input type="number" step="0.1" value={cpiPct} onChange={(e) => setCpiPct(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Срок ({compYears} лет)</span><input type="range" min={1} max={35} value={compYears} onChange={(e) => setCompYears(Number(e.target.value))} className="w-full accent-[var(--accent-blue)]" /></label>
+          <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-4">
+            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Стартовый капитал ($)</span><input type="number" value={compStart} onChange={(e) => setCompStart(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Ежемесячный взнос DCA ($)</span><input type="number" value={compMonthly} onChange={(e) => setCompMonthly(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Доходность (%/год)</span><input type="number" step="0.5" value={compRate} onChange={(e) => setCompRate(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Инфляция FRED CPI (%/год)</span><input type="number" step="0.1" value={cpiPct} onChange={(e) => setCpiPct(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Срок ({compYears} лет)</span><input type="range" min={1} max={35} value={compYears} onChange={(e) => setCompYears(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" /></label>
           </div>
           <div className="space-y-2 lg:col-span-8">
             <div className="grid grid-cols-3 gap-1.5">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5"><div className="text-[10px] text-[var(--text-muted)]">Номинальный капитал</div><div className="font-mono text-[16px] font-bold text-[var(--bull)]">{formatUsd(compCalc.last.nominal)}</div></div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5"><div className="text-[10px] text-[var(--text-muted)]">Реальный (с учётом CPI)</div><div className="font-mono text-[16px] font-bold text-[var(--accent-blue)]">{formatUsd(compCalc.last.real)}</div></div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5"><div className="text-[10px] text-[var(--text-muted)]">Всего внесено</div><div className="font-mono text-[16px] font-bold text-[var(--text-primary)]">{formatUsd(compCalc.last.contributed)}</div></div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"><div className="text-[10px] text-[var(--text-secondary)]">Номинальный капитал</div><div className="font-mono text-[16px] font-bold text-[var(--color-profit)]">{formatUsd(compCalc.last.nominal)}</div></div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"><div className="text-[10px] text-[var(--text-secondary)]">Реальный (с учётом CPI)</div><div className="font-mono text-[16px] font-bold text-[var(--color-primary)]">{formatUsd(compCalc.last.real)}</div></div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"><div className="text-[10px] text-[var(--text-secondary)]">Всего внесено</div><div className="font-mono text-[16px] font-bold text-[var(--text-primary)]">{formatUsd(compCalc.last.contributed)}</div></div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
               <EChartBox
                 height={240}
                 option={{
@@ -870,21 +870,21 @@ function CalculatorsPage() {
       {/* 4. Dollar-Neutral Stat-Arb */}
       {search.tab === "neutral" ? (
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-          <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
-            <label className="col-span-2 space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Общий капитал пары ($)</span><input type="number" value={dnCapital} onChange={(e) => setDnCapital(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Цена Ноги A ($)</span><input type="number" value={dnPriceA} onChange={(e) => setDnPriceA(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Цена Ноги B ($)</span><input type="number" value={dnPriceB} onChange={(e) => setDnPriceB(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Hedge Ratio (β)</span><input type="number" step="0.05" value={dnBeta} onChange={(e) => setDnBeta(Number(e.target.value) || 0.1)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
+          <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
+            <label className="col-span-2 space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Общий капитал пары ($)</span><input type="number" value={dnCapital} onChange={(e) => setDnCapital(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Цена Ноги A ($)</span><input type="number" value={dnPriceA} onChange={(e) => setDnPriceA(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Цена Ноги B ($)</span><input type="number" value={dnPriceB} onChange={(e) => setDnPriceB(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Hedge Ratio (β)</span><input type="number" step="0.05" value={dnBeta} onChange={(e) => setDnBeta(Number(e.target.value) || 0.1)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
             <div className="grid grid-cols-2 gap-1">
-              <label className="space-y-0.5"><span className="text-[10px] text-[var(--text-muted)]">Vol A %</span><input type="number" value={dnVolA} onChange={(e) => setDnVolA(Number(e.target.value) || 1)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 font-mono text-[11px]" /></label>
-              <label className="space-y-0.5"><span className="text-[10px] text-[var(--text-muted)]">Vol B %</span><input type="number" value={dnVolB} onChange={(e) => setDnVolB(Number(e.target.value) || 1)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 font-mono text-[11px]" /></label>
+              <label className="space-y-0.5"><span className="text-[10px] text-[var(--text-secondary)]">Vol A %</span><input type="number" value={dnVolA} onChange={(e) => setDnVolA(Number(e.target.value) || 1)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 font-mono text-[11px]" /></label>
+              <label className="space-y-0.5"><span className="text-[10px] text-[var(--text-secondary)]">Vol B %</span><input type="number" value={dnVolB} onChange={(e) => setDnVolB(Number(e.target.value) || 1)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 font-mono text-[11px]" /></label>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2 lg:col-span-7">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Нога A (Beta-Neutral)</div><div className="font-mono text-[16px] font-bold text-[var(--bull)]">{formatUsd(dnCalc.legAUsd)}</div><div className="font-mono text-[11px] text-[var(--text-muted)]">{dnCalc.qtyA.toFixed(2)} ед.</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Нога B (Beta-Neutral)</div><div className="font-mono text-[16px] font-bold text-[var(--bear)]">{formatUsd(dnCalc.legBUsd)}</div><div className="font-mono text-[11px] text-[var(--text-muted)]">{dnCalc.qtyB.toFixed(2)} ед.</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Нога A (Vol-Adjusted)</div><div className="font-mono text-[16px] font-bold text-[var(--text-primary)]">{formatUsd(dnCalc.volAdjAUsd)}</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Нога B (Vol-Adjusted)</div><div className="font-mono text-[16px] font-bold text-[var(--text-primary)]">{formatUsd(dnCalc.volAdjBUsd)}</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Нога A (Beta-Neutral)</div><div className="font-mono text-[16px] font-bold text-[var(--color-profit)]">{formatUsd(dnCalc.legAUsd)}</div><div className="font-mono text-[11px] text-[var(--text-secondary)]">{dnCalc.qtyA.toFixed(2)} ед.</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Нога B (Beta-Neutral)</div><div className="font-mono text-[16px] font-bold text-[var(--color-loss)]">{formatUsd(dnCalc.legBUsd)}</div><div className="font-mono text-[11px] text-[var(--text-secondary)]">{dnCalc.qtyB.toFixed(2)} ед.</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Нога A (Vol-Adjusted)</div><div className="font-mono text-[16px] font-bold text-[var(--text-primary)]">{formatUsd(dnCalc.volAdjAUsd)}</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Нога B (Vol-Adjusted)</div><div className="font-mono text-[16px] font-bold text-[var(--text-primary)]">{formatUsd(dnCalc.volAdjBUsd)}</div></div>
           </div>
         </div>
       ) : null}
@@ -892,16 +892,16 @@ function CalculatorsPage() {
       {/* 5. Kelly / Half-Kelly & Risk of Ruin */}
       {search.tab === "kelly" ? (
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-          <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
-            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Win Rate (%)</span><input type="number" step="1" value={kellyWinRate} onChange={(e) => setKellyWinRate(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Avg Win / Avg Loss (Payoff Ratio)</span><input type="number" step="0.1" value={kellyPayoff} onChange={(e) => setKellyPayoff(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Порог просадки / Ruin DD (%)</span><input type="number" step="1" value={kellyDdLimit} onChange={(e) => setKellyDdLimit(Number(e.target.value) || 1)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
+          <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
+            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Win Rate (%)</span><input type="number" step="1" value={kellyWinRate} onChange={(e) => setKellyWinRate(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Avg Win / Avg Loss (Payoff Ratio)</span><input type="number" step="0.1" value={kellyPayoff} onChange={(e) => setKellyPayoff(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="block space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Порог просадки / Ruin DD (%)</span><input type="number" step="1" value={kellyDdLimit} onChange={(e) => setKellyDdLimit(Number(e.target.value) || 1)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
           </div>
           <div className="grid grid-cols-2 gap-2 lg:col-span-7">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Full Kelly (%)</div><div className="font-mono text-[18px] font-bold text-[var(--accent-amber)]">{kellyCalc.fullKelly.toFixed(2)}%</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Half-Kelly (Рекомендуемо)</div><div className="font-mono text-[18px] font-bold text-[var(--bull)]">{kellyCalc.halfKelly.toFixed(2)}%</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Quarter-Kelly (Консерв.)</div><div className="font-mono text-[18px] font-bold text-[var(--accent-blue)]">{kellyCalc.quarterKelly.toFixed(2)}%</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Risk of Ruin (вероятность DD {kellyDdLimit}%)</div><div className={`font-mono text-[18px] font-bold ${kellyCalc.rorPct > 5 ? "text-[var(--bear)]" : "text-[var(--bull)]"}`}>{kellyCalc.rorPct.toFixed(2)}%</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Full Kelly (%)</div><div className="font-mono text-[18px] font-bold text-[var(--color-warning)]">{kellyCalc.fullKelly.toFixed(2)}%</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Half-Kelly (Рекомендуемо)</div><div className="font-mono text-[18px] font-bold text-[var(--color-profit)]">{kellyCalc.halfKelly.toFixed(2)}%</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Quarter-Kelly (Консерв.)</div><div className="font-mono text-[18px] font-bold text-[var(--color-primary)]">{kellyCalc.quarterKelly.toFixed(2)}%</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Risk of Ruin (вероятность DD {kellyDdLimit}%)</div><div className={`font-mono text-[18px] font-bold ${kellyCalc.rorPct > 5 ? "text-[var(--color-loss)]" : "text-[var(--color-profit)]"}`}>{kellyCalc.rorPct.toFixed(2)}%</div></div>
           </div>
         </div>
       ) : null}
@@ -909,42 +909,42 @@ function CalculatorsPage() {
       {/* 6. Crypto Futures Margin & Liquidation */}
       {search.tab === "crypto" ? (
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-          <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+          <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
             <div className="flex gap-1">
               {(["LONG", "SHORT"] as const).map((s) => (
-                <button key={s} type="button" onClick={() => setCrSide(s)} className={`h-7 flex-1 rounded-[4px] border font-mono text-[11px] font-semibold ${crSide === s ? (s === "LONG" ? "border-[var(--bull)] bg-[var(--bull)] text-white" : "border-[var(--bear)] bg-[var(--bear)] text-white") : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]"}`}>{s}</button>
+                <button key={s} type="button" onClick={() => setCrSide(s)} className={`h-[var(--control-sm)] flex-1 rounded-[4px] border font-mono text-[11px] font-semibold ${crSide === s ? (s === "LONG" ? "border-[var(--color-profit)] bg-[var(--color-profit)] text-white" : "border-[var(--color-loss)] bg-[var(--color-loss)] text-white") : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)]"}`}>{s}</button>
               ))}
             </div>
             <div className="flex gap-1">
               {(["ISOLATED", "CROSS"] as const).map((m) => (
-                <button key={m} type="button" onClick={() => setCrMode(m)} className={`h-7 flex-1 rounded-[4px] border font-mono text-[11px] ${crMode === m ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white" : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]"}`}>{m}</button>
+                <button key={m} type="button" onClick={() => setCrMode(m)} className={`h-[var(--control-sm)] flex-1 rounded-[4px] border font-mono text-[11px] ${crMode === m ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white" : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)]"}`}>{m}</button>
               ))}
             </div>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Цена входа ($)</span><input type="number" value={crEntry} onChange={(e) => setCrEntry(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Целевая цена ($)</span><input type="number" value={crExit} onChange={(e) => setCrExit(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Маржа ($)</span><input type="number" value={crMargin} onChange={(e) => setCrMargin(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Плечо (x)</span><input type="number" min={1} max={125} value={crLev} onChange={(e) => setCrLev(Math.max(1, Number(e.target.value) || 1))} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="col-span-2 space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Комиссия Taker (%)</span><input type="number" step="0.01" value={crFeePct} onChange={(e) => setCrFeePct(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Цена входа ($)</span><input type="number" value={crEntry} onChange={(e) => setCrEntry(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Целевая цена ($)</span><input type="number" value={crExit} onChange={(e) => setCrExit(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Маржа ($)</span><input type="number" value={crMargin} onChange={(e) => setCrMargin(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Плечо (x)</span><input type="number" min={1} max={125} value={crLev} onChange={(e) => setCrLev(Math.max(1, Number(e.target.value) || 1))} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="col-span-2 space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Комиссия Taker (%)</span><input type="number" step="0.01" value={crFeePct} onChange={(e) => setCrFeePct(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
           </div>
           <div className="grid grid-cols-2 gap-2 lg:col-span-7">
-            <div className="rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Liquidation Price ($)</div><div className="font-mono text-[18px] font-bold text-[var(--bear)]">{formatUsd(crCalc.liqPrice)}</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Чистый PnL / ROE %</div><div className={`font-mono text-[18px] font-bold ${crCalc.netPnl >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>{formatUsd(crCalc.netPnl)} ({crCalc.roePct >= 0 ? "+" : ""}{crCalc.roePct.toFixed(1)}%)</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Объём позиции (Notional)</div><div className="font-mono text-[16px] font-bold text-[var(--text-primary)]">{formatUsd(crCalc.notional)} ({crCalc.qty.toFixed(4)})</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"><div className="text-[10.5px] text-[var(--text-muted)]">Комиссии (вход + выход)</div><div className="font-mono text-[16px] font-bold text-[var(--text-secondary)]">{formatUsd(crCalc.fees)}</div></div>
+            <div className="rounded-[4px] border border-[var(--color-loss)]/40 bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Liquidation Price ($)</div><div className="font-mono text-[18px] font-bold text-[var(--color-loss)]">{formatUsd(crCalc.liqPrice)}</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Чистый PnL / ROE %</div><div className={`font-mono text-[18px] font-bold ${crCalc.netPnl >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>{formatUsd(crCalc.netPnl)} ({crCalc.roePct >= 0 ? "+" : ""}{crCalc.roePct.toFixed(1)}%)</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Объём позиции (Notional)</div><div className="font-mono text-[16px] font-bold text-[var(--text-primary)]">{formatUsd(crCalc.notional)} ({crCalc.qty.toFixed(4)})</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[10.5px] text-[var(--text-secondary)]">Комиссии (вход + выход)</div><div className="font-mono text-[16px] font-bold text-[var(--text-secondary)]">{formatUsd(crCalc.fees)}</div></div>
           </div>
         </div>
       ) : null}
 
       {/* 7. Multi-Currency Converter (Frankfurter + Crypto) */}
       {search.tab === "fx" ? (
-        <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+        <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           <div className="flex flex-wrap items-end gap-2">
             <label className="space-y-0.5">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Сумма</span>
-              <input type="number" value={fxAmount} onChange={(e) => setFxAmount(Number(e.target.value) || 0)} className="h-8 w-44 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[13px] font-semibold" />
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Сумма</span>
+              <input type="number" value={fxAmount} onChange={(e) => setFxAmount(Number(e.target.value) || 0)} className="h-8 w-44 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-[13px] font-semibold" />
             </label>
             <div className="w-36">
-              <span className="mb-0.5 block text-[10.5px] text-[var(--text-muted)]">Базовая валюта</span>
+              <span className="mb-0.5 block text-[10.5px] text-[var(--text-secondary)]">Базовая валюта</span>
               <DropSelect
                 value={fxFrom}
                 onValueChange={setFxFrom}
@@ -954,8 +954,8 @@ function CalculatorsPage() {
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {fxConverted.map((row) => (
-              <div key={row.code} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                <div className="font-mono text-[10.5px] font-semibold text-[var(--text-muted)]">{row.code}</div>
+              <div key={row.code} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                <div className="font-mono text-[10.5px] font-semibold text-[var(--text-secondary)]">{row.code}</div>
                 <div className="font-mono text-[15px] font-bold text-[var(--text-primary)] tabular-nums">
                   {row.amount < 1 ? row.amount.toFixed(6) : row.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}
                 </div>
@@ -968,25 +968,25 @@ function CalculatorsPage() {
       {/* 8. Bond YTM, Modified Duration & US Treasury Ladder */}
       {search.tab === "bonds" ? (
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-          <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Номинал ($)</span><input type="number" value={bondFace} onChange={(e) => setBondFace(Number(e.target.value) || 100)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Рыночная цена ($)</span><input type="number" value={bondPrice} onChange={(e) => setBondPrice(Number(e.target.value) || 100)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Купон (% годовых)</span><input type="number" step="0.1" value={bondCouponPct} onChange={(e) => setBondCouponPct(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Лет до погашения</span><input type="number" min={1} max={30} value={bondYears} onChange={(e) => setBondYears(Math.max(1, Number(e.target.value) || 1))} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <label className="col-span-2 space-y-0.5"><span className="text-[10.5px] text-[var(--text-muted)]">Капитал «Лестницы US Treasuries» ($)</span><input type="number" step={5000} value={ladderCap} onChange={(e) => setLadderCap(Number(e.target.value) || 0)} className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]" /></label>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"><div className="text-[10px] text-[var(--text-muted)]">YTM (%)</div><div className="font-mono text-[15px] font-bold text-[var(--bull)]">{bondCalc.ytm.toFixed(2)}%</div></div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"><div className="text-[10px] text-[var(--text-muted)]">Mod. Duration</div><div className="font-mono text-[15px] font-bold text-[var(--accent-blue)]">{bondCalc.modDuration.toFixed(2)} лет</div></div>
+          <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Номинал ($)</span><input type="number" value={bondFace} onChange={(e) => setBondFace(Number(e.target.value) || 100)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Рыночная цена ($)</span><input type="number" value={bondPrice} onChange={(e) => setBondPrice(Number(e.target.value) || 100)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Купон (% годовых)</span><input type="number" step="0.1" value={bondCouponPct} onChange={(e) => setBondCouponPct(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Лет до погашения</span><input type="number" min={1} max={30} value={bondYears} onChange={(e) => setBondYears(Math.max(1, Number(e.target.value) || 1))} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <label className="col-span-2 space-y-0.5"><span className="text-[10.5px] text-[var(--text-secondary)]">Капитал «Лестницы US Treasuries» ($)</span><input type="number" step={5000} value={ladderCap} onChange={(e) => setLadderCap(Number(e.target.value) || 0)} className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]" /></label>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2"><div className="text-[10px] text-[var(--text-secondary)]">YTM (%)</div><div className="font-mono text-[15px] font-bold text-[var(--color-profit)]">{bondCalc.ytm.toFixed(2)}%</div></div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2"><div className="text-[10px] text-[var(--text-secondary)]">Mod. Duration</div><div className="font-mono text-[15px] font-bold text-[var(--color-primary)]">{bondCalc.modDuration.toFixed(2)} лет</div></div>
           </div>
 
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
+          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-7">
             <div className="mb-2 flex items-center justify-between text-[12px] font-semibold text-[var(--text-primary)]">
               <span>Лестница US Treasuries (3M / 6M / 1Y / 2Y / 5Y / 10Y)</span>
-              <span className="font-mono text-[11px] text-[var(--bull)]">
+              <span className="font-mono text-[11px] text-[var(--color-profit)]">
                 Ср. доходность {bondCalc.ladderAvgYield.toFixed(2)}% · {formatUsd(bondCalc.ladderAnnualIncome)}/год
               </span>
             </div>
             <table className="w-full text-right font-mono text-[11.5px] tabular-nums">
-              <thead className="border-b border-[var(--border-subtle)] text-[10.5px] text-[var(--text-muted)]">
+              <thead className="border-b border-[var(--border-subtle)] text-[10.5px] text-[var(--text-secondary)]">
                 <tr>
                   <th className="py-1 text-left">Срок</th>
                   <th className="py-1">Аллокация ($)</th>
@@ -996,10 +996,10 @@ function CalculatorsPage() {
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {bondCalc.rungs.map((r) => (
-                  <tr key={r.tenor} className="hover:bg-[var(--bg-elevated)]">
+                  <tr key={r.tenor} className="hover:bg-[var(--bg-toolbar)]">
                     <td className="py-1.5 text-left font-bold text-[var(--text-primary)]">UST {r.tenor}</td>
                     <td className="py-1.5">{formatUsd(r.alloc)}</td>
-                    <td className="py-1.5 text-[var(--bull)]">{r.yield_pct.toFixed(2)}%</td>
+                    <td className="py-1.5 text-[var(--color-profit)]">{r.yield_pct.toFixed(2)}%</td>
                     <td className="py-1.5 font-semibold">{formatUsd(r.annual_income)}</td>
                   </tr>
                 ))}

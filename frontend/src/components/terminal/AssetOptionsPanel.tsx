@@ -328,12 +328,12 @@ export function AssetOptionsPanel({
 
   if (!data || allRows.length === 0) {
     return (
-      <div className="flex h-full items-center justify-between gap-3 bg-[var(--bg-panel)] px-3 py-2 text-[11.5px] text-[var(--text-muted)]">
+      <div className="flex h-full items-center justify-between gap-3 bg-[var(--bg-surface)] px-3 py-2 text-[11.5px] text-[var(--text-secondary)]">
         <span>Опционная цепочка для {symbol} недоступна.</span>
         <button
           type="button"
           onClick={openFullModule}
-          className="ht-pressable inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+          className="ht-pressable inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-primary)] hover:border-[var(--color-primary)]"
         >
           Полный модуль Опционов <ArrowUpRight className="size-3.5" />
         </button>
@@ -344,13 +344,13 @@ export function AssetOptionsPanel({
   const srcBadge = freshnessLabel(data.provider, data.field_freshness, data.data_status);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-panel)] text-[11px] text-[var(--text-primary)]">
+    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-surface)] text-[11px] text-[var(--text-primary)]">
       {/* Compact Institutional Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
           {/* Expiry selector (<DropSelect />) */}
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">Экспирация</span>
+            <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-secondary)]">Экспирация</span>
             <DropSelect
               value={selectedExpiry || data.selected_expiry}
               options={expiryOptions}
@@ -359,22 +359,22 @@ export function AssetOptionsPanel({
                 setPage(1);
               }}
               searchable={expiryOptions.length > 8}
-              className="h-6 min-w-[138px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 font-mono text-[10.5px] tabular-nums text-[var(--text-primary)]"
+              className="h-6 min-w-[138px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[10.5px] tabular-nums text-[var(--text-primary)]"
             />
           </div>
 
           {/* Strike range toggle (±10 ATM | Все) */}
-          <div className="inline-flex h-6 items-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <div className="inline-flex h-6 items-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             <button
               type="button"
               onClick={() => {
                 setRangeMode("atm10");
                 setPage(1);
               }}
-              className={`h-full px-2 text-[10.5px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+              className={`h-full px-2 text-[10.5px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                 rangeMode === "atm10"
-                  ? "bg-[var(--accent-blue)] text-white"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--color-primary)] text-white"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               }`}
             >
               ±10 ATM
@@ -385,10 +385,10 @@ export function AssetOptionsPanel({
                 setRangeMode("all");
                 setPage(1);
               }}
-              className={`h-full border-l border-[var(--border-subtle)] px-2 text-[10.5px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+              className={`h-full border-l border-[var(--border-subtle)] px-2 text-[10.5px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
                 rangeMode === "all"
-                  ? "bg-[var(--accent-blue)] text-white"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--color-primary)] text-white"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               }`}
             >
               Все ({allRows.length})
@@ -397,17 +397,17 @@ export function AssetOptionsPanel({
 
           {/* Compact KPI metrics */}
           <div className="hidden items-center gap-2.5 border-l border-[var(--border-subtle)] pl-2.5 font-mono text-[10.5px] tabular-nums xl:flex">
-            <span className="text-[var(--text-muted)]">
+            <span className="text-[var(--text-secondary)]">
               Спот: <strong className="text-[var(--text-primary)]">{fmtUsdPrice(effectiveSpot)}</strong>
             </span>
-            <span className="text-[var(--text-muted)]" title="Max Pain — страйк максимальных потерь покупателей опционов к экспирации">
-              Max Pain: <strong className="text-[var(--accent-amber)]">{fmtStrike(data.analytics?.max_pain_strike)}</strong>
+            <span className="text-[var(--text-secondary)]" title="Max Pain — страйк максимальных потерь покупателей опционов к экспирации">
+              Max Pain: <strong className="text-[var(--color-warning)]">{fmtStrike(data.analytics?.max_pain_strike)}</strong>
             </span>
-            <span className="text-[var(--text-muted)]" title="Put/Call Ratio по открытому интересу (OI)">
+            <span className="text-[var(--text-secondary)]" title="Put/Call Ratio по открытому интересу (OI)">
               PCR (OI): <strong className="text-[var(--text-primary)]">{fmtFixed(data.analytics?.pcr_oi, 2)}</strong>
             </span>
             {atmIv !== null ? (
-              <span className="text-[var(--text-muted)]" title={dvol !== null ? "Индекс подразумеваемой волатильности Deribit DVOL" : "Подразумеваемая волатильность на центральном страйке (ATM IV)"}>
+              <span className="text-[var(--text-secondary)]" title={dvol !== null ? "Индекс подразумеваемой волатильности Deribit DVOL" : "Подразумеваемая волатильность на центральном страйке (ATM IV)"}>
                 {dvol !== null ? "DVOL" : "ATM IV"}: <strong className="text-[var(--text-primary)]">{atmIv.toFixed(1)}%</strong>
               </span>
             ) : null}
@@ -417,8 +417,8 @@ export function AssetOptionsPanel({
           <span
             className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase ${
               srcBadge.isLive
-                ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)]"
+                ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
             }`}
           >
             {srcBadge.text}
@@ -428,8 +428,8 @@ export function AssetOptionsPanel({
         {/* Right side: pagination + full module link */}
         <div className="flex items-center gap-2">
           {allRows.length > 10 ? (
-            <div className="flex items-center gap-1 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
-              <div className="inline-flex h-6 items-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <div className="flex items-center gap-1 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
+              <div className="inline-flex h-6 items-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                 {([10, 25, 50, "all"] as const).map((sz) => (
                   <button
                     key={String(sz)}
@@ -440,8 +440,8 @@ export function AssetOptionsPanel({
                     }}
                     className={`h-full px-1.5 text-[10px] transition-colors ${
                       pageSize === sz
-                        ? "bg-[var(--bg-elevated)] font-semibold text-[var(--text-primary)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        ? "bg-[var(--bg-toolbar)] font-semibold text-[var(--text-primary)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {sz === "all" ? "Все" : sz}
@@ -449,7 +449,7 @@ export function AssetOptionsPanel({
                 ))}
               </div>
               {totalPages > 1 ? (
-                <div className="inline-flex h-6 items-center gap-0.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1">
+                <div className="inline-flex h-6 items-center gap-0.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1">
                   <button
                     type="button"
                     disabled={safePage <= 1}
@@ -479,7 +479,7 @@ export function AssetOptionsPanel({
           <button
             type="button"
             onClick={openFullModule}
-            className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[10.5px] font-medium text-[var(--accent-blue)] transition-colors hover:border-[var(--accent-blue)]"
+            className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[10.5px] font-medium text-[var(--color-primary)] transition-colors hover:border-[var(--color-primary)]"
           >
             Полный модуль Опционов <ArrowUpRight className="size-3" />
           </button>
@@ -489,16 +489,16 @@ export function AssetOptionsPanel({
       {/* Institutional T-Table (CALLS | СТРАЙК | PUTS) */}
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
-          <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[9.5px] uppercase tracking-wider text-[var(--text-muted)]">
+          <thead className="sticky top-0 z-10 bg-[var(--bg-toolbar)] text-[9.5px] uppercase tracking-wider text-[var(--text-secondary)]">
             {/* Group Header Row */}
             <tr className="border-b border-[var(--border-subtle)]">
-              <th colSpan={4} className="border-r border-[var(--border-subtle)] px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--bull)]">
+              <th colSpan={4} className="border-r border-[var(--border-subtle)] px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--color-profit)]">
                 Коллы (CALL)
               </th>
-              <th className="border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--text-primary)]">
+              <th className="border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--text-primary)]">
                 СТРАЙК
               </th>
-              <th colSpan={4} className="px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--bear)]">
+              <th colSpan={4} className="px-2 py-1 text-center font-sans text-[10px] font-semibold text-[var(--color-loss)]">
                 Путы (PUT)
               </th>
             </tr>
@@ -520,7 +520,7 @@ export function AssetOptionsPanel({
                 Mark
               </th>
               <th
-                className="border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-center font-medium text-[var(--text-secondary)]"
+                className="border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-center font-medium text-[var(--text-secondary)]"
                 title="Цена исполнения опциона (Strike Price). Клик открывает инспектор контракта"
               >
                 Цена
@@ -549,33 +549,33 @@ export function AssetOptionsPanel({
               const isPutSelected = isRowSelected && selectedSide === "put";
 
               const callBg = isCallSelected
-                ? "bg-[var(--accent-blue)]/14"
+                ? "bg-[var(--color-primary)]/14"
                 : isCallItm
-                  ? "bg-[var(--bull-bg)]/50"
+                  ? "bg-[var(--bg-flash-up)]/50"
                   : "";
               const putBg = isPutSelected
-                ? "bg-[var(--accent-blue)]/14"
+                ? "bg-[var(--color-primary)]/14"
                 : isPutItm
-                  ? "bg-[var(--bear-bg)]/50"
+                  ? "bg-[var(--bg-flash-down)]/50"
                   : "";
 
               return (
                 <tr
                   key={r.strike}
-                  className={`h-[28px] border-b border-[var(--border-subtle)]/60 transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:bg-[var(--bg-elevated)]/70 ${
-                    isAtm ? "border-t-2 border-t-[var(--accent-blue)]/70" : ""
-                  } ${isRowSelected ? "bg-[var(--bg-elevated)]" : ""}`}
+                  className={`h-[28px] border-b border-[var(--border-subtle)]/60 transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:bg-[var(--bg-toolbar)]/70 ${
+                    isAtm ? "border-t-2 border-t-[var(--color-primary)]/70" : ""
+                  } ${isRowSelected ? "bg-[var(--bg-toolbar)]" : ""}`}
                 >
                   {/* CALL side (4 clickable cells) */}
                   <td
                     onClick={() => handleRowInspect(r, "call")}
-                    className={`cursor-pointer px-2 text-right text-[var(--text-muted)] ${callBg}`}
+                    className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${callBg}`}
                   >
                     {r.call ? fmtInt(r.call.open_interest) : "—"}
                   </td>
                   <td
                     onClick={() => handleRowInspect(r, "call")}
-                    className={`cursor-pointer px-2 text-right text-[var(--bull)] ${callBg}`}
+                    className={`cursor-pointer px-2 text-right text-[var(--color-profit)] ${callBg}`}
                   >
                     {r.call ? fmtFixed(r.call.delta, 2) : "—"}
                   </td>
@@ -597,16 +597,16 @@ export function AssetOptionsPanel({
                     onClick={() => handleRowInspect(r, "call")}
                     className={`cursor-pointer border-r border-[var(--border-subtle)] px-2.5 text-center font-semibold ${
                       isRowSelected
-                        ? "bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
+                        ? "bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
                         : isAtm
-                          ? "bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
-                          : "bg-[var(--bg-elevated)]/60 text-[var(--text-primary)]"
+                          ? "bg-[var(--bg-toolbar)] text-[var(--color-primary)]"
+                          : "bg-[var(--bg-toolbar)]/60 text-[var(--text-primary)]"
                     }`}
                   >
                     <span className="inline-flex items-center justify-center gap-1">
                       <span>{fmtStrike(r.strike)}</span>
                       {isAtm ? (
-                        <span className="rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/15 px-1 py-0 text-[9px] font-semibold uppercase tracking-wide text-[var(--accent-blue)]">
+                        <span className="rounded-[2px] border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/15 px-1 py-0 text-[9px] font-semibold uppercase tracking-wide text-[var(--color-primary)]">
                           ATM
                         </span>
                       ) : null}
@@ -628,13 +628,13 @@ export function AssetOptionsPanel({
                   </td>
                   <td
                     onClick={() => handleRowInspect(r, "put")}
-                    className={`cursor-pointer px-2 text-right text-[var(--bear)] ${putBg}`}
+                    className={`cursor-pointer px-2 text-right text-[var(--color-loss)] ${putBg}`}
                   >
                     {r.put ? fmtFixed(r.put.delta, 2) : "—"}
                   </td>
                   <td
                     onClick={() => handleRowInspect(r, "put")}
-                    className={`cursor-pointer px-2 text-right text-[var(--text-muted)] ${putBg}`}
+                    className={`cursor-pointer px-2 text-right text-[var(--text-secondary)] ${putBg}`}
                   >
                     {r.put ? fmtInt(r.put.open_interest) : "—"}
                   </td>
@@ -755,10 +755,10 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
         <span
           className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
             moneyness === "ITM"
-              ? "bg-[var(--bull-bg)] text-[var(--bull)]"
+              ? "bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
               : moneyness === "ATM"
-                ? "bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-                : "bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+                ? "bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
+                : "bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
           }`}
         >
           {moneyness}
@@ -768,7 +768,7 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
           <ArrowLeft className="size-3" /> Стакан
         </button>
@@ -777,7 +777,7 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
         <button
           type="button"
           onClick={openFullOptions}
-          className="ht-pressable inline-flex w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11px] font-medium text-[var(--accent-blue)] transition-colors hover:bg-[var(--accent-blue)] hover:text-white"
+          className="ht-pressable inline-flex w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-toolbar)] px-3 py-1.5 text-[11px] font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)] hover:text-white"
         >
           Открыть в полном модуле Опционов <ArrowUpRight className="size-3.5" />
         </button>
@@ -788,13 +788,13 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
       <div className="w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-x-hidden text-xs">
         {/* CALL | PUT Switcher + Source Freshness */}
         <div className="flex items-center justify-between gap-2 px-3 py-2">
-          <div className="inline-flex h-7 items-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+          <div className="inline-flex h-[var(--control-sm)] items-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
             <button
               type="button"
               onClick={() => onSideChange("call")}
               className={`h-full px-2.5 text-[11px] font-semibold transition-colors ${
                 side === "call"
-                  ? "bg-[var(--bull)] text-white"
+                  ? "bg-[var(--color-profit)] text-white"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -805,7 +805,7 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
               onClick={() => onSideChange("put")}
               className={`h-full border-l border-[var(--border-subtle)] px-2.5 text-[11px] font-semibold transition-colors ${
                 side === "put"
-                  ? "bg-[var(--bear)] text-white"
+                  ? "bg-[var(--color-loss)] text-white"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -816,8 +816,8 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
           <span
             className={`truncate rounded-[2px] border px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase ${
               srcBadge.isLive
-                ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+                ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
             }`}
           >
             {srcBadge.text}
@@ -825,7 +825,7 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
         </div>
 
         {!contract ? (
-          <div className="px-3 py-4 text-center text-[11px] text-[var(--text-muted)]">
+          <div className="px-3 py-4 text-center text-[11px] text-[var(--text-secondary)]">
             Контракт {side.toUpperCase()} на страйке {fmtStrike(strike)} отсутствует в текущей цепочке. Переключите сторону на{" "}
             {side === "call" ? "PUT" : "CALL"}.
           </div>
@@ -834,31 +834,31 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
             {/* Prices & Liquidity KPI Grid */}
             <div className="grid grid-cols-2 gap-2 px-3 py-2.5">
               <div className="min-w-0">
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">Mark Price</div>
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">Mark Price</div>
                 <div className="mt-0.5 truncate font-mono text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
                   {fmtUsdPrice(mark)}
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">Bid / Ask</div>
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">Bid / Ask</div>
                 <div className="mt-0.5 truncate font-mono text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
-                  <span className="text-[var(--bull)]">{fmtUsdPrice(bid)}</span>
-                  <span className="mx-0.5 text-[var(--text-muted)]">/</span>
-                  <span className="text-[var(--bear)]">{fmtUsdPrice(ask)}</span>
+                  <span className="text-[var(--color-profit)]">{fmtUsdPrice(bid)}</span>
+                  <span className="mx-0.5 text-[var(--text-secondary)]">/</span>
+                  <span className="text-[var(--color-loss)]">{fmtUsdPrice(ask)}</span>
                 </div>
-                <div className="truncate font-mono text-[9.5px] tabular-nums text-[var(--text-muted)]">
+                <div className="truncate font-mono text-[9.5px] tabular-nums text-[var(--text-secondary)]">
                   Спред: {spreadUsd !== null ? fmtUsdPrice(spreadUsd) : "—"}
                   {spreadPct !== null ? ` (${spreadPct.toFixed(1)}%)` : ""}
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">24h Volume</div>
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">24h Volume</div>
                 <div className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
                   {fmtInt(contract.volume)}
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">Open Interest (OI)</div>
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">Open Interest (OI)</div>
                 <div className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
                   {fmtInt(contract.open_interest)}
                 </div>
@@ -867,34 +867,34 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
 
             {/* Valuation Breakdown */}
             <div className="space-y-1.5 px-3 py-2.5 font-mono text-[11px] tabular-nums">
-              <div className="mb-1 font-sans text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              <div className="mb-1 font-sans text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                 Стоимость и безубыточность
               </div>
               <div className="flex justify-between gap-2 min-w-0">
-                <span className="font-sans text-[var(--text-muted)]">Страйк</span>
+                <span className="font-sans text-[var(--text-secondary)]">Страйк</span>
                 <span className="font-semibold text-[var(--text-primary)]">{fmtStrike(strike)}</span>
               </div>
               <div className="flex justify-between gap-2 min-w-0" title="Внутренняя стоимость = max(0, Спот − Страйк) для Call или max(0, Страйк − Спот) для Put">
-                <span className="font-sans text-[var(--text-muted)]">Внутренняя (Intrinsic)</span>
+                <span className="font-sans text-[var(--text-secondary)]">Внутренняя (Intrinsic)</span>
                 <span className="text-[var(--text-primary)]">{fmtUsdPrice(intrinsic)}</span>
               </div>
               <div className="flex justify-between gap-2 min-w-0" title="Временная стоимость = Mark − Intrinsic">
-                <span className="font-sans text-[var(--text-muted)]">Временная (Extrinsic)</span>
+                <span className="font-sans text-[var(--text-secondary)]">Временная (Extrinsic)</span>
                 <span className="text-[var(--text-secondary)]">{fmtUsdPrice(extrinsic)}</span>
               </div>
               <div className="flex justify-between gap-2 min-w-0" title="Цена базового актива на экспирации, при которой сделка выходит в ноль">
-                <span className="font-sans text-[var(--text-muted)]">Безубыточность</span>
-                <span className="font-semibold text-[var(--accent-amber)]">{fmtUsdPrice(breakeven)}</span>
+                <span className="font-sans text-[var(--text-secondary)]">Безубыточность</span>
+                <span className="font-semibold text-[var(--color-warning)]">{fmtUsdPrice(breakeven)}</span>
               </div>
               <div className="flex justify-between gap-2 min-w-0">
-                <span className="font-sans text-[var(--text-muted)]">Дистанция от спота</span>
+                <span className="font-sans text-[var(--text-secondary)]">Дистанция от спота</span>
                 <span
                   className={
                     distFromSpotPct === null
-                      ? "text-[var(--text-muted)]"
+                      ? "text-[var(--text-secondary)]"
                       : distFromSpotPct >= 0
-                        ? "text-[var(--bull)]"
-                        : "text-[var(--bear)]"
+                        ? "text-[var(--color-profit)]"
+                        : "text-[var(--color-loss)]"
                   }
                 >
                   {distFromSpotPct !== null ? `${distFromSpotPct >= 0 ? "+" : ""}${distFromSpotPct.toFixed(2)}%` : "—"}
@@ -904,13 +904,13 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
 
             {/* Volatility & 5 Greeks */}
             <div className="px-3 py-2.5">
-              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                 Волатильность и Греки
               </div>
               <div className="space-y-1 font-mono text-[11px] tabular-nums">
                 {greeksList.map((g) => (
                   <div key={g.label} title={g.tooltip} className="flex items-center justify-between gap-2 min-w-0">
-                    <span className="truncate font-sans text-[10.5px] text-[var(--text-muted)]">{g.label}</span>
+                    <span className="truncate font-sans text-[10.5px] text-[var(--text-secondary)]">{g.label}</span>
                     <span className="shrink-0 font-semibold text-[var(--text-primary)]">{g.value}</span>
                   </div>
                 ))}
@@ -921,24 +921,24 @@ export function OptionContractInspector({ data, onClose, onSideChange }: OptionC
 
         {/* Expiration Context */}
         <div className="space-y-1.5 px-3 py-2.5 font-mono text-[11px] tabular-nums">
-          <div className="mb-1 font-sans text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+          <div className="mb-1 font-sans text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
             Контекст экспирации
           </div>
           <div className="flex justify-between gap-2 min-w-0">
-            <span className="font-sans text-[var(--text-muted)]">Спот</span>
+            <span className="font-sans text-[var(--text-secondary)]">Спот</span>
             <span className="font-semibold text-[var(--text-primary)]">{fmtUsdPrice(spot)}</span>
           </div>
           <div className="flex justify-between gap-2 min-w-0">
-            <span className="font-sans text-[var(--text-muted)]">Max Pain</span>
-            <span className="font-semibold text-[var(--accent-amber)]">{fmtStrike(data.max_pain_strike)}</span>
+            <span className="font-sans text-[var(--text-secondary)]">Max Pain</span>
+            <span className="font-semibold text-[var(--color-warning)]">{fmtStrike(data.max_pain_strike)}</span>
           </div>
           <div className="flex justify-between gap-2 min-w-0">
-            <span className="font-sans text-[var(--text-muted)]">PCR (OI)</span>
+            <span className="font-sans text-[var(--text-secondary)]">PCR (OI)</span>
             <span className="text-[var(--text-primary)]">{fmtFixed(data.pcr_oi, 2)}</span>
           </div>
           {data.dvol !== null ? (
             <div className="flex justify-between gap-2 min-w-0">
-              <span className="font-sans text-[var(--text-muted)]">DVOL / ATM IV</span>
+              <span className="font-sans text-[var(--text-secondary)]">DVOL / ATM IV</span>
               <span className="text-[var(--text-primary)]">{data.dvol.toFixed(1)}%</span>
             </div>
           ) : null}

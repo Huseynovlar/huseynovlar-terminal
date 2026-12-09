@@ -532,8 +532,8 @@ function MenuBarPopoverPage() {
     switch (key) {
       case "balance":
         return (
-          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-            <div className="text-[9.5px] text-[var(--text-muted)]">Баланс</div>
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+            <div className="text-[9.5px] text-[var(--text-secondary)]">Баланс</div>
             <div className="font-mono text-[12px] font-semibold tabular-nums">
               {hidden ? "••••" : formatUsd(summary.total_balance_usd)}
             </div>
@@ -541,8 +541,8 @@ function MenuBarPopoverPage() {
         );
       case "equity":
         return (
-          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-            <div className="text-[9.5px] text-[var(--text-muted)]">Эквити</div>
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+            <div className="text-[9.5px] text-[var(--text-secondary)]">Эквити</div>
             <div className="font-mono text-[12px] font-semibold tabular-nums">
               {hidden ? "••••" : formatUsd(summary.total_equity_usd)}
             </div>
@@ -551,11 +551,11 @@ function MenuBarPopoverPage() {
       case "pnl_today": {
         const pos = summary.pnl_today_usd >= 0;
         return (
-          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-            <div className="text-[9.5px] text-[var(--text-muted)]">PnL сегодня</div>
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+            <div className="text-[9.5px] text-[var(--text-secondary)]">PnL сегодня</div>
             <div
               className={`font-mono text-[12px] font-semibold tabular-nums ${
-                pos ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                pos ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
               }`}
             >
               {hidden ? "••••" : `${pos ? "+" : ""}${formatUsd(summary.pnl_today_usd)}`}
@@ -566,11 +566,11 @@ function MenuBarPopoverPage() {
       case "floating_pnl": {
         const pos = summary.floating_pnl_usd >= 0;
         return (
-          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-            <div className="text-[9.5px] text-[var(--text-muted)]">Плавающий PnL</div>
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+            <div className="text-[9.5px] text-[var(--text-secondary)]">Плавающий PnL</div>
             <div
               className={`font-mono text-[12px] font-semibold tabular-nums ${
-                pos ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                pos ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
               }`}
             >
               {hidden ? "••••" : `${pos ? "+" : ""}${formatUsd(summary.floating_pnl_usd)}`}
@@ -580,9 +580,9 @@ function MenuBarPopoverPage() {
       }
       case "open_positions":
         return (
-          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-            <div className="text-[9.5px] text-[var(--text-muted)]">Позиции</div>
-            <div className="font-mono text-[12px] font-semibold text-[var(--accent-blue)] tabular-nums">
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+            <div className="text-[9.5px] text-[var(--text-secondary)]">Позиции</div>
+            <div className="font-mono text-[12px] font-semibold text-[var(--color-primary)] tabular-nums">
               {summary.open_positions_count}
             </div>
           </div>
@@ -590,9 +590,9 @@ function MenuBarPopoverPage() {
       case "daily_dd":
       default:
         return (
-          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-            <div className="text-[9.5px] text-[var(--text-muted)]">Daily DD</div>
-            <div className="font-mono text-[12px] font-semibold text-[var(--accent-amber)] tabular-nums">
+          <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+            <div className="text-[9.5px] text-[var(--text-secondary)]">Daily DD</div>
+            <div className="font-mono text-[12px] font-semibold text-[var(--color-warning)] tabular-nums">
               {summary.daily_dd_pct.toFixed(2)}%
             </div>
           </div>
@@ -601,7 +601,7 @@ function MenuBarPopoverPage() {
   };
 
   return (
-    <div className="ht-window-reveal flex h-dvh w-full flex-col justify-between bg-[var(--bg-panel)] p-3 text-[var(--text-primary)] select-none">
+    <div className="ht-window-reveal flex h-dvh w-full flex-col justify-between bg-[var(--bg-surface)] p-3 text-[var(--text-primary)] select-none">
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pro-scroll">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
           <div data-tauri-drag-region className="flex min-w-0 flex-1 cursor-grab items-center gap-2 pr-2">
@@ -617,7 +617,7 @@ function MenuBarPopoverPage() {
               return (
                 <span
                   className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold transition-colors duration-200 ${
-                    mt5Online ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                    mt5Online ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                   }`}
                   title={mt5Online ? "MT5 поток активен" : "MT5 не подключён"}
                 >
@@ -636,8 +636,8 @@ function MenuBarPopoverPage() {
               title="Настроить поповер"
               className={`ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border text-[var(--text-secondary)] ${
                 settingsOpen
-                  ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:text-[var(--text-primary)]"
+                  ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)] text-[var(--color-primary)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Settings className="size-3.5" />
@@ -646,7 +646,7 @@ function MenuBarPopoverPage() {
               type="button"
               onClick={closePopover}
               title="Закрыть поповер"
-              className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+              className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:border-[var(--color-loss)] hover:text-[var(--color-loss)]"
             >
               <X className="size-3.5" />
             </button>
@@ -654,24 +654,24 @@ function MenuBarPopoverPage() {
         </div>
 
         {settingsOpen ? (
-          <div className="ht-dropdown-enter space-y-2.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+          <div className="ht-dropdown-enter space-y-2.5 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-workspace)] p-2.5 text-[11px]">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[var(--text-primary)]">Настройка поповера</span>
-              {saving ? <span className="font-mono text-[10px] text-[var(--accent-blue)]">Сохранение...</span> : null}
+              {saving ? <span className="font-mono text-[10px] text-[var(--color-primary)]">Сохранение...</span> : null}
             </div>
 
             <div className="space-y-1">
-              <div className="text-[10px] text-[var(--text-muted)]">Счёт / Режим</div>
+              <div className="text-[10px] text-[var(--text-secondary)]">Счёт / Режим</div>
               <DropSelect
                 value={config.mode}
                 onValueChange={(val) => void persistConfig({ ...config, mode: val })}
                 options={modeOptions}
-                className="h-7 text-[11px]"
+                className="h-[var(--control-sm)] text-[11px]"
               />
             </div>
 
             <div className="space-y-1">
-              <div className="text-[10px] text-[var(--text-muted)]">Верхние метрики (до 3)</div>
+              <div className="text-[10px] text-[var(--text-secondary)]">Верхние метрики (до 3)</div>
               <div className="flex flex-wrap gap-1">
                 {POPOVER_METRIC_OPTIONS.map((m) => {
                   const active = config.metrics.includes(m.id);
@@ -688,8 +688,8 @@ function MenuBarPopoverPage() {
                       }}
                       className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium ${
                         active
-                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)]"
+                          ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
                       }`}
                     >
                       {m.label}
@@ -700,7 +700,7 @@ function MenuBarPopoverPage() {
             </div>
 
             <div className="space-y-1">
-              <div className="text-[10px] text-[var(--text-muted)]">Тикеры ({config.symbols.length}/6)</div>
+              <div className="text-[10px] text-[var(--text-secondary)]">Тикеры ({config.symbols.length}/6)</div>
               <div className="flex items-center gap-1">
                 <div className="min-w-0 flex-1">
                   <DropSelect
@@ -709,7 +709,7 @@ function MenuBarPopoverPage() {
                     options={catalogOptions.filter((o) => !config.symbols.includes(o.value))}
                     placeholder="Добавить тикер..."
                     searchable
-                    className="h-7 text-[11px]"
+                    className="h-[var(--control-sm)] text-[11px]"
                   />
                 </div>
                 <button
@@ -723,7 +723,7 @@ function MenuBarPopoverPage() {
                     }
                     setTickerToAdd("");
                   }}
-                  className="ht-pressable inline-flex h-7 items-center justify-center rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2 text-[10.5px] font-medium text-white disabled:opacity-40"
+                  className="ht-pressable inline-flex h-[var(--control-sm)] items-center justify-center rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2 text-[10.5px] font-medium text-white disabled:opacity-40"
                 >
                   <Plus className="size-3.5" />
                 </button>
@@ -732,7 +732,7 @@ function MenuBarPopoverPage() {
                 {config.symbols.map((sym) => (
                   <span
                     key={sym}
-                    className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px]"
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px]"
                   >
                     <AssetIcon symbol={sym} size={12} />
                     <span>{sym}</span>
@@ -742,7 +742,7 @@ function MenuBarPopoverPage() {
                         if (config.symbols.length <= 1) return;
                         void persistConfig({ ...config, symbols: config.symbols.filter((s) => s !== sym) });
                       }}
-                      className="text-[var(--text-muted)] hover:text-[var(--bear)]"
+                      className="text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                     >
                       <Trash2 className="size-2.5" />
                     </button>
@@ -757,7 +757,7 @@ function MenuBarPopoverPage() {
               {config.metrics.slice(0, 3).map((m) => renderMetricCard(m))}
             </div>
 
-            <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+            <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
               {config.symbols.slice(0, 6).map((sym, idx) => {
                 const q = liveQuotes[sym];
                 const chg = q?.changePct ?? 0;
@@ -768,11 +768,11 @@ function MenuBarPopoverPage() {
                     type="button"
                     onClick={() => openAssetInMain(sym)}
                     style={{ animationDelay: `${idx * 25}ms` }}
-                    className={`ht-list-item-enter ht-pressable flex w-full items-center justify-between px-2.5 py-1.5 text-left font-mono text-[11px] transition-colors duration-200 ease-[var(--ease-apple-out)] hover:bg-[var(--bg-elevated)] ${
+                    className={`ht-list-item-enter ht-pressable flex w-full items-center justify-between px-2.5 py-1.5 text-left font-mono text-[11px] transition-colors duration-200 ease-[var(--ease-apple-out)] hover:bg-[var(--bg-toolbar)] ${
                       q?.flash === "bull"
-                        ? "ht-flash-bull bg-[var(--bull-bg)]"
+                        ? "ht-flash-bull bg-[var(--bg-flash-up)]"
                         : q?.flash === "bear"
-                          ? "ht-flash-bear bg-[var(--bear-bg)]"
+                          ? "ht-flash-bear bg-[var(--bg-flash-down)]"
                           : ""
                     }`}
                   >
@@ -785,7 +785,7 @@ function MenuBarPopoverPage() {
                     </span>
                     <span
                       className={`tabular-nums transition-colors duration-150 ${
-                        pos ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                        pos ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                       }`}
                     >
                       {pos ? "+" : ""}
@@ -804,10 +804,10 @@ function MenuBarPopoverPage() {
           <button
             type="button"
             onClick={() => updateTray({ keep_awake: !trayState.keep_awake })}
-            className={`ht-pressable inline-flex h-7 items-center justify-center gap-1.5 rounded-[4px] border text-[11px] font-medium ${
+            className={`ht-pressable inline-flex h-[var(--control-sm)] items-center justify-center gap-1.5 rounded-[4px] border text-[11px] font-medium ${
               trayState.keep_awake
-                ? "border-[var(--accent-amber)] bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                ? "border-[var(--color-warning)] bg-[var(--bg-toolbar)] text-[var(--color-warning)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
             }`}
           >
             <Sun className="size-3.5" />
@@ -816,12 +816,12 @@ function MenuBarPopoverPage() {
           <button
             type="button"
             onClick={() => updateTray({ sound_enabled: !trayState.sound_enabled })}
-            className="ht-pressable inline-flex h-7 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11px] font-medium text-[var(--text-secondary)]"
+            className="ht-pressable inline-flex h-[var(--control-sm)] items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[11px] font-medium text-[var(--text-secondary)]"
           >
             {trayState.sound_enabled ? (
-              <Volume2 className="size-3.5 text-[var(--bull)]" />
+              <Volume2 className="size-3.5 text-[var(--color-profit)]" />
             ) : (
-              <VolumeX className="size-3.5 text-[var(--bear)]" />
+              <VolumeX className="size-3.5 text-[var(--color-loss)]" />
             )}
             <span>{trayState.sound_enabled ? "Звук Вкл" : "Mute"}</span>
           </button>
@@ -830,14 +830,14 @@ function MenuBarPopoverPage() {
           <button
             type="button"
             onClick={() => invokeMenuAction("show")}
-            className="ht-pressable h-7 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] text-[11px] font-medium text-white"
+            className="ht-pressable h-[var(--control-sm)] rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] text-[11px] font-medium text-white"
           >
             Открыть
           </button>
           <button
             type="button"
             onClick={() => invokeMenuAction("lock")}
-            className="ht-pressable inline-flex h-7 items-center justify-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-primary)]"
+            className="ht-pressable inline-flex h-[var(--control-sm)] items-center justify-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[11px] text-[var(--text-primary)]"
           >
             <Lock className="size-3" />
             <span>Блок</span>
@@ -845,11 +845,11 @@ function MenuBarPopoverPage() {
           <button
             type="button"
             onClick={() => invokeMenuAction("updates")}
-            className="ht-pressable inline-flex h-7 items-center justify-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-primary)]"
+            className="ht-pressable inline-flex h-[var(--control-sm)] items-center justify-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[11px] text-[var(--text-primary)]"
             title="Проверить обновления"
           >
             <RefreshCw className="size-3" />
-            <Power className="size-3 text-[var(--bear)]" />
+            <Power className="size-3 text-[var(--color-loss)]" />
           </button>
         </div>
       </div>

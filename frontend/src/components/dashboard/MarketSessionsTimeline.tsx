@@ -27,7 +27,7 @@ export function MarketSessionsTimeline({ now }: MarketSessionsTimelineProps) {
   const isOverlapActive = !isWeekend && utcHour >= 13 && utcHour < 17;
 
   return (
-    <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+    <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-1.5">
         <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
           Сессии (24h UTC)
@@ -35,10 +35,10 @@ export function MarketSessionsTimeline({ now }: MarketSessionsTimelineProps) {
         <span
           className={`rounded-[3px] border px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
             isOverlapActive
-              ? "border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
+              ? "border-[var(--color-primary)]/40 bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
               : isWeekend
-                ? "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                ? "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
           }`}
         >
           {isOverlapActive
@@ -73,7 +73,7 @@ export function MarketSessionsTimeline({ now }: MarketSessionsTimelineProps) {
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full"
                     style={{
-                      backgroundColor: isOpen ? "var(--bull)" : "var(--text-muted)",
+                      backgroundColor: isOpen ? "var(--color-profit)" : "var(--text-secondary)",
                     }}
                   />
                   <span className="truncate text-[11px] font-medium text-[var(--text-primary)]">
@@ -82,10 +82,10 @@ export function MarketSessionsTimeline({ now }: MarketSessionsTimelineProps) {
                 </div>
 
                 {/* 24h bar */}
-                <div className="relative h-3.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                <div className="relative h-3.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
                   {/* London + NY Overlap band (13:00–17:00 UTC) */}
                   <div
-                    className="pointer-events-none absolute inset-y-0 bg-[var(--accent-blue)]/15"
+                    className="pointer-events-none absolute inset-y-0 bg-[var(--color-primary)]/15"
                     style={{
                       left: `${(13 / 24) * 100}%`,
                       width: `${(4 / 24) * 100}%`,
@@ -101,8 +101,8 @@ export function MarketSessionsTimeline({ now }: MarketSessionsTimelineProps) {
                         left: `${(seg.start / 24) * 100}%`,
                         width: `${((seg.end - seg.start) / 24) * 100}%`,
                         backgroundColor: isOpen
-                          ? "var(--bull)"
-                          : "var(--border-strong)",
+                          ? "var(--color-profit)"
+                          : "var(--border-active)",
                         opacity: isOpen ? 0.72 : 0.55,
                       }}
                     />
@@ -110,14 +110,14 @@ export function MarketSessionsTimeline({ now }: MarketSessionsTimelineProps) {
 
                   {/* Live UTC current time vertical needle */}
                   <div
-                    className="pointer-events-none absolute -inset-y-0.5 w-[1.5px] bg-[var(--accent-amber)]"
+                    className="pointer-events-none absolute -inset-y-0.5 w-[1.5px] bg-[var(--color-warning)]"
                     style={{ left: `${nowPct}%` }}
                   />
                 </div>
 
                 <span
                   className={`text-right text-[10px] font-semibold uppercase tabular-nums ${
-                    isOpen ? "text-[var(--bull)]" : "text-[var(--text-muted)]"
+                    isOpen ? "text-[var(--color-profit)]" : "text-[var(--text-secondary)]"
                   }`}
                 >
                   {isOpen ? "Открыта" : "Закрыта"}
@@ -130,7 +130,7 @@ export function MarketSessionsTimeline({ now }: MarketSessionsTimelineProps) {
         {/* UTC Hour Axis */}
         <div className="mt-1.5 grid grid-cols-[72px_1fr_38px] items-center gap-2">
           <span />
-          <div className="flex items-center justify-between text-[9px] tabular-nums text-[var(--text-muted)]">
+          <div className="flex items-center justify-between text-[9px] tabular-nums text-[var(--text-secondary)]">
             {HOURS_TICKS.map((h) => (
               <span key={h}>{String(h).padStart(2, "0")}:00</span>
             ))}

@@ -36,7 +36,7 @@ export interface LockScreenUser {
 
 /**
  * Unified minimalist centered Lock Screen matching `/login` (Post-Fix 3 §5):
- * - max-width: 400px, flat var(--bg-panel), 1px solid var(--border-subtle), radius 4px, 0 shadows/blur/gradients
+ * - max-width: 400px, flat var(--bg-surface), 1px solid var(--border-subtle), radius 4px, 0 shadows/blur/gradients
  * - Native macOS Touch ID ONLY via LAContext (never navigator.credentials in desktop WebView)
  * - Touch ID button completely hidden unless biometricStatus().enrolled === true
  * - Auto-triggers Touch ID once on mount (single-shot ref guard) when enrolled
@@ -56,7 +56,6 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [biometricError, setBiometricError] = useState<string | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
-  const [unlocking, setUnlocking] = useState(false);
   const [loading, setLoading] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [hasDesktopBio, setHasDesktopBio] = useState(false);
@@ -66,14 +65,12 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   const inDesktop = isTauriDesktop();
 
   const finishUnlockWithFade = useCallback(() => {
-    setUnlocking(false);
     setScreenLocked(false);
   }, [setScreenLocked]);
 
   useEffect(() => {
     if (!screenLocked) {
       autoPromptedRef.current = false;
-      setUnlocking(false);
       return;
     }
     if (!inDesktop) return;
@@ -295,15 +292,13 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
 
   return (
     <div
-      className={`fixed inset-0 z-[9990] flex h-dvh w-full items-center justify-center bg-[var(--bg-canvas)] p-4 text-[var(--text-primary)] ${
-        unlocking ? "ht-lock-exit" : ""
-      }`}
+      className="fixed inset-0 z-[9990] flex h-dvh w-full items-center justify-center bg-[var(--bg-workspace)] p-4 text-[var(--text-primary)]"
     >
-      <div className="ht-auth-card-enter w-full max-w-[400px] space-y-5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6">
+      <div className="ht-auth-card-enter w-full max-w-[400px] space-y-5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
         <div className="flex flex-col items-center space-y-2 text-center">
           <AppLogo className="size-12" />
-          <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)]">
-            <Lock className="size-3.5 text-[var(--accent-blue)]" />
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+            <Lock className="size-3.5 text-[var(--color-primary)]" />
             <span>{t.auth.lockTitle}</span>
             <span>·</span>
             <span className="font-mono tabular-nums">
@@ -312,8 +307,8 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5">
-          <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono text-[12px] font-semibold text-[var(--text-primary)]">
+        <div className="flex items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2.5">
+          <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] font-mono text-[12px] font-semibold text-[var(--text-primary)]">
             {user.avatar ? (
               <img src={user.avatar} alt={user.name} className="size-full object-cover" />
             ) : (
@@ -324,7 +319,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
             <h2 className="truncate text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
               {user.name}
             </h2>
-            <p className="truncate font-mono text-[11px] text-[var(--text-muted)]">{loginIdentifier}</p>
+            <p className="truncate font-mono text-[11px] text-[var(--text-secondary)]">{loginIdentifier}</p>
           </div>
         </div>
 
@@ -332,7 +327,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
           <div className="space-y-2">
             <AsyncButton
               type="button"
-              className={`w-full gap-2 rounded-[4px] bg-[var(--accent-blue)] text-white hover:opacity-90 ${
+              className={`w-full gap-2 rounded-[4px] bg-[var(--color-primary)] text-white hover:opacity-90 ${
                 passkeyLoading ? "ht-touchid-scanning" : ""
               }`}
               loading={passkeyLoading}
@@ -344,13 +339,13 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
             </AsyncButton>
 
             {biometricError ? (
-              <div className="flex items-center gap-2 rounded-[4px] border border-[var(--accent-amber)]/45 bg-[var(--accent-amber)]/10 px-2.5 py-1.5 text-[11.5px] text-[var(--text-primary)]">
-                <Fingerprint className="size-3.5 shrink-0 text-[var(--accent-amber)]" />
+              <div className="flex items-center gap-2 rounded-[4px] border border-[var(--color-warning)]/45 bg-[var(--color-warning)]/10 px-2.5 py-1.5 text-[11.5px] text-[var(--text-primary)]">
+                <Fingerprint className="size-3.5 shrink-0 text-[var(--color-warning)]" />
                 <span>{biometricError}</span>
               </div>
             ) : null}
 
-            <div className="flex items-center gap-2 pt-1 text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="flex items-center gap-2 pt-1 text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
               <div className="h-px flex-1 bg-[var(--border-subtle)]" />
               <span>или пароль</span>
               <div className="h-px flex-1 bg-[var(--border-subtle)]" />
@@ -409,7 +404,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
           {passwordError ? (
             <div
               key={shakeKey}
-              className="ht-shake flex items-center gap-2 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 py-2 text-xs text-[var(--bear)]"
+              className="ht-shake flex items-center gap-2 rounded-[4px] border border-[var(--color-loss)]/50 bg-[var(--bg-flash-down)] px-2.5 py-2 text-xs text-[var(--color-loss)]"
             >
               <ShieldAlert className="size-4 shrink-0" />
               <span>{passwordError}</span>
@@ -434,7 +429,7 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
             variant="ghost"
             size="sm"
             onClick={() => void handleSignOut()}
-            className="h-7 gap-1.5 text-[11.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            className="h-[var(--control-sm)] gap-1.5 text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <LogOut className="size-3.5" />
             <span>Выйти и сменить аккаунт</span>

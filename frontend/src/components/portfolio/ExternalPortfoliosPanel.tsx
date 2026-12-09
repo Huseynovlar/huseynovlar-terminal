@@ -182,17 +182,17 @@ export function ExternalPortfoliosPanel() {
   return (
     <div className="flex flex-col gap-2">
       {/* Portfolio Selector & Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {portfolios.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => setSelectedId(p.id)}
-              className={`inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2.5 text-xs font-medium ${
+              className={`inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] px-2.5 text-xs font-medium ${
                 active?.id === p.id
-                  ? "bg-[var(--accent-blue)] text-white"
-                  : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--color-primary)] text-white"
+                  : "border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Briefcase className="size-3" />
@@ -203,7 +203,7 @@ export function ExternalPortfoliosPanel() {
           <button
             type="button"
             onClick={() => setCreatePortOpen(true)}
-            className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+            className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
           >
             <Plus className="size-3.5" /> Новый портфель (Manual / Paper / IBKR)
           </button>
@@ -214,14 +214,14 @@ export function ExternalPortfoliosPanel() {
             <button
               type="button"
               onClick={() => setCsvOpen(true)}
-              className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)]"
+              className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-xs font-medium text-[var(--text-primary)]"
             >
               <Upload className="size-3.5" /> CSV-импорт
             </button>
             <button
               type="button"
               onClick={() => setAddPosOpen(true)}
-              className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-medium text-white"
+              className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] bg-[var(--color-primary)] px-2.5 text-xs font-medium text-white"
             >
               <Plus className="size-3.5" /> Добавить позицию
             </button>
@@ -232,55 +232,55 @@ export function ExternalPortfoliosPanel() {
       {loading && portfolios.length === 0 ? (
         <KpiGridSkeleton count={5} />
       ) : !active ? (
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-8 text-center text-xs text-[var(--text-muted)]">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center text-xs text-[var(--text-secondary)]">
           Создайте внешний (Manual / IBKR) или демо-портфель (Paper Trading) для учёта долгосрочных акций, ETF и облигаций с серверным расчётом XIRR и TWR.
         </div>
       ) : (
         <>
           {/* KPI Strip: Market Value, Unrealized PnL, Realized PnL, XIRR, TWR */}
           <div className="grid grid-cols-2 gap-1 md:grid-cols-5">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-              <div className="text-[10px] uppercase text-[var(--text-muted)]">Стоимость портфеля</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+              <div className="text-[10px] uppercase text-[var(--text-secondary)]">Стоимость портфеля</div>
               <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
                 {fmtUsd(active.market_value_usd)}
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-              <div className="text-[10px] uppercase text-[var(--text-muted)]">Нереализованный PnL</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+              <div className="text-[10px] uppercase text-[var(--text-secondary)]">Нереализованный PnL</div>
               <div
                 className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
-                  active.unrealized_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                  active.unrealized_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                 }`}
               >
                 {fmtSignedUsd(active.unrealized_pnl_usd)}
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-              <div className="text-[10px] uppercase text-[var(--text-muted)]">Реализованный PnL</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+              <div className="text-[10px] uppercase text-[var(--text-secondary)]">Реализованный PnL</div>
               <div
                 className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
-                  active.realized_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                  active.realized_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                 }`}
               >
                 {fmtSignedUsd(active.realized_pnl_usd)}
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-              <div className="text-[10px] uppercase text-[var(--text-muted)]">XIRR (годовых)</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+              <div className="text-[10px] uppercase text-[var(--text-secondary)]">XIRR (годовых)</div>
               <div
                 className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
-                  active.xirr_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                  active.xirr_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                 }`}
               >
                 {active.xirr_pct > 0 ? "+" : ""}
                 {active.xirr_pct.toFixed(2)}%
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-              <div className="text-[10px] uppercase text-[var(--text-muted)]">TWR (взвеш. по времени)</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+              <div className="text-[10px] uppercase text-[var(--text-secondary)]">TWR (взвеш. по времени)</div>
               <div
                 className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
-                  active.twr_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                  active.twr_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                 }`}
               >
                 {active.twr_pct > 0 ? "+" : ""}
@@ -290,14 +290,14 @@ export function ExternalPortfoliosPanel() {
           </div>
 
           {/* Positions Table */}
-          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             {loading ? (
               <div className="p-2">
                 <TableSkeleton rows={4} columns={8} />
               </div>
             ) : (
               <table className="w-full border-collapse font-mono text-xs tabular-nums">
-                <thead className="bg-[var(--bg-elevated)] font-sans text-[10px] uppercase text-[var(--text-muted)]">
+                <thead className="bg-[var(--bg-toolbar)] font-sans text-[10px] uppercase text-[var(--text-secondary)]">
                   <tr className="border-b border-[var(--border-subtle)]">
                     <th className="px-3 py-2 text-left">Тикер</th>
                     <th className="px-2.5 py-2 text-left">Класс</th>
@@ -313,25 +313,25 @@ export function ExternalPortfoliosPanel() {
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {active.positions.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="px-3 py-6 text-center font-sans text-xs text-[var(--text-muted)]">
+                      <td colSpan={9} className="px-3 py-6 text-center font-sans text-xs text-[var(--text-secondary)]">
                         Нет позиций — добавьте вручную или импортируйте CSV
                       </td>
                     </tr>
                   ) : (
                     active.positions.map((pos) => (
-                      <tr key={pos.id} className="hover:bg-[var(--bg-elevated)]">
+                      <tr key={pos.id} className="hover:bg-[var(--bg-toolbar)]">
                         <td className="px-3 py-2 font-semibold text-[var(--text-primary)]">{pos.symbol}</td>
-                        <td className="px-2.5 py-2 font-sans text-[11px] uppercase text-[var(--text-muted)]">{pos.asset_class}</td>
+                        <td className="px-2.5 py-2 font-sans text-[11px] uppercase text-[var(--text-secondary)]">{pos.asset_class}</td>
                         <td className="px-2.5 py-2 text-right">{pos.quantity}</td>
                         <td className="px-2.5 py-2 text-right">{fmtUsd(pos.avg_price)}</td>
                         <td className="px-2.5 py-2 text-right">{fmtUsd(pos.current_price)}</td>
                         <td className="px-2.5 py-2 text-right font-medium text-[var(--text-primary)]">
                           {fmtUsd(pos.market_value_usd)}
                         </td>
-                        <td className="px-2.5 py-2 text-right text-[var(--text-muted)]">{fmtUsd(pos.commission_usd)}</td>
+                        <td className="px-2.5 py-2 text-right text-[var(--text-secondary)]">{fmtUsd(pos.commission_usd)}</td>
                         <td
                           className={`px-2.5 py-2 text-right font-semibold ${
-                            pos.unrealized_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                            pos.unrealized_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                           }`}
                         >
                           {fmtSignedUsd(pos.unrealized_pnl_usd)} ({pos.unrealized_pnl_pct > 0 ? "+" : ""}
@@ -341,7 +341,7 @@ export function ExternalPortfoliosPanel() {
                           <button
                             type="button"
                             onClick={() => void handleDeletePos(pos.id)}
-                            className="rounded-[4px] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                            className="rounded-[4px] p-1 text-[var(--color-loss)] hover:bg-[var(--bg-flash-down)]"
                           >
                             <Trash2 className="size-3.5" />
                           </button>
@@ -364,7 +364,7 @@ export function ExternalPortfoliosPanel() {
             placeholder="Название (напр. IBKR Долгосрок или Paper ETF)"
             value={portForm.name}
             onChange={(e) => setPortForm((f) => ({ ...f, name: e.target.value }))}
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)]"
           />
           <DropSelect
             value={portForm.kind}
@@ -380,13 +380,13 @@ export function ExternalPortfoliosPanel() {
             placeholder="Начальный капитал ($)"
             value={portForm.initial_cash_usd}
             onChange={(e) => setPortForm((f) => ({ ...f, initial_cash_usd: e.target.value }))}
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
           />
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={() => setCreatePortOpen(false)} className="h-8 rounded-[4px] border border-[var(--border-subtle)] px-3 text-xs">
               Отмена
             </button>
-            <button type="button" onClick={() => void handleCreatePortfolio()} className="h-8 rounded-[4px] bg-[var(--accent-blue)] px-3.5 text-xs font-medium text-white">
+            <button type="button" onClick={() => void handleCreatePortfolio()} className="h-8 rounded-[4px] bg-[var(--color-primary)] px-3.5 text-xs font-medium text-white">
               Создать
             </button>
           </div>
@@ -401,7 +401,7 @@ export function ExternalPortfoliosPanel() {
             placeholder="Тикер (VOO, AAPL, TLT)"
             value={posForm.symbol}
             onChange={(e) => setPosForm((f) => ({ ...f, symbol: e.target.value.toUpperCase() }))}
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
           />
           <DropSelect
             value={posForm.asset_class}
@@ -418,33 +418,33 @@ export function ExternalPortfoliosPanel() {
             placeholder="Количество"
             value={posForm.quantity}
             onChange={(e) => setPosForm((f) => ({ ...f, quantity: e.target.value }))}
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
           />
           <input
             type="number"
             placeholder="Средняя цена ($)"
             value={posForm.avg_price}
             onChange={(e) => setPosForm((f) => ({ ...f, avg_price: e.target.value }))}
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
           />
           <input
             type="date"
             value={posForm.acquired_at}
             onChange={(e) => setPosForm((f) => ({ ...f, acquired_at: e.target.value }))}
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
           />
           <input
             type="number"
             placeholder="Комиссия ($)"
             value={posForm.commission_usd}
             onChange={(e) => setPosForm((f) => ({ ...f, commission_usd: e.target.value }))}
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
           />
           <div className="col-span-2 flex justify-end gap-2 pt-1">
             <button type="button" onClick={() => setAddPosOpen(false)} className="h-8 rounded-[4px] border border-[var(--border-subtle)] px-3 text-xs">
               Отмена
             </button>
-            <button type="button" onClick={() => void handleAddPosition()} className="h-8 rounded-[4px] bg-[var(--accent-blue)] px-3.5 text-xs font-medium text-white">
+            <button type="button" onClick={() => void handleAddPosition()} className="h-8 rounded-[4px] bg-[var(--color-primary)] px-3.5 text-xs font-medium text-white">
               Сохранить позицию
             </button>
           </div>
@@ -458,13 +458,13 @@ export function ExternalPortfoliosPanel() {
             rows={6}
             value={csvText}
             onChange={(e) => setCsvText(e.target.value)}
-            className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2 font-mono text-xs text-[var(--text-primary)]"
+            className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 font-mono text-xs text-[var(--text-primary)]"
           />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setCsvOpen(false)} className="h-8 rounded-[4px] border border-[var(--border-subtle)] px-3 text-xs">
               Отмена
             </button>
-            <button type="button" onClick={() => void handleImportCsv()} className="h-8 rounded-[4px] bg-[var(--accent-blue)] px-3.5 text-xs font-medium text-white">
+            <button type="button" onClick={() => void handleImportCsv()} className="h-8 rounded-[4px] bg-[var(--color-primary)] px-3.5 text-xs font-medium text-white">
               Импортировать CSV
             </button>
           </div>

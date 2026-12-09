@@ -604,7 +604,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         if (chEl && basePx && basePx > 0) {
           const livePct = ((nextP - basePx) / basePx) * 100;
           chEl.textContent = `${livePct >= 0 ? "+" : ""}${livePct.toFixed(2)}%`;
-          chEl.className = `text-[12px] font-medium ${livePct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`;
+          chEl.className = `text-[12px] font-medium ${livePct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`;
         }
         // 60 FPS mark-to-market Equity & Floating PnL update in header (0 React re-renders)
         const curHub = hubLiveRef.current;
@@ -630,7 +630,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             if (floatingSpanRef.current) {
               floatingSpanRef.current.textContent = formatSignedUsd(liveFl, false);
               floatingSpanRef.current.className = `font-mono text-[12px] font-semibold tabular-nums ${
-                liveFl >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                liveFl >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
               }`;
             }
           }
@@ -1692,7 +1692,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               value={watchlistFilter}
               onChange={(e) => setWatchlistFilter(e.target.value)}
               placeholder="Поиск тикера…"
-              className="h-[var(--control-sm)] w-full rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--focus-ring)]"
+              className="h-[var(--control-sm)] w-full rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none focus:border-[var(--focus-ring)]"
             />
           </div>
           <div className="scroll-owner min-h-0 flex-1 overflow-y-auto">
@@ -1739,7 +1739,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             <button
               type="button"
               onClick={handleBackNavigation}
-              className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
               title="Назад (с сохранением фильтров)"
             >
               <ArrowLeft className="size-3.5" />
@@ -1755,14 +1755,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 <button
                   type="button"
                   onClick={() => setSwitcherOpen((v) => !v)}
-                  className="flex items-center gap-2 rounded-[4px] border border-transparent px-1.5 py-1 transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
+                  className="flex items-center gap-2 rounded-[4px] border border-transparent px-1.5 py-1 transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:bg-[var(--bg-toolbar)]"
                   title="Быстрое переключение инструмента"
                 >
                   <AssetLogo symbol={displayCode} size={22} />
                   <span className="font-mono text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
                     {displayCode}
                   </span>
-                  <ChevronDown className="size-3.5 text-[var(--text-muted)]" />
+                  <ChevronDown className="size-3.5 text-[var(--text-secondary)]" />
                 </button>
               }
             >
@@ -1771,7 +1771,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 value={switcherQuery}
                 onChange={(e) => setSwitcherQuery(e.target.value)}
                 placeholder="Перейти к тикеру..."
-                className="mb-1.5 h-7 w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent-blue)]"
+                className="mb-1.5 h-[var(--control-sm)] w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[11px] text-[var(--text-primary)] placeholder-[var(--text-secondary)] outline-none focus:border-[var(--color-primary)]"
               />
               <div className="pro-scroll max-h-56 overflow-y-auto">
                 {switcherOptions.map((opt) => (
@@ -1787,17 +1787,17 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         void navigate({ to: "/dashboard/tickers/$symbol", params: { symbol: opt.code } });
                       }
                     }}
-                    className="flex w-full items-center justify-between rounded-[2px] px-2 py-1.5 text-left text-[11px] hover:bg-[var(--bg-elevated)]"
+                    className="flex w-full items-center justify-between rounded-[2px] px-2 py-1.5 text-left text-[11px] hover:bg-[var(--bg-toolbar)]"
                   >
                     <span className="flex items-center gap-2">
                       <AssetLogo symbol={opt.code} size={16} />
                       <span className="font-mono font-semibold text-[var(--text-primary)]">{opt.code}</span>
                     </span>
-                    <span className="max-w-[110px] truncate text-[10px] text-[var(--text-muted)]">{opt.name}</span>
+                    <span className="max-w-[110px] truncate text-[10px] text-[var(--text-secondary)]">{opt.name}</span>
                   </button>
                 ))}
                 {switcherOptions.length === 0 ? (
-                  <div className="px-2 py-3 text-center text-[11px] text-[var(--text-muted)]">Ничего не найдено</div>
+                  <div className="px-2 py-3 text-center text-[11px] text-[var(--text-secondary)]">Ничего не найдено</div>
                 ) : null}
               </div>
             </TerminalDropdown>
@@ -1805,7 +1805,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             <span className="hidden max-w-[140px] truncate text-[12px] text-[var(--text-secondary)] 2xl:inline">
               {displayName}
             </span>
-            <span className="hidden shrink-0 rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--text-secondary)] sm:inline-block">
+            <span className="hidden shrink-0 rounded-[3px] border border-[var(--border-active)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--text-secondary)] sm:inline-block">
               {displayClass}
             </span>
 
@@ -1821,15 +1821,15 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   {displayPrice !== null ? formatQuotePrice(displayPrice) : "—"}
                 </span>
               ) : (
-                <span className="inline-block h-3.5 w-16 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar align-middle" />
+                <span className="inline-block h-3.5 w-16 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar align-middle" />
               )}
               {sourceSwitching ? (
-                <span className="inline-block h-3 w-12 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar align-middle" />
+                <span className="inline-block h-3 w-12 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar align-middle" />
               ) : (
                 <span
                   ref={changeSpanRef}
                   className={`text-[12px] font-medium ${
-                    changePct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                    changePct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                   }`}
                 >
                   {changePct >= 0 ? "+" : ""}
@@ -1841,15 +1841,15 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   title={marketSession.detail}
                   className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
                     marketSession.tone === "extended"
-                      ? "border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]"
-                      : "border-[var(--bear)]/60 bg-[var(--bear)]/15 text-[var(--bear)]"
+                      ? "border-[var(--color-warning)]/60 bg-[var(--color-warning)]/15 text-[var(--color-warning)]"
+                      : "border-[var(--color-loss)]/60 bg-[var(--color-loss)]/15 text-[var(--color-loss)]"
                   }`}
                 >
                   <span
                     className="h-1.5 w-1.5 rounded-full"
                     style={{
                       backgroundColor:
-                        marketSession.tone === "extended" ? "var(--accent-amber)" : "var(--bear)",
+                        marketSession.tone === "extended" ? "var(--color-warning)" : "var(--color-loss)",
                     }}
                   />
                   {marketSession.label}
@@ -1946,7 +1946,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   "chat",
                 )
               }
-              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+              className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-primary)]/50 bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--color-primary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
               title="Структурированный AI Прогноз движения цены (/ws/ai)"
             >
               <TrendingUp className="size-3 shrink-0" />
@@ -1956,7 +1956,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               type="button"
               disabled={aiLoading}
               onClick={() => void handleAiBrief()}
-              className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] disabled:opacity-60"
+              className="inline-flex h-[var(--control-sm)] shrink-0 items-center whitespace-nowrap rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:opacity-60"
             >
               {aiLoading ? "Анализ..." : "AI Обзор"}
             </button>
@@ -1966,7 +1966,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 <Link
                   to="/dashboard/hubs/$code"
                   params={{ code: displayCode }}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--bull)]/40 bg-[var(--bull)]/10 px-2.5 text-[11px] font-medium text-[var(--bull)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:bg-[var(--bull)]/20"
+                  className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-profit)]/40 bg-[var(--color-profit)]/10 px-2.5 text-[11px] font-medium text-[var(--color-profit)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:bg-[var(--color-profit)]/20"
                 >
                   <Star className="size-3 shrink-0 fill-current" />
                   В Моих активах
@@ -1976,7 +1976,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   type="button"
                   disabled={addingPortfolio}
                   onClick={() => void handleAddToPortfolio()}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:bg-[var(--accent-blue)]/90 disabled:opacity-60"
+                  className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:bg-[var(--color-primary)]/90 disabled:opacity-60"
                 >
                   <Star className="size-3 shrink-0" />
                   {addingPortfolio ? "Добавление…" : "Добавить в Мой портфель"}
@@ -1992,7 +1992,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   <button
                     type="button"
                     onClick={() => setMenuOpen((v) => !v)}
-                    className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-pro)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] transition-colors duration-[180ms] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                     title="Действия актива"
                   >
                     <MoreVertical className="size-3.5" />
@@ -2005,7 +2005,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       to="/dashboard/hubs/$code/edit"
                       params={{ code: hub.code }}
                       onClick={() => setMenuOpen(false)}
-                      className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                      className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
                     >
                       <Pencil className="size-3 text-[var(--text-secondary)]" />
                       Редактировать
@@ -2017,7 +2017,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         notify.success("UUID скопирован", hub.id);
                         setMenuOpen(false);
                       }}
-                      className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                      className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                       title={hub.id}
                     >
                       <Copy className="size-3" />
@@ -2030,7 +2030,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         setMenuOpen(false);
                         setDeleteOpen(true);
                       }}
-                      className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--bear)] hover:bg-[var(--bear)]/10"
+                      className="flex w-full items-center gap-2 rounded-[2px] px-2 py-1.5 text-[var(--color-loss)] hover:bg-[var(--color-loss)]/10"
                     >
                       <Trash2 className="size-3" />
                       Удалить актив
@@ -2044,12 +2044,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       }
       banner={
         aiOpen ? (
-          <div className="shrink-0 border-b border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-2">
+          <div className="shrink-0 border-b border-[var(--border-active)] bg-[var(--bg-surface)] px-3 py-2">
             <div className="mb-1 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-semibold text-[var(--text-primary)]">AI Обзор 24ч — {displayCode}</span>
                 {aiModel ? (
-                  <span className="rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                  <span className="rounded-[2px] border border-[var(--border-active)] bg-[var(--bg-workspace)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                     {aiModel}
                   </span>
                 ) : null}
@@ -2057,7 +2057,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               <button
                 type="button"
                 onClick={() => setAiOpen(false)}
-                className="flex size-5 items-center justify-center rounded-[2px] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="flex size-5 items-center justify-center rounded-[2px] text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               >
                 <X className="size-3.5" />
               </button>
@@ -2071,7 +2071,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       mainPane={
         <div className="flex h-full min-h-0 flex-col">
           {/* N×M Account Context Switcher + Live MTF Confluence Strip (M5 | M15 | H1 | H4 | D1) */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[12px]">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[12px]">
             <div className="flex flex-wrap items-center gap-1.5">
               {effectiveMode === "portfolio" && hub && hub.accounts.length > 0 ? (
                 <>
@@ -2083,8 +2083,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     }}
                     className={`inline-flex h-8 items-center rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors ${
                       selectedAccountId === "ALL"
-                        ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                        ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     Все счета ({hub.accounts.length})
@@ -2102,8 +2102,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         }}
                         className={`inline-flex h-8 items-center rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors ${
                           isAct
-                            ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                            ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                         }`}
                       >
                         {acc.name && acc.name.trim() && acc.name.trim() !== acc.mt5_login
@@ -2116,14 +2116,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   <button
                     type="button"
                     onClick={() => setEpIpcOpen(true)}
-                    className="ml-1 inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 font-mono text-[12px] font-medium text-[var(--accent-blue)] transition-colors hover:border-[var(--accent-blue)] hover:bg-[var(--bg-elevated)]"
+                    className="ml-1 inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 font-mono text-[12px] font-medium text-[var(--color-primary)] transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--bg-toolbar)]"
                     title="Открыть полный инспектор телеметрии ep_ipc"
                   >
                     ep_ipc HUD
                   </button>
                 </>
               ) : (
-                <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
                   MTF Confluence
                 </span>
               )}
@@ -2131,7 +2131,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
             {mtfConfluence && mtfConfluence.timeframes.length > 0 ? (
               <div className="flex items-center gap-1 font-mono text-[10px] tabular-nums">
-                <span className="text-[var(--text-muted)]">MTF:</span>
+                <span className="text-[var(--text-secondary)]">MTF:</span>
                 {mtfConfluence.timeframes.map((tf) => {
                   const isBull = tf.bias === "BULL";
                   const isBear = tf.bias === "BEAR";
@@ -2141,10 +2141,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       title={`${tf.timeframe}: EMA ${tf.ema_trend} · RSI ${tf.rsi} · ADX ${tf.adx} · ST ${tf.supertrend}`}
                       className={`inline-flex items-center gap-0.5 rounded-[2px] border px-1.5 py-0.5 font-semibold ${
                         isBull
-                          ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+                          ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
                           : isBear
-                            ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                            ? "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                       }`}
                     >
                       {tf.timeframe} {isBull ? "▲" : isBear ? "▼" : "•"}
@@ -2186,7 +2186,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   .map((r) => <RobotHud key={r.id} r={r} />)}
               </div>
             ) : (
-              <div className="py-6 text-center text-xs text-[var(--text-muted)]">
+              <div className="py-6 text-center text-xs text-[var(--text-secondary)]">
                 Нет активной телеметрии ep_ipc по этому активу
               </div>
             )}
@@ -2195,14 +2195,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       }
       sidePane={
         sideInspector ? (
-          <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-[var(--bg-panel)]">
+          <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-[var(--bg-surface)]">
             {sideInspector.kind === "trade" ? (
               <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
-                <div className="sticky top-0 z-10 flex h-8 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5">
+                <div className="sticky top-0 z-10 flex h-8 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5">
                   <button
                     type="button"
                     onClick={() => setSideInspector(null)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                   >
                     <ArrowLeft className="size-3" />
                     <span>Стакан</span>
@@ -2211,7 +2211,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     type="button"
                     onClick={() => setSideInspector(null)}
                     title="Закрыть (Esc)"
-                    className="shrink-0 rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                    className="shrink-0 rounded-[3px] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                   >
                     <X className="size-3.5" />
                   </button>
@@ -2251,7 +2251,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       <button
                         type="button"
                         onClick={() => setSideInspector(null)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         <ArrowLeft className="size-3" /> Стакан
                       </button>
@@ -2282,7 +2282,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       <button
                         type="button"
                         onClick={() => setSideInspector(null)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         <ArrowLeft className="size-3" /> Стакан
                       </button>
@@ -2293,53 +2293,53 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     <div className="w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-x-hidden text-xs">
                       <div className="grid grid-cols-2 gap-2 px-3 py-2.5">
                         <div className="min-w-0">
-                          <div className="text-[10px] uppercase text-[var(--text-muted)]">Цена входа</div>
+                          <div className="text-[10px] uppercase text-[var(--text-secondary)]">Цена входа</div>
                           <div className="mt-0.5 truncate font-mono text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
                             {formatTradePrice(p.open_price)}
                           </div>
                         </div>
                         <div className="min-w-0">
-                          <div className="text-[10px] uppercase text-[var(--text-muted)]">Текущая цена</div>
+                          <div className="text-[10px] uppercase text-[var(--text-secondary)]">Текущая цена</div>
                           <div className="mt-0.5 truncate font-mono text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
                             {formatTradePrice(p.current_price)}
                           </div>
                         </div>
                         <div className="min-w-0">
-                          <div className="text-[10px] uppercase text-[var(--text-muted)]">Stop Loss</div>
-                          <div className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums text-[var(--bear)]">
+                          <div className="text-[10px] uppercase text-[var(--text-secondary)]">Stop Loss</div>
+                          <div className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums text-[var(--color-loss)]">
                             {p.sl > 0 ? formatTradePrice(p.sl) : "—"}
                           </div>
                         </div>
                         <div className="min-w-0">
-                          <div className="text-[10px] uppercase text-[var(--text-muted)]">Take Profit</div>
-                          <div className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums text-[var(--bull)]">
+                          <div className="text-[10px] uppercase text-[var(--text-secondary)]">Take Profit</div>
+                          <div className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums text-[var(--color-profit)]">
                             {p.tp > 0 ? formatTradePrice(p.tp) : "—"}
                           </div>
                         </div>
                       </div>
                       <div className="space-y-1.5 px-3 py-2.5 font-mono text-[11px] tabular-nums">
                         <div className="flex justify-between gap-2 min-w-0">
-                          <span className="font-sans text-[var(--text-muted)]">Плавающий PnL</span>
-                          <span className={p.profit_usd >= 0 ? "shrink-0 font-semibold text-[var(--bull)]" : "shrink-0 font-semibold text-[var(--bear)]"}>
+                          <span className="font-sans text-[var(--text-secondary)]">Плавающий PnL</span>
+                          <span className={p.profit_usd >= 0 ? "shrink-0 font-semibold text-[var(--color-profit)]" : "shrink-0 font-semibold text-[var(--color-loss)]"}>
                             {formatSignedUsd(p.profit_usd, privacyMode)}
                           </span>
                         </div>
                         <div className="flex justify-between gap-2 min-w-0">
-                          <span className="font-sans text-[var(--text-muted)]">Дельта цены</span>
-                          <span className={delta >= 0 ? "shrink-0 text-[var(--bull)]" : "shrink-0 text-[var(--bear)]"}>
+                          <span className="font-sans text-[var(--text-secondary)]">Дельта цены</span>
+                          <span className={delta >= 0 ? "shrink-0 text-[var(--color-profit)]" : "shrink-0 text-[var(--color-loss)]"}>
                             {delta >= 0 ? "+" : ""}
                             {delta.toFixed(3)} ({deltaPct >= 0 ? "+" : ""}
                             {deltaPct.toFixed(2)}%)
                           </span>
                         </div>
                         <div className="flex justify-between gap-2 min-w-0">
-                          <span className="font-sans text-[var(--text-muted)]">Открыта</span>
+                          <span className="font-sans text-[var(--text-secondary)]">Открыта</span>
                           <span className="truncate text-[var(--text-secondary)]">
                             {p.open_time ? formatTerminalDateTime(new Date(p.open_time * 1000).toISOString()) : "—"}
                           </span>
                         </div>
                         <div className="pt-0.5">
-                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Счёт / Magic</div>
+                          <div className="font-sans text-[10px] text-[var(--text-secondary)]">Счёт / Magic</div>
                           <div className="mt-0.5 break-words text-[var(--text-secondary)]">
                             {p.account_name} · {p.magic_number > 0 ? `#${p.magic_number}` : "Ручная"}
                           </div>
@@ -2366,7 +2366,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       <button
                         type="button"
                         onClick={() => setSideInspector(null)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         <ArrowLeft className="size-3" /> Стакан
                       </button>
@@ -2380,10 +2380,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                           {n.title}
                         </h3>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                             Влияние: {n.is_breaking ? "ВАЖНО" : (n.impact_score ?? 5) >= 7 ? "ВАЖНО" : "СРЕДНЕ"}
                           </span>
-                          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent-blue)]">
+                          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--color-primary)]">
                             Актив: {displayCode}
                           </span>
                         </div>
@@ -2394,7 +2394,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                             {n.summary || n.content}
                           </p>
                         ) : (
-                          <p className="text-[11px] text-[var(--text-muted)]">
+                          <p className="text-[11px] text-[var(--text-secondary)]">
                             Краткая сводка недоступна — откройте первоисточник для полного текста.
                           </p>
                         )}
@@ -2403,7 +2403,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                             href={n.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)] hover:opacity-90"
+                            className="inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--color-primary)] hover:opacity-90"
                           >
                             Открыть первоисточник →
                           </a>
@@ -2437,7 +2437,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       <button
                         type="button"
                         onClick={() => setSideInspector(null)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         <ArrowLeft className="size-3" /> Стакан
                       </button>
@@ -2448,20 +2448,20 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     <div className="w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-x-hidden text-xs">
                       <div className="grid grid-cols-3 gap-1.5 px-3 py-2.5 font-mono tabular-nums">
                         <div className="min-w-0">
-                          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Факт</div>
+                          <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Факт</div>
                           <div className="mt-0.5 truncate text-[12.5px] font-semibold text-[var(--text-primary)]">
                             {ev.actual || "—"}
                           </div>
                         </div>
                         <div className="min-w-0">
-                          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Прогноз</div>
+                          <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Прогноз</div>
                           <div className="mt-0.5 truncate text-[12.5px] font-semibold text-[var(--text-secondary)]">
                             {ev.forecast || "—"}
                           </div>
                         </div>
                         <div className="min-w-0">
-                          <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Пред.</div>
-                          <div className="mt-0.5 truncate text-[12.5px] font-semibold text-[var(--text-muted)]">
+                          <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Пред.</div>
+                          <div className="mt-0.5 truncate text-[12.5px] font-semibold text-[var(--text-secondary)]">
                             {ev.previous || "—"}
                           </div>
                         </div>
@@ -2570,7 +2570,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
         {/* Dock Content */}
         {!dockCollapsed ? (
-          <div key={dockTab} className="ht-tab-panel-enter pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-1.5">
+          <div key={dockTab} className="ht-tab-panel-enter pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-workspace)] p-1.5">
             {dockTab === "robots" && effectiveMode === "portfolio" ? (
               <DataTable
                 key="asset-robots-v1"
@@ -2585,7 +2585,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 paginate
                 emptyText={`Нет подключённых роботов для ${displayCode}`}
                 rowClassName={(r) =>
-                  sideInspector?.kind === "robot" && sideInspector.robotId === r.id ? "bg-[var(--bg-elevated)]" : ""
+                  sideInspector?.kind === "robot" && sideInspector.robotId === r.id ? "bg-[var(--bg-toolbar)]" : ""
                 }
                 onRowClick={(r) => {
                   setSelectedRobotId(r.id);
@@ -2609,7 +2609,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                           const cleanTf = formatCleanTimeframe(fields.timeframe ?? r.timeframe);
                           const stBadge = {
                             text: stale ? freshnessLabel(age) : `${state} · ${freshnessLabel(age)}`,
-                            color: stale || state !== "ACTIVE" ? "var(--accent-amber)" : "var(--bull)",
+                            color: stale || state !== "ACTIVE" ? "var(--color-warning)" : "var(--color-profit)",
                           };
                           const metaParts = [
                             [r.symbol, cleanTf].filter(Boolean).join(" "),
@@ -2628,7 +2628,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                                   {stBadge.text}
                                 </span>
                               </div>
-                              <div className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                              <div className="font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
                                 {metaParts.join(" · ")}
                               </div>
                             </div>
@@ -2646,8 +2646,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                           const bias = String(st.signal_bias ?? "");
                           return (
                             <div>
-                              <div style={{ color: regime === "ACTIVE" ? "var(--bull)" : "var(--accent-amber)" }}>{regime}</div>
-                              <div className="text-[10px] text-[var(--text-muted)]">{bias || "—"}</div>
+                              <div style={{ color: regime === "ACTIVE" ? "var(--color-profit)" : "var(--color-warning)" }}>{regime}</div>
+                              <div className="text-[10px] text-[var(--text-secondary)]">{bias || "—"}</div>
                             </div>
                           );
                         },
@@ -2702,7 +2702,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                             <div className="font-mono text-[10.5px] tabular-nums">
                               <div className="text-[var(--text-primary)]">{balStr}</div>
                               {workStr !== "—" && workStr !== balStr ? (
-                                <div className="text-[9.5px] text-[var(--text-muted)]">{workStr}</div>
+                                <div className="text-[9.5px] text-[var(--text-secondary)]">{workStr}</div>
                               ) : null}
                             </div>
                           );
@@ -2721,10 +2721,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                             <span
                               className={`font-mono font-semibold tabular-nums ${
                                 (dayPnl ?? 0) > 0
-                                  ? "text-[var(--bull)]"
+                                  ? "text-[var(--color-profit)]"
                                   : (dayPnl ?? 0) < 0
-                                    ? "text-[var(--bear)]"
-                                    : "text-[var(--text-muted)]"
+                                    ? "text-[var(--color-loss)]"
+                                    : "text-[var(--text-secondary)]"
                               }`}
                             >
                               {privacyMode
@@ -2753,7 +2753,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 emptyText={`Нет открытых позиций по ${displayCode}`}
                 rowClassName={(p) =>
                   sideInspector?.kind === "position" && sideInspector.position.position_ticket === p.position_ticket
-                    ? "bg-[var(--bg-elevated)]"
+                    ? "bg-[var(--bg-toolbar)]"
                     : ""
                 }
                 onRowClick={(p) =>
@@ -2790,7 +2790,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     sortable: true,
                     accessor: (p) => p.side,
                     render: (p) => (
-                      <span className={`font-mono font-semibold ${p.side.toUpperCase() === "BUY" ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                      <span className={`font-mono font-semibold ${p.side.toUpperCase() === "BUY" ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                         {p.side}
                       </span>
                     ),
@@ -2828,7 +2828,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     numeric: true,
                     align: "right",
                     render: (p) => (
-                      <span className="font-mono tabular-nums text-[var(--text-muted)]">
+                      <span className="font-mono tabular-nums text-[var(--text-secondary)]">
                         {p.sl > 0 ? formatQuotePrice(p.sl) : "—"} / {p.tp > 0 ? formatQuotePrice(p.tp) : "—"}
                         {p.point && p.point > 0 ? (
                           <small className="block text-[9px]">
@@ -2846,7 +2846,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                     sortable: true,
                     accessor: (p) => p.profit_usd,
                     render: (p) => (
-                      <span className={`font-mono font-semibold tabular-nums ${p.profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                      <span className={`font-mono font-semibold tabular-nums ${p.profit_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                         {formatSignedUsd(p.profit_usd, privacyMode)}
                         {p.open_price > 0 ? (
                           <small className="block text-[9px]">
@@ -2880,7 +2880,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   )
                 }
                 rowClassName={(d) =>
-                  sideInspector?.kind === "trade" && sideInspector.trade.id === d.id ? "bg-[var(--bg-elevated)]" : ""
+                  sideInspector?.kind === "trade" && sideInspector.trade.id === d.id ? "bg-[var(--bg-toolbar)]" : ""
                 }
                 columns={[
                       {
@@ -2889,7 +2889,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         sortable: true,
                         accessor: (d) => d.position_id,
                         render: (d) => (
-                          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
                             #{d.position_id}
                           </span>
                         ),
@@ -2904,7 +2904,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                             <div className="text-[var(--text-secondary)]">
                               {formatTerminalDateTime(d.open_time_utc)}
                             </div>
-                            <div className="text-[var(--text-muted)]">
+                            <div className="text-[var(--text-secondary)]">
                               → {formatTerminalDateTime(d.close_time_utc)}
                             </div>
                           </div>
@@ -2935,7 +2935,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         render: (d) => {
                           const isLong = String(d.side || "").toUpperCase() === "LONG" || String(d.side || "").toUpperCase() === "BUY";
                           return (
-                            <span className={`font-mono text-[11px] font-semibold ${isLong ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                            <span className={`font-mono text-[11px] font-semibold ${isLong ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                               {isLong ? "BUY" : "SELL"}
                             </span>
                           );
@@ -2984,7 +2984,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         sortable: true,
                         accessor: (d) => d.commission_swap_usd ?? Number(d.commission_usd || 0) + Number(d.swap_usd || 0),
                         render: (d) => (
-                          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
                             {formatSignedUsd(d.commission_swap_usd ?? Number(d.commission_usd || 0) + Number(d.swap_usd || 0), privacyMode)}
                           </span>
                         ),
@@ -3000,11 +3000,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                           const isCent = (d.currency || "").toUpperCase() === "USC";
                           return (
                             <div className="font-mono leading-tight tabular-nums">
-                              <div className={`text-[11px] font-semibold ${d.net_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                              <div className={`text-[11px] font-semibold ${d.net_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                                 {formatSignedUsd(d.net_pnl_usd, privacyMode)}
                               </div>
                               {isCent && !privacyMode ? (
-                                <div className="text-[9.5px] text-[var(--text-muted)]">
+                                <div className="text-[9.5px] text-[var(--text-secondary)]">
                                   {d.net_pnl_usd >= 0 ? "+" : "-"}
                                   {Math.abs(d.net_pnl_usd * 100).toFixed(0)} USC
                                 </div>
@@ -3042,7 +3042,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 searchPlaceholder="Поиск по новостям…"
                 emptyText={`Нет свежих новостей по ${displayCode}`}
                 rowClassName={(n) =>
-                  sideInspector?.kind === "news" && sideInspector.item.id === n.id ? "bg-[var(--bg-elevated)]" : ""
+                  sideInspector?.kind === "news" && sideInspector.item.id === n.id ? "bg-[var(--bg-toolbar)]" : ""
                 }
                 onRowClick={(n) =>
                   setSideInspector((prev) =>
@@ -3057,7 +3057,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       sortable: true,
                       accessor: (n) => n.published_at,
                       render: (n) => (
-                        <span className="whitespace-nowrap pl-1 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                        <span className="whitespace-nowrap pl-1 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
                           {formatTerminalDateTime(n.published_at)}
                         </span>
                       ),
@@ -3071,20 +3071,20 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         const score = n.is_breaking ? 10 : (n.impact_score ?? 5);
                         if (score >= 7) {
                           return (
-                            <span className="rounded-[2px] border border-[var(--bear)]/40 bg-[var(--bear-bg)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase text-[var(--bear)]">
+                            <span className="rounded-[2px] border border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase text-[var(--color-loss)]">
                               ВАЖНО
                             </span>
                           );
                         }
                         if (score >= 4) {
                           return (
-                            <span className="rounded-[2px] border border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-[var(--accent-amber)]">
+                            <span className="rounded-[2px] border border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-[var(--color-warning)]">
                               СРЕДНЕ
                             </span>
                           );
                         }
                         return (
-                          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-[var(--text-muted)]">
+                          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-[var(--text-secondary)]">
                             ОБЗОР
                           </span>
                         );
@@ -3122,9 +3122,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                           <span
                             className="inline-block rounded-[2px] border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase"
                             style={{
-                              borderColor: isBull ? "var(--bull)" : isBear ? "var(--bear)" : "var(--border-subtle)",
-                              backgroundColor: isBull ? "var(--bull-bg)" : isBear ? "var(--bear-bg)" : "var(--bg-elevated)",
-                              color: isBull ? "var(--bull)" : isBear ? "var(--bear)" : "var(--text-muted)",
+                              borderColor: isBull ? "var(--color-profit)" : isBear ? "var(--color-loss)" : "var(--border-subtle)",
+                              backgroundColor: isBull ? "var(--bg-flash-up)" : isBear ? "var(--bg-flash-down)" : "var(--bg-toolbar)",
+                              color: isBull ? "var(--color-profit)" : isBear ? "var(--color-loss)" : "var(--text-secondary)",
                             }}
                           >
                             {isBull ? "БЫЧИЙ" : isBear ? "МЕДВЕЖИЙ" : "НЕЙТРАЛЬНЫЙ"}
@@ -3151,7 +3151,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 searchPlaceholder="Поиск по календарю…"
                 emptyText="Ближайших макрособытий не найдено"
                 rowClassName={(ev) =>
-                  sideInspector?.kind === "calendar" && sideInspector.event.id === ev.id ? "bg-[var(--bg-elevated)]" : ""
+                  sideInspector?.kind === "calendar" && sideInspector.event.id === ev.id ? "bg-[var(--bg-toolbar)]" : ""
                 }
                 onRowClick={(ev) =>
                   setSideInspector((prev) =>
@@ -3166,7 +3166,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       sortable: true,
                       accessor: (ev) => ev.event_time,
                       render: (ev) => (
-                        <span className="whitespace-nowrap pl-1 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                        <span className="whitespace-nowrap pl-1 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
                           {formatTerminalDateTime(ev.event_time)}
                         </span>
                       ),
@@ -3181,10 +3181,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         const isHigh = imp.includes("high") || imp === "3";
                         const isMed = imp.includes("med") || imp === "2";
                         const activeColor = isHigh
-                          ? "var(--bear)"
+                          ? "var(--color-loss)"
                           : isMed
-                            ? "var(--accent-amber)"
-                            : "var(--bull)";
+                            ? "var(--color-warning)"
+                            : "var(--color-profit)";
                         const level = isHigh ? 3 : isMed ? 2 : 1;
                         const label = isHigh ? "Высокая важность" : isMed ? "Средняя важность" : "Низкая важность";
                         return (
@@ -3194,10 +3194,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                             className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5"
                             style={{
                               backgroundColor: isHigh
-                                ? "var(--bear-bg)"
+                                ? "var(--bg-flash-down)"
                                 : isMed
                                   ? "rgba(217, 119, 6, 0.14)"
-                                  : "var(--bull-bg)",
+                                  : "var(--bg-flash-up)",
                             }}
                           >
                             <span className="inline-flex items-end gap-[2px]" aria-hidden="true">
@@ -3226,7 +3226,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       sortable: true,
                       accessor: (ev) => ev.currency,
                       render: (ev) => (
-                        <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--accent-amber)]">
+                        <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--color-warning)]">
                           {ev.currency}
                         </span>
                       ),
@@ -3250,11 +3250,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         const fNum = Number.parseFloat(String(ev.forecast || "").replace(/[^0-9.-]/g, ""));
                         const hasCompare = !Number.isNaN(aNum) && !Number.isNaN(fNum);
                         const cls = !ev.actual
-                          ? "text-[var(--text-muted)]"
+                          ? "text-[var(--text-secondary)]"
                           : hasCompare
                             ? aNum >= fNum
-                              ? "font-semibold text-[var(--bull)]"
-                              : "font-semibold text-[var(--bear)]"
+                              ? "font-semibold text-[var(--color-profit)]"
+                              : "font-semibold text-[var(--color-loss)]"
                             : "font-semibold text-[var(--text-primary)]";
                         return <span className={`font-mono tabular-nums ${cls}`}>{ev.actual || "—"}</span>;
                       },
@@ -3275,7 +3275,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       align: "right",
                       sortable: true,
                       accessor: (ev) => ev.previous || "",
-                      render: (ev) => <span className="font-mono tabular-nums text-[var(--text-muted)]">{ev.previous || "—"}</span>,
+                      render: (ev) => <span className="font-mono tabular-nums text-[var(--text-secondary)]">{ev.previous || "—"}</span>,
                     },
                   ] as DataTableColumn<typeof marketCalendar[number]>[]
                 }
@@ -3289,11 +3289,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       Деривативы и позиционирование — {displayCode}
                     </span>
                     {derivativesData?.cot?.report_date ? (
-                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                         Отчёт от {derivativesData.cot.report_date}
                       </span>
                     ) : derivativesData?.treasury?.[0]?.date ? (
-                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                         Данные от {derivativesData.treasury[0].date}
                       </span>
                     ) : null}
@@ -3303,7 +3303,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       (derivativesData.sources?.length ? derivativesData.sources : ["CFTC COT", "U.S. Treasury"]).map((src) => (
                         <span
                           key={src}
-                          className="whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]"
+                          className="whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]"
                         >
                           {src}
                         </span>
@@ -3320,17 +3320,17 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   /* CRYPTO DERIVATIVES (Binance Futures / Deribit) */
                   <div className="space-y-2">
                     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                        <div className="text-[11px] text-[var(--text-muted)]">Funding Rate (8ч)</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <div className="text-[11px] text-[var(--text-secondary)]">Funding Rate (8ч)</div>
                         <div
                           className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
-                          style={{ color: (derivativesData.metrics.funding_rate_pct ?? 0) >= 0 ? "var(--bull)" : "var(--bear)" }}
+                          style={{ color: (derivativesData.metrics.funding_rate_pct ?? 0) >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                         >
                           {derivativesData.metrics.funding_rate_pct !== undefined
                             ? `${derivativesData.metrics.funding_rate_pct >= 0 ? "+" : ""}${derivativesData.metrics.funding_rate_pct.toFixed(4)}%`
                             : "—"}
                         </div>
-                        <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                        <div className="mt-0.5 text-[10px] text-[var(--text-secondary)]">
                           {(derivativesData.metrics.funding_rate_pct ?? 0) > 0
                             ? "Лонги платят шортам"
                             : (derivativesData.metrics.funding_rate_pct ?? 0) < 0
@@ -3339,83 +3339,83 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                        <div className="text-[11px] text-[var(--text-muted)]">Открытый интерес (OI)</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <div className="text-[11px] text-[var(--text-secondary)]">Открытый интерес (OI)</div>
                         <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
                           {derivativesData.metrics.open_interest
                             ? formatDynamicVolume(derivativesData.metrics.open_interest)
                             : "—"}
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                           Mark: {formatQuotePrice(derivativesData.metrics.mark_price)}
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                        <div className="text-[11px] text-[var(--text-muted)]">Long / Short Ratio</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <div className="text-[11px] text-[var(--text-secondary)]">Long / Short Ratio</div>
                         <div
                           className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
                           style={{
                             color:
                               (derivativesData.metrics.long_short_ratio ?? 1) >= 1
-                                ? "var(--bull)"
-                                : "var(--bear)",
+                                ? "var(--color-profit)"
+                                : "var(--color-loss)",
                           }}
                         >
                           {derivativesData.metrics.long_short_ratio
                             ? derivativesData.metrics.long_short_ratio.toFixed(2)
                             : "—"}
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                           {derivativesData.metrics.long_account_pct
                             ? `L ${derivativesData.metrics.long_account_pct.toFixed(1)}% / S ${(derivativesData.metrics.short_account_pct ?? 0).toFixed(1)}%`
                             : "Аккаунты Binance 1ч"}
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                        <div className="text-[11px] text-[var(--text-muted)]">Ликвидации (лента)</div>
-                        <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--accent-amber)] tabular-nums">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <div className="text-[11px] text-[var(--text-secondary)]">Ликвидации (лента)</div>
+                        <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--color-warning)] tabular-nums">
                           {liquidations.length > 0
                             ? `$${formatDynamicVolume(liquidations.reduce((s, l) => s + (l.usd_value || 0), 0))}`
                             : "$0"}
                         </div>
-                        <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                        <div className="mt-0.5 text-[10px] text-[var(--text-secondary)]">
                           {liquidations.length} событий в сессии
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                        <div className="text-[11px] text-[var(--text-muted)]">Deribit IV / HV</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <div className="text-[11px] text-[var(--text-secondary)]">Deribit IV / HV</div>
                         <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
                           {derivativesData.metrics.deribit_hv_pct
                             ? `${derivativesData.metrics.deribit_hv_pct.toFixed(1)}%`
                             : "—"}
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                           Index: {formatQuotePrice(derivativesData.metrics.index_price)}
                         </div>
                       </div>
                     </div>
 
                     {derivativesData.metrics.long_account_pct ? (
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
                         <div className="mb-1 flex items-center justify-between text-[11px]">
-                          <span className="font-mono font-medium text-[var(--bull)] tabular-nums">
+                          <span className="font-mono font-medium text-[var(--color-profit)] tabular-nums">
                             Long {derivativesData.metrics.long_account_pct.toFixed(1)}%
                           </span>
-                          <span className="text-[10.5px] text-[var(--text-muted)]">Баланс позиций Binance Futures</span>
-                          <span className="font-mono font-medium text-[var(--bear)] tabular-nums">
+                          <span className="text-[10.5px] text-[var(--text-secondary)]">Баланс позиций Binance Futures</span>
+                          <span className="font-mono font-medium text-[var(--color-loss)] tabular-nums">
                             Short {(derivativesData.metrics.short_account_pct ?? 100 - derivativesData.metrics.long_account_pct).toFixed(1)}%
                           </span>
                         </div>
-                        <div className="flex h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+                        <div className="flex h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-toolbar)]">
                           <div
-                            className="ht-bar-fill h-full bg-[var(--bull)]"
+                            className="ht-bar-fill h-full bg-[var(--color-profit)]"
                             style={{ width: `${Math.min(100, Math.max(0, derivativesData.metrics.long_account_pct))}%` }}
                           />
                           <div
-                            className="ht-bar-fill h-full bg-[var(--bear)]"
+                            className="ht-bar-fill h-full bg-[var(--color-loss)]"
                             style={{ width: `${Math.min(100, Math.max(0, 100 - derivativesData.metrics.long_account_pct))}%` }}
                           />
                         </div>
@@ -3426,16 +3426,16 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   /* US EQUITIES & ETFs OPTIONS METRICS */
                   <div className="space-y-2">
                     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                        <div className="text-[11px] text-[var(--text-muted)]">Put / Call Ratio</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <div className="text-[11px] text-[var(--text-secondary)]">Put / Call Ratio</div>
                         <div
                           className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
                           style={{
                             color:
                               (derivativesData.metrics.put_call_ratio ?? 0) > 1
-                                ? "var(--bear)"
+                                ? "var(--color-loss)"
                                 : (derivativesData.metrics.put_call_ratio ?? 0) > 0
-                                  ? "var(--bull)"
+                                  ? "var(--color-profit)"
                                   : "var(--text-primary)",
                           }}
                         >
@@ -3443,39 +3443,39 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                             ? derivativesData.metrics.put_call_ratio.toFixed(2)
                             : "—"}
                         </div>
-                        <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                        <div className="mt-0.5 text-[10px] text-[var(--text-secondary)]">
                           {(derivativesData.metrics.put_call_ratio ?? 0) > 1
                             ? "Перевес защитных путов"
                             : "Бычий опционный настрой"}
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                        <div className="text-[11px] text-[var(--text-muted)]">Implied Volatility (IV)</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <div className="text-[11px] text-[var(--text-secondary)]">Implied Volatility (IV)</div>
                         <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
                           {derivativesData.metrics.iv_pct ? `${derivativesData.metrics.iv_pct.toFixed(1)}%` : "—"}
                         </div>
-                        <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">Средняя IV цепочки</div>
+                        <div className="mt-0.5 text-[10px] text-[var(--text-secondary)]">Средняя IV цепочки</div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                        <div className="text-[11px] text-[var(--text-muted)]">Объём опционов</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <div className="text-[11px] text-[var(--text-secondary)]">Объём опционов</div>
                         <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
                           {derivativesData.metrics.options_volume
                             ? formatDynamicVolume(derivativesData.metrics.options_volume)
                             : "—"}
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                        <div className="mt-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                           OI: {derivativesData.metrics.options_oi ? formatDynamicVolume(derivativesData.metrics.options_oi) : "—"}
                         </div>
                       </div>
 
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-                        <div className="text-[11px] text-[var(--text-muted)]">Max Pain</div>
-                        <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--accent-amber)] tabular-nums">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <div className="text-[11px] text-[var(--text-secondary)]">Max Pain</div>
+                        <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--color-warning)] tabular-nums">
                           {derivativesData.metrics.max_pain ? `$${derivativesData.metrics.max_pain.toFixed(2)}` : "—"}
                         </div>
-                        <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">Уровень экспирации</div>
+                        <div className="mt-0.5 text-[10px] text-[var(--text-secondary)]">Уровень экспирации</div>
                       </div>
                     </div>
                   </div>
@@ -3483,14 +3483,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   /* COMMODITIES / FX / INDICES: CFTC COT + U.S. TREASURY YIELDS */
                   <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
                     {/* CFTC COT Positioning Block */}
-                    <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 lg:col-span-7">
+                    <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 lg:col-span-7">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <div className="text-[12px] font-semibold text-[var(--text-primary)]">
                             CFTC COT — Позиционирование крупных игроков
                           </div>
                           {derivativesData.cot?.market ? (
-                            <div className="text-[10.5px] text-[var(--text-muted)]">{derivativesData.cot.market}</div>
+                            <div className="text-[10.5px] text-[var(--text-secondary)]">{derivativesData.cot.market}</div>
                           ) : null}
                         </div>
                         {derivativesData.cot ? (
@@ -3498,11 +3498,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                             className="rounded-[2px] border px-1.5 py-0.5 text-[10px] font-semibold"
                             style={{
                               borderColor:
-                                derivativesData.cot.noncomm_net >= 0 ? "var(--bull)" : "var(--bear)",
+                                derivativesData.cot.noncomm_net >= 0 ? "var(--color-profit)" : "var(--color-loss)",
                               color:
-                                derivativesData.cot.noncomm_net >= 0 ? "var(--bull)" : "var(--bear)",
+                                derivativesData.cot.noncomm_net >= 0 ? "var(--color-profit)" : "var(--color-loss)",
                               backgroundColor:
-                                derivativesData.cot.noncomm_net >= 0 ? "var(--bull-bg)" : "var(--bear-bg)",
+                                derivativesData.cot.noncomm_net >= 0 ? "var(--bg-flash-up)" : "var(--bg-flash-down)",
                             }}
                           >
                             {derivativesData.cot.noncomm_net >= 0
@@ -3526,75 +3526,75 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                           return (
                             <>
                               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                                  <div className="text-[10.5px] text-[var(--text-muted)]">Нетто фондов</div>
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                                  <div className="text-[10.5px] text-[var(--text-secondary)]">Нетто фондов</div>
                                   <div
                                     className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
-                                    style={{ color: cot.noncomm_net >= 0 ? "var(--bull)" : "var(--bear)" }}
+                                    style={{ color: cot.noncomm_net >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                                   >
                                     {cot.noncomm_net >= 0 ? "+" : ""}
                                     {cot.noncomm_net.toLocaleString("en-US")}
                                   </div>
-                                  <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">Managed Money</div>
+                                  <div className="mt-0.5 text-[10px] text-[var(--text-secondary)]">Managed Money</div>
                                 </div>
 
-                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                                  <div className="text-[10.5px] text-[var(--text-muted)]">Нетто хеджеров</div>
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                                  <div className="text-[10.5px] text-[var(--text-secondary)]">Нетто хеджеров</div>
                                   <div
                                     className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
-                                    style={{ color: cot.comm_net >= 0 ? "var(--bull)" : "var(--bear)" }}
+                                    style={{ color: cot.comm_net >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                                   >
                                     {cot.comm_net >= 0 ? "+" : ""}
                                     {cot.comm_net.toLocaleString("en-US")}
                                   </div>
-                                  <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">Commercials</div>
+                                  <div className="mt-0.5 text-[10px] text-[var(--text-secondary)]">Commercials</div>
                                 </div>
 
-                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                                  <div className="text-[10.5px] text-[var(--text-muted)]">Открытый интерес</div>
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                                  <div className="text-[10.5px] text-[var(--text-secondary)]">Открытый интерес</div>
                                   <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight text-[var(--text-primary)] tabular-nums">
                                     {cot.open_interest.toLocaleString("en-US")}
                                   </div>
-                                  <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                                  <div className="mt-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                                     OI Δ: {fmtDelta(cot.oi_change)}
                                   </div>
                                 </div>
 
-                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                                  <div className="text-[10.5px] text-[var(--text-muted)]">Изм. за неделю Δ</div>
+                                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                                  <div className="text-[10.5px] text-[var(--text-secondary)]">Изм. за неделю Δ</div>
                                   <div
                                     className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums"
                                     style={{
                                       color:
-                                        (cot.noncomm_net_change ?? 0) >= 0 ? "var(--bull)" : "var(--bear)",
+                                        (cot.noncomm_net_change ?? 0) >= 0 ? "var(--color-profit)" : "var(--color-loss)",
                                     }}
                                   >
                                     {fmtDelta(cot.noncomm_net_change)}
                                   </div>
-                                  <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">Фонды (WoW)</div>
+                                  <div className="mt-0.5 text-[10px] text-[var(--text-secondary)]">Фонды (WoW)</div>
                                 </div>
                               </div>
 
                               {/* Visual Long vs Short Balance Bar */}
-                              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+                              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
                                 <div className="mb-1 flex items-center justify-between font-mono text-[10.5px] tabular-nums">
-                                  <span className="font-semibold text-[var(--bull)]">
+                                  <span className="font-semibold text-[var(--color-profit)]">
                                     Long {longPct.toFixed(1)}% ({cot.noncomm_long.toLocaleString("en-US")} контр.)
                                   </span>
-                                  <span className="font-sans text-[10px] text-[var(--text-muted)]">
+                                  <span className="font-sans text-[10px] text-[var(--text-secondary)]">
                                     Баланс фондов Long vs Short
                                   </span>
-                                  <span className="font-semibold text-[var(--bear)]">
+                                  <span className="font-semibold text-[var(--color-loss)]">
                                     Short {shortPct.toFixed(1)}% ({cot.noncomm_short.toLocaleString("en-US")} контр.)
                                   </span>
                                 </div>
-                                <div className="flex h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-canvas)]">
+                                <div className="flex h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-workspace)]">
                                   <div
-                                    className="ht-bar-fill h-full bg-[var(--bull)]"
+                                    className="ht-bar-fill h-full bg-[var(--color-profit)]"
                                     style={{ width: `${longPct}%` }}
                                   />
                                   <div
-                                    className="ht-bar-fill h-full bg-[var(--bear)]"
+                                    className="ht-bar-fill h-full bg-[var(--color-loss)]"
                                     style={{ width: `${shortPct}%` }}
                                   />
                                 </div>
@@ -3603,19 +3603,19 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                           );
                         })()
                       ) : (
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-[11.5px] text-[var(--text-muted)]">
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2.5 text-[11.5px] text-[var(--text-secondary)]">
                           Отчёт CFTC COT недоступен для инструмента {displayCode}.
                         </div>
                       )}
                     </div>
 
                     {/* U.S. Treasury Yields Block */}
-                    <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 lg:col-span-5">
+                    <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 lg:col-span-5">
                       <div className="flex items-center justify-between">
                         <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                           Доходности казначейства США
                         </span>
-                        <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                        <span className="font-mono text-[10px] text-[var(--text-secondary)]">
                           U.S. Treasury
                         </span>
                       </div>
@@ -3640,7 +3640,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                                 {derivativesData.treasury.slice(0, 4).map((t) => (
                                   <div
                                     key={t.security}
-                                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5"
+                                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-1.5"
                                   >
                                     <span className="text-[11px] text-[var(--text-secondary)]">
                                       {t.security}
@@ -3653,11 +3653,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                               </div>
 
                               {spread !== null ? (
-                                <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-[11px]">
+                                <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-1.5 text-[11px]">
                                   <span className="text-[var(--text-secondary)]">Спред Bonds − Bills</span>
                                   <span
                                     className="font-mono text-[13px] font-semibold tabular-nums"
-                                    style={{ color: spread >= 0 ? "var(--bull)" : "var(--bear)" }}
+                                    style={{ color: spread >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                                   >
                                     {spread >= 0 ? "+" : ""}
                                     {spread.toFixed(2)}%
@@ -3665,14 +3665,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                                 </div>
                               ) : null}
 
-                              <p className="text-[11px] leading-snug text-[var(--text-muted)]">
+                              <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
                                 {impactNote}
                               </p>
                             </>
                           );
                         })()
                       ) : (
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-[11.5px] text-[var(--text-muted)]">
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2.5 text-[11.5px] text-[var(--text-secondary)]">
                           Нет свежих данных по доходностям казначейства США.
                         </div>
                       )}
@@ -3728,10 +3728,10 @@ function KpiInline({
   valueRef?: React.RefObject<HTMLSpanElement | null>;
 }) {
   const color =
-    tone === "bull" ? "text-[var(--bull)]" : tone === "bear" ? "text-[var(--bear)]" : "text-[var(--text-primary)]";
+    tone === "bull" ? "text-[var(--color-profit)]" : tone === "bear" ? "text-[var(--color-loss)]" : "text-[var(--text-primary)]";
   return (
     <div className="flex flex-col leading-tight">
-      <span className="text-[10px] text-[var(--text-muted)]">{label}</span>
+      <span className="text-[10px] text-[var(--text-secondary)]">{label}</span>
       <span ref={valueRef} className={`font-mono text-[12px] font-semibold tabular-nums ${color}`}>
         {value}
       </span>

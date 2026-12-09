@@ -149,7 +149,7 @@ function WatchlistsWorkspacesPage() {
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11.5px] font-semibold text-white hover:opacity-90"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11.5px] font-semibold text-white hover:opacity-90"
           >
             <Plus className="size-3.5" />
             Создать список
@@ -158,18 +158,18 @@ function WatchlistsWorkspacesPage() {
       />
 
       <div className="flex min-h-0 flex-1 gap-1 overflow-hidden">
-        <div className="pro-scroll min-h-0 min-w-0 flex-1 overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
+        <div className="pro-scroll min-h-0 min-w-0 flex-1 overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
           {loading ? (
             <TerminalSkeleton className="h-[320px] w-full" />
           ) : error ? (
-            <div className="p-2 text-[12px] text-[var(--bear)]">{error}</div>
+            <div className="p-2 text-[12px] text-[var(--color-loss)]">{error}</div>
           ) : items.length === 0 ? (
-            <div className="flex h-[240px] flex-col items-center justify-center gap-2 text-center text-[12px] text-[var(--text-muted)]">
+            <div className="flex h-[240px] flex-col items-center justify-center gap-2 text-center text-[12px] text-[var(--text-secondary)]">
               <p>Списков наблюдения и корзин пока нет.</p>
               <button
                 type="button"
                 onClick={() => setCreateOpen(true)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-semibold text-white"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[11.5px] font-semibold text-white"
               >
                 <Plus className="size-3.5" />
                 Создать первый список
@@ -183,20 +183,20 @@ function WatchlistsWorkspacesPage() {
                   onClick={() => setSelected(wl)}
                   className={`cursor-pointer rounded-[4px] border p-3 transition-colors ${
                     selected?.id === wl.id
-                      ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]"
+                      ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-toolbar)]"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <h3 className="truncate text-[12.5px] font-semibold text-[var(--text-primary)]">{wl.name}</h3>
-                        <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                        <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
                           {KIND_LABELS[wl.workspace_kind]}
                         </span>
                       </div>
                       {wl.description && (
-                        <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">{wl.description}</p>
+                        <p className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">{wl.description}</p>
                       )}
                     </div>
                     <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
@@ -209,13 +209,13 @@ function WatchlistsWorkspacesPage() {
                     {wl.symbols.slice(0, 10).map((s) => (
                       <span
                         key={s}
-                        className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-primary)]"
+                        className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-primary)]"
                       >
                         {s}
                       </span>
                     ))}
                     {wl.symbols.length > 10 && (
-                      <span className="px-1 font-mono text-[10.5px] text-[var(--text-muted)]">
+                      <span className="px-1 font-mono text-[10.5px] text-[var(--text-secondary)]">
                         +{wl.symbols.length - 10}
                       </span>
                     )}
@@ -225,12 +225,12 @@ function WatchlistsWorkspacesPage() {
                   {(wl.entered_since_last_view.length > 0 || wl.exited_since_last_view.length > 0) && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono">
                       {wl.entered_since_last_view.length > 0 && (
-                        <span className="rounded-[2px] bg-[var(--bull-bg)] px-1.5 py-0.5 text-[var(--bull)]">
+                        <span className="rounded-[2px] bg-[var(--bg-flash-up)] px-1.5 py-0.5 text-[var(--color-profit)]">
                           +Вошли: {wl.entered_since_last_view.join(", ")}
                         </span>
                       )}
                       {wl.exited_since_last_view.length > 0 && (
-                        <span className="rounded-[2px] bg-[var(--bear-bg)] px-1.5 py-0.5 text-[var(--bear)]">
+                        <span className="rounded-[2px] bg-[var(--bg-flash-down)] px-1.5 py-0.5 text-[var(--color-loss)]">
                           −Выбыли: {wl.exited_since_last_view.join(", ")}
                         </span>
                       )}
@@ -239,7 +239,7 @@ function WatchlistsWorkspacesPage() {
 
                   {/* Next event */}
                   {wl.next_event && (
-                    <div className="mt-2 flex items-center justify-between border-t border-[var(--border-subtle)] pt-1.5 text-[10.5px] text-[var(--text-muted)]">
+                    <div className="mt-2 flex items-center justify-between border-t border-[var(--border-subtle)] pt-1.5 text-[10.5px] text-[var(--text-secondary)]">
                       <span className="truncate">
                         Ближ. событие: <strong className="text-[var(--text-secondary)]">{wl.next_event.title}</strong>
                       </span>
@@ -259,9 +259,9 @@ function WatchlistsWorkspacesPage() {
                             search: { selection_id: wl.selection_id ?? undefined, view: "table" },
                           });
                         }}
-                        className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                        className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--border-active)]"
                       >
-                        <Compass className="size-3 text-[var(--accent-blue)]" />
+                        <Compass className="size-3 text-[var(--color-primary)]" />
                         Explorer
                       </button>
                       <button
@@ -273,9 +273,9 @@ function WatchlistsWorkspacesPage() {
                             search: { selection_id: wl.selection_id ?? "" } as Record<string, string>,
                           });
                         }}
-                        className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                        className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--border-active)]"
                       >
-                        <Newspaper className="size-3 text-[var(--accent-blue)]" />
+                        <Newspaper className="size-3 text-[var(--color-primary)]" />
                         Новости
                       </button>
                       <button
@@ -287,9 +287,9 @@ function WatchlistsWorkspacesPage() {
                             search: { selection_id: wl.selection_id ?? "" } as Record<string, string>,
                           });
                         }}
-                        className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                        className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] text-[var(--text-primary)] hover:border-[var(--border-active)]"
                       >
-                        <Calendar className="size-3 text-[var(--accent-blue)]" />
+                        <Calendar className="size-3 text-[var(--color-primary)]" />
                         Календарь
                       </button>
                     </div>
@@ -313,7 +313,7 @@ function WatchlistsWorkspacesPage() {
                 type="button"
                 onClick={() => void handleDelete(selected.id)}
                 title="Удалить список"
-                className="inline-flex size-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--bear-bg)] hover:text-[var(--bear)]"
+                className="inline-flex size-6 items-center justify-center rounded-[4px] text-[var(--text-secondary)] hover:bg-[var(--bg-flash-down)] hover:text-[var(--color-loss)]"
               >
                 <Trash2 className="size-3.5" />
               </button>
@@ -322,14 +322,14 @@ function WatchlistsWorkspacesPage() {
         >
           {selected && (
             <form onSubmit={handleUpdateSelected} className="flex flex-col gap-3 text-[12px]">
-              <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px]">
-                <span className="text-[var(--text-muted)]">
+              <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5 text-[11px]">
+                <span className="text-[var(--text-secondary)]">
                   Просмотрено: {selected.last_viewed_at ? new Date(selected.last_viewed_at).toLocaleString("ru-RU") : "никогда"}
                 </span>
                 <button
                   type="button"
                   onClick={() => void handleMarkViewed(selected.id)}
-                  className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--bull)] hover:border-[var(--bull)]"
+                  className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--color-profit)] hover:border-[var(--color-profit)]"
                 >
                   <Check className="size-3" />
                   Зафиксировать состав
@@ -337,23 +337,23 @@ function WatchlistsWorkspacesPage() {
               </div>
 
               <label className="flex flex-col gap-1">
-                <span className="text-[11px] text-[var(--text-muted)]">Состав тикеров (через запятую)</span>
+                <span className="text-[11px] text-[var(--text-secondary)]">Состав тикеров (через запятую)</span>
                 <textarea
                   rows={3}
                   value={editSymbols}
                   onChange={(e) => setEditSymbols(e.target.value)}
-                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2 font-mono text-[11.5px] text-[var(--text-primary)]"
+                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 font-mono text-[11.5px] text-[var(--text-primary)]"
                 />
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="text-[11px] text-[var(--text-muted)]">Заметки по корзине</span>
+                <span className="text-[11px] text-[var(--text-secondary)]">Заметки по корзине</span>
                 <textarea
                   rows={4}
                   value={editNote}
                   onChange={(e) => setEditNote(e.target.value)}
                   placeholder="Инвестиционный тезис, триггеры входа/выхода..."
-                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2 text-[12px] text-[var(--text-primary)]"
+                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[12px] text-[var(--text-primary)]"
                 />
               </label>
 
@@ -361,14 +361,14 @@ function WatchlistsWorkspacesPage() {
                 <button
                   type="button"
                   onClick={() => void refresh()}
-                  className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[11.5px]"
+                  className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-[11.5px]"
                 >
                   Сбросить
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-semibold text-white"
+                  className="h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[11.5px] font-semibold text-white"
                 >
                   {saving ? "Сохранение..." : "Сохранить изменения"}
                 </button>
@@ -389,21 +389,21 @@ function WatchlistsWorkspacesPage() {
         <form onSubmit={handleCreate} className="flex flex-col gap-2.5 text-[12px]">
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1">
-              <span className="text-[11px] text-[var(--text-muted)]">Название</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">Название</span>
               <input
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 required
                 placeholder="Например: Энергетика и Золото"
-                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[12px]"
+                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px]"
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-[11px] text-[var(--text-muted)]">Тип</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">Тип</span>
               <select
                 value={newKind}
                 onChange={(e) => setNewKind(e.target.value as UserWatchlistItem["workspace_kind"])}
-                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[12px]"
+                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px]"
               >
                 <option value="watchlist">Список наблюдения</option>
                 <option value="theme_basket">Тематическая корзина</option>
@@ -412,34 +412,34 @@ function WatchlistsWorkspacesPage() {
             </label>
           </div>
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-[var(--text-muted)]">Тикеры (через запятую)</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">Тикеры (через запятую)</span>
             <input
               value={newSymbols}
               onChange={(e) => setNewSymbols(e.target.value)}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]"
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-[var(--text-muted)]">Описание / тезис</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">Описание / тезис</span>
             <textarea
               rows={2}
               value={newDesc}
               onChange={(e) => setNewDesc(e.target.value)}
-              className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2 text-[12px]"
+              className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[12px]"
             />
           </label>
           <div className="mt-1 flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setCreateOpen(false)}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[11.5px]"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-[11.5px]"
             >
               Отмена
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-semibold text-white"
+              className="h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[11.5px] font-semibold text-white"
             >
               {saving ? "Создание..." : "Создать"}
             </button>

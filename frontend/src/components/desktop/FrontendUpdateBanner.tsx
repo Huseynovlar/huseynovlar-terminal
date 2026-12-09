@@ -139,14 +139,14 @@ export function FrontendUpdateBanner() {
   return (
     <div
       role="status"
-      className="fixed top-2 left-1/2 z-[9995] flex -translate-x-1/2 items-center gap-3 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-panel)] px-3 py-1.5 text-[12px] text-[var(--text-primary)]"
+      className="fixed top-2 left-1/2 z-[9995] flex -translate-x-1/2 items-center gap-3 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12px] text-[var(--text-primary)]"
     >
       <span className="font-medium">Доступно обновление интерфейса</span>
       <button
         type="button"
         disabled={applying}
         onClick={() => void handleApplyNow()}
-        className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-semibold text-white hover:opacity-90 disabled:opacity-60"
+        className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] bg-[var(--color-primary)] px-2.5 text-[11px] font-semibold text-white hover:opacity-90 disabled:opacity-60"
       >
         <RefreshCw className={`size-3 ${applying ? "animate-spin" : ""}`} />
         <span>Применить сейчас</span>
@@ -158,7 +158,7 @@ export function FrontendUpdateBanner() {
           setDismissedBuildId(remoteBuildId ?? "dismissed");
           setUpdateAvailable(false);
         }}
-        className="inline-flex size-5 items-center justify-center rounded-[2px] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+        className="inline-flex size-5 items-center justify-center rounded-[2px] text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
       >
         <X className="size-3.5" />
       </button>

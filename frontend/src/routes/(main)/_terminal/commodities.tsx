@@ -240,7 +240,7 @@ function CommoditiesPage() {
         render: (d) => {
           const deltaPct = Number(d.delta_pct) || 0;
           return (
-            <span className={`font-mono font-semibold tabular-nums ${deltaPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+            <span className={`font-mono font-semibold tabular-nums ${deltaPct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
               {deltaPct >= 0 ? "+" : ""}
               {deltaPct.toFixed(1)}%
             </span>
@@ -275,10 +275,10 @@ function CommoditiesPage() {
           <span
             className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-semibold ${
               m.risk === "Критический"
-                ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+                ? "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
                 : m.risk === "Высокий"
-                  ? "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                  ? "border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)] text-[var(--color-warning)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
             }`}
           >
             {m.risk}
@@ -310,7 +310,7 @@ function CommoditiesPage() {
         render: (c) => {
           const trendPct = Number(c.trend_pct) || 0;
           return (
-            <span className={`font-mono tabular-nums ${trendPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+            <span className={`font-mono tabular-nums ${trendPct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
               {trendPct >= 0 ? "+" : ""}
               {trendPct.toFixed(2)}%
             </span>
@@ -348,7 +348,7 @@ function CommoditiesPage() {
         accessor: (a) => Number(a.stocks_to_use_pct) || 0,
         render: (a) => {
           const stu = Number(a.stocks_to_use_pct) || 0;
-          return <span className={`font-mono font-semibold tabular-nums ${stu < 20 ? "text-[var(--accent-amber)]" : "text-[var(--text-primary)]"}`}>{stu.toFixed(1)}%</span>;
+          return <span className={`font-mono font-semibold tabular-nums ${stu < 20 ? "text-[var(--color-warning)]" : "text-[var(--text-primary)]"}`}>{stu.toFixed(1)}%</span>;
         },
       },
     ],
@@ -376,7 +376,7 @@ function CommoditiesPage() {
         render: (cp) => {
           const chgPct = Number(cp.change_pct) || 0;
           return (
-            <span className={`font-mono font-semibold tabular-nums ${chgPct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+            <span className={`font-mono font-semibold tabular-nums ${chgPct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
               {chgPct >= 0 ? "+" : ""}
               {chgPct.toFixed(1)}%
             </span>
@@ -431,16 +431,16 @@ function CommoditiesPage() {
           <button
             type="button"
             onClick={() => void navigate({ to: "/bmap", search: { layer: "maritime" } as never })}
-            className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+            className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
           >
-            <Globe className="size-3.5 text-[var(--accent-blue)]" />
+            <Globe className="size-3.5 text-[var(--color-primary)]" />
             <span>Открыть BMAP →</span>
           </button>
         }
       />
 
       {/* Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
         <SegmentedTabs<"metals" | "energy" | "agri" | "logistics">
           value={search.tab}
           onChange={(tab) => {
@@ -460,7 +460,7 @@ function CommoditiesPage() {
               key={sym}
               type="button"
               onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
-              className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--text-primary)] hover:border-[var(--color-primary)]"
             >
               <AssetIcon symbol={sym} size={16} />
               <span>{sym}</span>
@@ -487,8 +487,8 @@ function CommoditiesPage() {
               { label: "Copper / Gold Ratio", val: `${(Number(data.comex?.copper_gold_ratio) || 0.162).toFixed(3)}` },
               { label: "Cboe GVZ (Gold Vol)", val: `${(Number(data.cboe_vol?.gvz?.value) || 16.8).toFixed(2)}` },
             ].map((k) => (
-              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">{k.label}</div>
+              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10px] text-[var(--text-secondary)]">{k.label}</div>
                 <div className="font-mono text-[14px] font-bold text-[var(--text-primary)] tabular-nums">{k.val}</div>
               </div>
             ))}
@@ -510,7 +510,7 @@ function CommoditiesPage() {
                   </span>
                 }
                 toolbarRight={
-                  <span className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                  <span className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
                     Отчёт:{" "}
                     {data.updated_at
                       ? new Date(data.updated_at).toLocaleDateString("ru-RU", {
@@ -554,7 +554,7 @@ function CommoditiesPage() {
                   </span>
                 }
                 toolbarRight={
-                  <span className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                  <span className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
                     Срез:{" "}
                     {data.updated_at
                       ? new Date(data.updated_at).toLocaleDateString("ru-RU", {
@@ -596,18 +596,18 @@ function CommoditiesPage() {
               { label: "Запасы газа США (EIA)", val: `${(Number(data.eia?.natgas_storage_bcf) || 3420).toLocaleString()} Bcf` },
               { label: "Газ ЕС (GIE AGSI+)", val: `${(Number(data.gie_eu_gas?.eu_fill_pct) || 88.4).toFixed(1)}%` },
             ].map((k) => (
-              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">{k.label}</div>
+              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10px] text-[var(--text-secondary)]">{k.label}</div>
                 <div className="font-mono text-[14px] font-bold text-[var(--text-primary)] tabular-nums">{k.val}</div>
               </div>
             ))}
           </div>
 
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-7">
               <div className="mb-1 flex items-center justify-between text-[12px] font-semibold text-[var(--text-primary)]">
                 <span>Кривая фьючерсов нефти (WTI / Brent, $)</span>
-                <span className="font-mono text-[10.5px] text-[var(--bull)]">{data.energy_curve?.oil_structure ?? "—"}</span>
+                <span className="font-mono text-[10.5px] text-[var(--color-profit)]">{data.energy_curve?.oil_structure ?? "—"}</span>
               </div>
               <EChartBox
                 height={250}
@@ -710,7 +710,7 @@ function CommoditiesPage() {
                 <button
                   type="button"
                   onClick={() => void navigate({ to: "/bmap", search: { layer: "maritime" } as never })}
-                  className="ht-pressable rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2 py-0.5 text-[10.5px] font-medium text-white"
+                  className="ht-pressable rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2 py-0.5 text-[10.5px] font-medium text-white"
                 >
                   Показать на BMAP →
                 </button>
@@ -744,10 +744,10 @@ function CommoditiesPage() {
             />
           </div>
 
-          <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+          <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--text-primary)]">
-                <CloudLightning className="size-4 text-[var(--accent-amber)]" />
+                <CloudLightning className="size-4 text-[var(--color-warning)]" />
                 <span>Ураганы и штормы (NOAA NHC + Open-Meteo)</span>
               </div>
               <button
@@ -755,7 +755,7 @@ function CommoditiesPage() {
                 onClick={() =>
                   void navigate({ to: "/bmap", search: { layer: "weather", from: "commodities" } as never })
                 }
-                className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10.5px] text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-0.5 text-[10.5px] text-[var(--color-primary)] hover:border-[var(--color-primary)]"
               >
                 Слой погоды BMAP →
               </button>
@@ -786,7 +786,7 @@ function CommoditiesPage() {
               const items = rawStorms.length > 0 ? rawStorms : [...fallbackNhc, ...fallbackHubs];
               if (items.length === 0) {
                 return (
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[11.5px] text-[var(--text-secondary)]">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3 text-[11.5px] text-[var(--text-secondary)]">
                     Активных тропических циклонов и штормовых предупреждений не зафиксировано.
                   </div>
                 );
@@ -833,22 +833,22 @@ function CommoditiesPage() {
                             openStormInspector();
                           }
                         }}
-                        className="cursor-pointer rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 transition-colors hover:border-[var(--accent-blue)] hover:bg-[var(--bg-elevated)]"
+                        className="cursor-pointer rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--bg-toolbar)]"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <div className="flex items-center gap-1.5">
                             <span
                               className={`size-2 shrink-0 rounded-full ${
                                 isHigh
-                                  ? "bg-[var(--bear)]"
+                                  ? "bg-[var(--color-loss)]"
                                   : st?.severity === "medium"
-                                    ? "bg-[var(--accent-amber)]"
-                                    : "bg-[var(--bull)]"
+                                    ? "bg-[var(--color-warning)]"
+                                    : "bg-[var(--color-profit)]"
                               }`}
                             />
                             <span className="font-semibold text-[12px] text-[var(--text-primary)]">{st?.name ?? "—"}</span>
                             {st?.source ? (
-                              <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1 py-0.25 font-mono text-[9.5px] text-[var(--text-muted)]">
+                              <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 py-0.25 font-mono text-[9.5px] text-[var(--text-secondary)]">
                                 {st.source}
                               </span>
                             ) : null}
@@ -856,8 +856,8 @@ function CommoditiesPage() {
                           <span
                             className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
                               isHigh
-                                ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
-                                : "border-[var(--accent-amber)]/40 bg-[var(--bg-panel)] text-[var(--accent-amber)]"
+                                ? "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
+                                : "border-[var(--color-warning)]/40 bg-[var(--bg-surface)] text-[var(--color-warning)]"
                             }`}
                           >
                             {catLabel}
@@ -901,7 +901,7 @@ function CommoditiesPage() {
                   } as never,
                 });
               }}
-              className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent-amber)] bg-[var(--accent-amber)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-amber)] hover:bg-[var(--accent-amber)]/25"
+              className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--color-warning)] bg-[var(--color-warning)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--color-warning)] hover:bg-[var(--color-warning)]/25"
             >
               <Globe className="size-3.5" />
               <span>{inspectedItem.bmapAction.label ?? "Показать на карте BMAP ↗"}</span>
@@ -915,9 +915,9 @@ function CommoditiesPage() {
               {inspectedItem.metrics.map((m) => (
                 <div
                   key={m.label}
-                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"
+                  className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2"
                 >
-                  <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                  <div className="font-sans text-[10px] text-[var(--text-secondary)]">{m.label}</div>
                   <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
                 </div>
               ))}

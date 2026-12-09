@@ -200,8 +200,8 @@ function BriefsPage() {
               onClick={() => setDiffMode((v) => !v)}
               className={`ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium ${
                 diffMode
-                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
               }`}
             >
               <ArrowLeftRight className="size-3.5" />
@@ -211,7 +211,7 @@ function BriefsPage() {
               type="button"
               disabled={generating}
               onClick={() => void handleGenerate("daily")}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-3 text-[11px] font-medium text-white disabled:opacity-50"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--color-primary)] px-3 text-[11px] font-medium text-white disabled:opacity-50"
             >
               <Plus className="size-3.5" />
               Сформировать EOD
@@ -221,7 +221,7 @@ function BriefsPage() {
       />
 
       {/* URL Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5 text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-[11px]">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
@@ -235,10 +235,10 @@ function BriefsPage() {
               key={val}
               type="button"
               onClick={() => void navigate({ to: "/briefs", search: { ...search, period: val }, replace: true })}
-              className={`h-7 rounded-[4px] border px-2.5 font-medium ${
+              className={`h-[var(--control-sm)] rounded-[4px] border px-2.5 font-medium ${
                 search.period === val
-                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
               }`}
             >
               {label}
@@ -256,10 +256,10 @@ function BriefsPage() {
               key={val}
               type="button"
               onClick={() => void navigate({ to: "/briefs", search: { ...search, outcome: val }, replace: true })}
-              className={`h-7 rounded-[4px] border px-2.5 font-medium ${
+              className={`h-[var(--control-sm)] rounded-[4px] border px-2.5 font-medium ${
                 search.outcome === val
-                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
               }`}
             >
               {label}
@@ -271,7 +271,7 @@ function BriefsPage() {
             type="button"
             disabled={generating}
             onClick={() => void handleGenerate("weekly")}
-            className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             + Weekly
           </button>
@@ -279,7 +279,7 @@ function BriefsPage() {
             type="button"
             disabled={generating}
             onClick={() => void handleGenerate("monthly")}
-            className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             + Monthly
           </button>
@@ -288,7 +288,7 @@ function BriefsPage() {
 
       {/* Side-by-Side Diff Mode */}
       {diffMode && briefs.length >= 2 ? (
-        <div className="space-y-3 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-panel)] p-3">
+        <div className="space-y-3 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-surface)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[12px] font-semibold text-[var(--text-primary)]">
               Режим сравнения отчётов (Side-by-Side Diff)
@@ -297,7 +297,7 @@ function BriefsPage() {
               <select
                 value={diffLeftId}
                 onChange={(e) => setDiffLeftId(e.target.value)}
-                className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono"
+                className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono"
               >
                 {briefs.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -305,11 +305,11 @@ function BriefsPage() {
                   </option>
                 ))}
               </select>
-              <span className="text-[var(--text-muted)]">vs</span>
+              <span className="text-[var(--text-secondary)]">vs</span>
               <select
                 value={diffRightId}
                 onChange={(e) => setDiffRightId(e.target.value)}
-                className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono"
+                className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono"
               >
                 {briefs.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -325,7 +325,7 @@ function BriefsPage() {
               <div className="lg:col-span-6">
                 <table className="w-full font-mono text-[11px] tabular-nums">
                   <thead>
-                    <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)]">
+                    <tr className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)]">
                       <th className="py-1.5 text-left">Метрика</th>
                       <th className="py-1.5 text-right">{diffData.left.period_key}</th>
                       <th className="py-1.5 text-right">{diffData.right.period_key}</th>
@@ -337,7 +337,7 @@ function BriefsPage() {
                       <td className="py-1.5 font-sans">Net PnL ($)</td>
                       <td className="py-1.5 text-right">{formatUsd(diffData.left.net_pnl_usd)}</td>
                       <td className="py-1.5 text-right">{formatUsd(diffData.right.net_pnl_usd)}</td>
-                      <td className={`py-1.5 text-right font-semibold ${diffData.delta.net_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                      <td className={`py-1.5 text-right font-semibold ${diffData.delta.net_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                         {diffData.delta.net_pnl_usd >= 0 ? "+" : ""}
                         {formatUsd(diffData.delta.net_pnl_usd)}
                       </td>
@@ -394,8 +394,8 @@ function BriefsPage() {
 
       {/* Main Split: Archive list + Active Brief Viewer */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5 lg:col-span-4">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+        <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 lg:col-span-4">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
             Архив отчётов ({briefs.length})
           </div>
           {loading ? (
@@ -404,7 +404,7 @@ function BriefsPage() {
               <TerminalSkeleton className="h-14 w-full" />
             </div>
           ) : briefs.length === 0 ? (
-            <div className="py-8 text-center text-[11px] text-[var(--text-muted)]">
+            <div className="py-8 text-center text-[11px] text-[var(--text-secondary)]">
               Отчётов пока нет. Нажмите «Сформировать EOD» выше.
             </div>
           ) : (
@@ -434,25 +434,25 @@ function BriefsPage() {
                     }
                     className={`flex w-full items-center justify-between rounded-[4px] border px-2.5 py-2 text-left transition-colors ${
                       active
-                        ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)]"
+                        ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] hover:border-[var(--border-active)]"
                     }`}
                   >
                     <div>
                       <div className="flex items-center gap-1.5 font-mono text-[12px] font-semibold text-[var(--text-primary)]">
-                        <FileText className="size-3.5 text-[var(--accent-blue)]" />
+                        <FileText className="size-3.5 text-[var(--color-primary)]" />
                         {b.period_key}
-                        <span className="rounded-[2px] bg-[var(--bg-panel)] px-1 text-[9px] uppercase text-[var(--text-muted)]">
+                        <span className="rounded-[2px] bg-[var(--bg-surface)] px-1 text-[9px] uppercase text-[var(--text-secondary)]">
                           {b.period_type}
                         </span>
                       </div>
-                      <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                      <div className="mt-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                         Сделок: {b.deals_count} · WR {b.winrate_pct.toFixed(1)}% · DD {b.max_intraday_dd_pct.toFixed(2)}%
                       </div>
                     </div>
                     <div
                       className={`font-mono text-[12px] font-bold tabular-nums ${
-                        b.net_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                        b.net_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                       }`}
                     >
                       {b.net_pnl_usd >= 0 ? "+" : ""}
@@ -465,7 +465,7 @@ function BriefsPage() {
           )}
         </div>
 
-        <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-8">
+        <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-8">
           {activeBrief ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
@@ -473,7 +473,7 @@ function BriefsPage() {
                   <h2 className="font-mono text-[15px] font-bold text-[var(--text-primary)]">
                     EOD Desk Brief · {activeBrief.period_key} ({activeBrief.period_type.toUpperCase()})
                   </h2>
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <p className="text-[11px] text-[var(--text-secondary)]">
                     Среда: {activeBrief.env_mode.toUpperCase()} · Комиссии и свопы: {formatUsd(activeBrief.commissions_swaps_usd)} · Среднее проскальзывание: {activeBrief.avg_slippage_pts.toFixed(2)} пт
                   </p>
                 </div>
@@ -481,7 +481,7 @@ function BriefsPage() {
                   <button
                     type="button"
                     onClick={() => notify.success("Отправлено в Telegram", activeBrief.period_key)}
-                    className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] hover:border-[var(--accent-blue)]"
+                    className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[11px] hover:border-[var(--color-primary)]"
                   >
                     <Send className="size-3" />
                     Telegram
@@ -489,7 +489,7 @@ function BriefsPage() {
                   <button
                     type="button"
                     onClick={() => void handleExportPdf(activeBrief)}
-                    className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                    className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
                   >
                     <Download className="size-3" />
                     PDF
@@ -498,26 +498,26 @@ function BriefsPage() {
               </div>
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                  <div className="text-[10px] uppercase text-[var(--text-muted)]">Net PnL</div>
-                  <div className={`mt-0.5 font-mono text-[16px] font-bold tabular-nums ${activeBrief.net_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                  <div className="text-[10px] uppercase text-[var(--text-secondary)]">Net PnL</div>
+                  <div className={`mt-0.5 font-mono text-[16px] font-bold tabular-nums ${activeBrief.net_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                     {formatUsd(activeBrief.net_pnl_usd)} ({activeBrief.net_pnl_pct >= 0 ? "+" : ""}{activeBrief.net_pnl_pct.toFixed(2)}%)
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                  <div className="text-[10px] uppercase text-[var(--text-muted)]">Max Intraday DD</div>
-                  <div className="mt-0.5 font-mono text-[16px] font-bold text-[var(--bear)] tabular-nums">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                  <div className="text-[10px] uppercase text-[var(--text-secondary)]">Max Intraday DD</div>
+                  <div className="mt-0.5 font-mono text-[16px] font-bold text-[var(--color-loss)] tabular-nums">
                     {activeBrief.max_intraday_dd_pct.toFixed(2)}%
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                  <div className="text-[10px] uppercase text-[var(--text-muted)]">WinRate / PF</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                  <div className="text-[10px] uppercase text-[var(--text-secondary)]">WinRate / PF</div>
                   <div className="mt-0.5 font-mono text-[16px] font-bold text-[var(--text-primary)] tabular-nums">
                     {activeBrief.winrate_pct.toFixed(1)}% · {activeBrief.profit_factor.toFixed(2)}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                  <div className="text-[10px] uppercase text-[var(--text-muted)]">Сделок</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                  <div className="text-[10px] uppercase text-[var(--text-secondary)]">Сделок</div>
                   <div className="mt-0.5 font-mono text-[16px] font-bold text-[var(--text-primary)] tabular-nums">
                     {activeBrief.deals_count}
                   </div>
@@ -525,8 +525,8 @@ function BriefsPage() {
               </div>
 
               {activeBrief.ai_summary ? (
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[12px] text-[var(--text-secondary)]">
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-blue)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3 text-[12px] text-[var(--text-secondary)]">
+                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-primary)]">
                     AI-разбор дня (/ws/ai)
                   </div>
                   {activeBrief.ai_summary}
@@ -536,13 +536,13 @@ function BriefsPage() {
               {/* Trader Notes */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  <label className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                     Личные выводы и заметки трейдера
                   </label>
                   <button
                     type="button"
                     onClick={() => void handleSaveNotes()}
-                    className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--accent-blue)] px-2 text-[10px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                    className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--color-primary)] px-2 text-[10px] font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
                   >
                     <Save className="size-3" />
                     Сохранить
@@ -553,12 +553,12 @@ function BriefsPage() {
                   value={notesDraft}
                   onChange={(e) => setNotesDraft(e.target.value)}
                   placeholder="Выводы по дисциплине, роботам, новостям и исполнению…"
-                  className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                 />
               </div>
             </>
           ) : (
-            <div className="py-12 text-center text-[12px] text-[var(--text-muted)]">
+            <div className="py-12 text-center text-[12px] text-[var(--text-secondary)]">
               Выберите отчёт в архиве слева или сформируйте новый EOD Desk Brief.
             </div>
           )}

@@ -66,11 +66,11 @@ interface TreasuryReport {
 }
 
 const KIND_BADGE: Record<string, { label: string; color: string }> = {
-  DEPOSIT: { label: "Пополнение", color: "var(--bull)" },
-  WITHDRAWAL: { label: "Вывод", color: "var(--bear)" },
-  INTERNAL_TRANSFER: { label: "Внутренний перевод", color: "var(--accent-amber)" },
-  EXNESS_VAULT: { label: "Внутреннее хранилище", color: "var(--accent-blue)" },
-  REBATE: { label: "Рибейт", color: "var(--accent-amber)" },
+  DEPOSIT: { label: "Пополнение", color: "var(--color-profit)" },
+  WITHDRAWAL: { label: "Вывод", color: "var(--color-loss)" },
+  INTERNAL_TRANSFER: { label: "Внутренний перевод", color: "var(--color-warning)" },
+  EXNESS_VAULT: { label: "Внутреннее хранилище", color: "var(--color-primary)" },
+  REBATE: { label: "Рибейт", color: "var(--color-warning)" },
 };
 
 const RECLASSIFY_OPTIONS = [
@@ -282,7 +282,7 @@ function TreasuryListPage() {
         sortable: true,
         sortField: "id",
         render: (op) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             {String(op.id).slice(0, 8)}
           </span>
         ),
@@ -338,7 +338,7 @@ function TreasuryListPage() {
           return (
             <div className="flex flex-col leading-tight">
               <span className="font-sans font-medium text-[var(--text-primary)]">{fullLabel}</span>
-              <span className="font-mono text-[9.5px] text-[var(--text-muted)]">#{op.account_login}</span>
+              <span className="font-mono text-[9.5px] text-[var(--text-secondary)]">#{op.account_login}</span>
             </div>
           );
         },
@@ -358,14 +358,14 @@ function TreasuryListPage() {
             eff === "INTERNAL_TRANSFER"
               ? "var(--text-secondary)"
               : op.amount_usd >= 0
-                ? "var(--bull)"
-                : "var(--bear)";
+                ? "var(--color-profit)"
+                : "var(--color-loss)";
           return (
             <div className="flex flex-col items-end font-mono tabular-nums leading-tight">
               <span className="font-semibold" style={{ color: col }}>
                 {mask(formatSignedUsd(op.amount_usd))}
               </span>
-              <span className="text-[9.5px] text-[var(--text-muted)]">
+              <span className="text-[9.5px] text-[var(--text-secondary)]">
                 {op.amount >= 0 ? "+" : ""}
                 {op.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })} {op.currency}
               </span>
@@ -379,7 +379,7 @@ function TreasuryListPage() {
         header: "Комментарий MT5",
         label: "Комментарий MT5",
         render: (op) => (
-          <span className="max-w-[240px] truncate font-mono text-[10.5px] text-[var(--text-muted)]">
+          <span className="max-w-[240px] truncate font-mono text-[10.5px] text-[var(--text-secondary)]">
             {op.comment || op.notes || "—"}
           </span>
         ),
@@ -408,7 +408,7 @@ function TreasuryListPage() {
                   type="button"
                   onClick={() => setDeleteTarget(op)}
                   title="Удалить ручную операцию"
-                  className="rounded-[2px] p-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                  className="rounded-[2px] p-1 text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                 >
                   <Trash2 className="size-3.5" />
                 </button>
@@ -431,7 +431,7 @@ function TreasuryListPage() {
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <EnvModeSwitcher value={env} onChange={setEnv} />
-          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+          <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => {
@@ -439,7 +439,7 @@ function TreasuryListPage() {
                 setUrlParam("tab", "");
               }}
               className={`rounded-[2px] px-2.5 py-1 font-semibold ${
-                activeTab === "mt5" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                activeTab === "mt5" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               Казна и брокерские переводы
@@ -451,7 +451,7 @@ function TreasuryListPage() {
                 setUrlParam("tab", "wallets");
               }}
               className={`rounded-[2px] px-2.5 py-1 font-semibold ${
-                activeTab === "wallets" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                activeTab === "wallets" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               Ончейн-переводы / Кошельки
@@ -464,8 +464,8 @@ function TreasuryListPage() {
               }}
               className={`rounded-[2px] px-2.5 py-1 font-semibold ${
                 activeTab === "stablecoin_liquidity"
-                  ? "bg-[var(--accent-blue)] text-white"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--color-primary)] text-white"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               Ликвидность стейблкоинов
@@ -474,7 +474,7 @@ function TreasuryListPage() {
           {activeTab === "mt5" ? (
             <Link
               to="/dashboard/treasury/new"
-              className="inline-flex h-8 items-center rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white hover:opacity-90"
+              className="inline-flex h-8 items-center rounded-[4px] bg-[var(--color-primary)] px-3 text-xs font-medium text-white hover:opacity-90"
             >
               <Plus className="mr-1.5 size-3.5" />
               Добавить операцию
@@ -485,27 +485,27 @@ function TreasuryListPage() {
     >
       {/* Unified Total Net Worth Bar (MT5 + On-Chain Wallets) */}
       <div className="mb-2.5 grid grid-cols-1 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3">
-        <div className="bg-[var(--bg-panel)] px-3 py-2 font-mono tabular-nums">
-          <div className="font-sans text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-surface)] px-3 py-2 font-mono tabular-nums">
+          <div className="font-sans text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
             Совокупный капитал (Total Net Worth)
           </div>
           <div className="text-[18px] font-bold text-[var(--text-primary)]">
             {mask(formatUsd(totalNetWorthUsd))}
           </div>
         </div>
-        <div className="bg-[var(--bg-panel)] px-3 py-2 font-mono tabular-nums">
-          <div className="font-sans text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-surface)] px-3 py-2 font-mono tabular-nums">
+          <div className="font-sans text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
             Брокерский капитал (USC ÷ 100)
           </div>
-          <div className="text-[15px] font-semibold text-[var(--accent-blue)]">
+          <div className="text-[15px] font-semibold text-[var(--color-primary)]">
             {mask(formatUsd(mt5CapitalUsd))}
           </div>
         </div>
-        <div className="bg-[var(--bg-panel)] px-3 py-2 font-mono tabular-nums">
-          <div className="font-sans text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-surface)] px-3 py-2 font-mono tabular-nums">
+          <div className="font-sans text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
             Ончейн-кошельки (BTC / EVM / TRON / SOL)
           </div>
-          <div className="text-[15px] font-semibold text-[var(--bull)]">
+          <div className="text-[15px] font-semibold text-[var(--color-profit)]">
             {mask(formatUsd(onchainUsd))}
           </div>
         </div>
@@ -520,22 +520,22 @@ function TreasuryListPage() {
           {/* 4 Top KPI Cards */}
           {sum && (
             <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-2 lg:grid-cols-4">
-              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-                <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+                <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                   Чистый ввод капитала ($)
                 </span>
                 <div className="flex items-baseline justify-between font-mono tabular-nums">
                   <span className="text-[15px] font-semibold text-[var(--text-primary)]">
                     {mask(formatSignedUsd(sum.net_invested_usd))}
                   </span>
-                  <span className="font-sans text-[10px] text-[var(--text-muted)]">
+                  <span className="font-sans text-[10px] text-[var(--text-secondary)]">
                     Пополнения − Выводы
                   </span>
                 </div>
               </div>
 
-              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-                <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+                <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                   Внешние пополнения ($)
                 </span>
                 <div className="flex items-baseline justify-between font-mono tabular-nums">
@@ -544,18 +544,18 @@ function TreasuryListPage() {
                       {mask(formatUsd(0))}
                     </span>
                   ) : (
-                    <span className="text-[15px] font-semibold text-[var(--bull)]">
+                    <span className="text-[15px] font-semibold text-[var(--color-profit)]">
                       +{mask(formatUsd(Math.abs(sum.total_deposited_usd)))}
                     </span>
                   )}
-                  <span className="font-sans text-[10px] text-[var(--text-muted)]">
+                  <span className="font-sans text-[10px] text-[var(--text-secondary)]">
                     {sum.deposits_count} оп.
                   </span>
                 </div>
               </div>
 
-              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-                <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+                <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                   Внешние выводы ($)
                 </span>
                 <div className="flex items-baseline justify-between font-mono tabular-nums">
@@ -564,22 +564,22 @@ function TreasuryListPage() {
                       {mask(formatUsd(0))}
                     </span>
                   ) : (
-                    <span className="text-[15px] font-semibold text-[var(--bear)]">
+                    <span className="text-[15px] font-semibold text-[var(--color-loss)]">
                       -{mask(formatUsd(Math.abs(sum.total_withdrawn_usd)))}
                     </span>
                   )}
-                  <span className="font-sans text-[10px] text-[var(--text-muted)]">
+                  <span className="font-sans text-[10px] text-[var(--text-secondary)]">
                     {sum.withdrawals_count} оп.
                   </span>
                 </div>
               </div>
 
-              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+              <div className="flex h-[60px] flex-col justify-center bg-[var(--bg-surface)] px-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                     Внутренние переводы
                   </span>
-                  <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 text-[9px] text-[var(--text-muted)]">
+                  <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1 text-[9px] text-[var(--text-secondary)]">
                     Исключены из PnL
                   </span>
                 </div>
@@ -587,7 +587,7 @@ function TreasuryListPage() {
                   <span className="text-[15px] font-semibold text-[var(--text-secondary)]">
                     {mask(formatUsd(sum.total_internal_transfers_usd))}
                   </span>
-                  <span className="font-sans text-[10px] text-[var(--text-muted)]">
+                  <span className="font-sans text-[10px] text-[var(--text-secondary)]">
                     {sum.internal_transfers_count} перев.
                   </span>
                 </div>
@@ -621,7 +621,7 @@ function TreasuryListPage() {
                 exportFilename="treasury_operations"
                 toolbarLeft={
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+                    <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
                       {(
                         [
                           { id: "ALL", label: "Все" },
@@ -637,8 +637,8 @@ function TreasuryListPage() {
                           onClick={() => setKindFilter(tab.id)}
                           className={`rounded-[2px] px-2 py-0.5 font-medium transition-colors ${
                             kindFilter === tab.id
-                              ? "bg-[var(--bg-panel)] text-[var(--text-primary)]"
-                              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                              ? "bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           }`}
                         >
                           {tab.label}
@@ -648,7 +648,7 @@ function TreasuryListPage() {
 
                     <div className="w-36">
                       <DropSelect
-                        className="h-7 text-xs"
+                        className="h-[var(--control-sm)] text-xs"
                         value={brokerFilter}
                         onValueChange={(v) => {
                           setBrokerFilter(v);
@@ -661,7 +661,7 @@ function TreasuryListPage() {
 
                     <div className="w-44">
                       <DropSelect
-                        className="h-7 text-xs"
+                        className="h-[var(--control-sm)] text-xs"
                         value={accountFilter}
                         onValueChange={(v) => {
                           setAccountFilter(v);
@@ -686,13 +686,13 @@ function TreasuryListPage() {
                 }
                 toolbarRight={
                   <div className="relative w-48">
-                    <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                    <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
                     <input
                       type="text"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder="Поиск по комментарию..."
-                      className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+                      className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--color-primary)] focus:outline-none"
                     />
                   </div>
                 }
@@ -709,19 +709,19 @@ function TreasuryListPage() {
               >
                 <div className="space-y-1.5 font-mono text-[11.5px] tabular-nums">
                   <div className="flex justify-between gap-2">
-                    <span className="font-sans text-[var(--text-muted)]">Дата (UTC)</span>
+                    <span className="font-sans text-[var(--text-secondary)]">Дата (UTC)</span>
                     <span className="text-[var(--text-primary)]">
                       {formatTerminalDateTime(selectedOp.timestamp)}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="font-sans text-[var(--text-muted)]">Тип</span>
+                    <span className="font-sans text-[var(--text-secondary)]">Тип</span>
                     <span className="font-sans font-semibold text-[var(--text-primary)]">
                       {KIND_BADGE[selectedOp.effective_kind || selectedOp.op_kind]?.label ?? selectedOp.op_kind}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="font-sans text-[var(--text-muted)]">Счёт (Брокер)</span>
+                    <span className="font-sans text-[var(--text-secondary)]">Счёт (Брокер)</span>
                     <span className="font-sans text-right text-[var(--text-primary)]">
                       {(() => {
                         const br =
@@ -735,20 +735,20 @@ function TreasuryListPage() {
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="font-sans text-[var(--text-muted)]">Логин MT5</span>
+                    <span className="font-sans text-[var(--text-secondary)]">Логин MT5</span>
                     <span className="text-[var(--text-secondary)]">#{selectedOp.account_login}</span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="font-sans text-[var(--text-muted)]">Сумма ($ USD)</span>
+                    <span className="font-sans text-[var(--text-secondary)]">Сумма ($ USD)</span>
                     <span
                       className="font-semibold"
-                      style={{ color: selectedOp.amount_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                      style={{ color: selectedOp.amount_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                     >
                       {mask(formatSignedUsd(selectedOp.amount_usd))}
                     </span>
                   </div>
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                    <div className="mb-0.5 font-sans text-[10px] uppercase text-[var(--text-muted)]">Комментарий</div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                    <div className="mb-0.5 font-sans text-[10px] uppercase text-[var(--text-secondary)]">Комментарий</div>
                     <div className="break-words font-sans text-[11.5px] text-[var(--text-primary)]">
                       {selectedOp.comment || "—"}
                     </div>

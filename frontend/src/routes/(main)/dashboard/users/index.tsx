@@ -85,8 +85,8 @@ function ClientBadge({ type }: { type?: string }) {
     <span
       className={`inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
         isApp
-          ? "border-[var(--accent-blue)]/50 bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+          ? "border-[var(--color-primary)]/50 bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
+          : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
       }`}
     >
       <Laptop className="size-2.5" />
@@ -195,7 +195,7 @@ function UsersListPage() {
             <button
               type="button"
               onClick={() => void handleRevokeAllSessions()}
-              className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-2.5 text-[11px] font-medium text-[var(--bear)]"
+              className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--color-loss)]/50 bg-[var(--bg-flash-down)] px-2.5 text-[11px] font-medium text-[var(--color-loss)]"
             >
               <LogOut className="size-3.5" />
               Завершить все сессии
@@ -206,21 +206,21 @@ function UsersListPage() {
 
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
           {/* Profile & Permissions Matrix */}
-          <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-xs lg:col-span-4">
+          <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs lg:col-span-4">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
               <div>
                 <div className="text-sm font-semibold text-[var(--text-primary)]">
                   {selectedUser.display_name || selectedUser.username}
                 </div>
-                <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                <div className="font-mono text-[11px] text-[var(--text-secondary)]">
                   @{selectedUser.username} · {selectedUser.email || "—"}
                 </div>
               </div>
               <span
                 className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold"
                 style={{
-                  backgroundColor: selectedUser.is_active ? "var(--bull-bg)" : "var(--bear-bg)",
-                  color: selectedUser.is_active ? "var(--bull)" : "var(--bear)",
+                  backgroundColor: selectedUser.is_active ? "var(--bg-flash-up)" : "var(--bg-flash-down)",
+                  color: selectedUser.is_active ? "var(--color-profit)" : "var(--color-loss)",
                 }}
               >
                 {selectedUser.is_active ? "АКТИВЕН" : "ОТКЛЮЧЁН"}
@@ -228,7 +228,7 @@ function UsersListPage() {
             </div>
 
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Роль доступа (RBAC)
               </div>
               <div className="grid grid-cols-3 gap-1">
@@ -239,8 +239,8 @@ function UsersListPage() {
                     onClick={() => handleRoleChange(r)}
                     className={`rounded-[3px] border py-1 font-mono text-[10.5px] font-semibold ${
                       selectedUser.role === r
-                        ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                        ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                     }`}
                   >
                     {r}
@@ -250,14 +250,14 @@ function UsersListPage() {
             </div>
 
             <div className="space-y-1">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Матрица прав доступа
               </div>
-              <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+              <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
                 {Object.entries(perms).map(([label, allowed]) => (
                   <div key={label} className="flex items-center justify-between px-2.5 py-1.5 text-[11px]">
                     <span className="text-[var(--text-secondary)]">{label}</span>
-                    <span className="font-mono text-[10px] font-bold" style={{ color: allowed ? "var(--bull)" : "var(--text-muted)" }}>
+                    <span className="font-mono text-[10px] font-bold" style={{ color: allowed ? "var(--color-profit)" : "var(--text-secondary)" }}>
                       {allowed ? "ДА" : "НЕТ"}
                     </span>
                   </div>
@@ -267,7 +267,7 @@ function UsersListPage() {
           </div>
 
           {/* Tabs: Active Sessions | Login History | Audit Log */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-8">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-8">
             <div className="flex items-center gap-1 border-b border-[var(--border-subtle)] px-3 py-2">
               {(
                 [
@@ -282,8 +282,8 @@ function UsersListPage() {
                   onClick={() => setDetailTab(t.id)}
                   className={`rounded-[3px] px-2.5 py-1 text-[11px] font-medium ${
                     detailTab === t.id
-                      ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)] ring-1 ring-[var(--border-active)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {t.label}
@@ -294,8 +294,8 @@ function UsersListPage() {
             <div className="overflow-x-auto p-3 text-xs">
               {detailTab === "sessions" ? (
                 <table className="w-full text-left">
-                  <thead className="border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-muted)]">
-                    <tr className="h-7">
+                  <thead className="border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-secondary)]">
+                    <tr className="h-[var(--active-table-row-height)]">
                       <th className="px-2">Клиент</th>
                       <th className="px-2">IP</th>
                       <th className="px-2">User-Agent</th>
@@ -309,8 +309,8 @@ function UsersListPage() {
                           <ClientBadge type={s.client_type} />
                         </td>
                         <td className="px-2 font-mono tabular-nums">{s.ip_address || "—"}</td>
-                        <td className="max-w-[260px] truncate px-2 text-[var(--text-muted)]">{s.user_agent || "—"}</td>
-                        <td className="px-2 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                        <td className="max-w-[260px] truncate px-2 text-[var(--text-secondary)]">{s.user_agent || "—"}</td>
+                        <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                           {formatTerminalDateTime(s.created_at)}
                         </td>
                       </tr>
@@ -319,8 +319,8 @@ function UsersListPage() {
                 </table>
               ) : detailTab === "logins" ? (
                 <table className="w-full text-left">
-                  <thead className="border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-muted)]">
-                    <tr className="h-7">
+                  <thead className="border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-secondary)]">
+                    <tr className="h-[var(--active-table-row-height)]">
                       <th className="px-2">Событие</th>
                       <th className="px-2">Клиент</th>
                       <th className="px-2">Статус</th>
@@ -337,7 +337,7 @@ function UsersListPage() {
                         </td>
                         <td className="px-2 font-mono text-[10.5px]">{l.status || "Успешно"}</td>
                         <td className="px-2 font-mono tabular-nums">{l.ip_address || "—"}</td>
-                        <td className="px-2 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                        <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                           {formatTerminalDateTime(l.created_at)}
                         </td>
                       </tr>
@@ -346,8 +346,8 @@ function UsersListPage() {
                 </table>
               ) : (
                 <table className="w-full text-left">
-                  <thead className="border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-muted)]">
-                    <tr className="h-7">
+                  <thead className="border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-secondary)]">
+                    <tr className="h-[var(--active-table-row-height)]">
                       <th className="px-2">Действие</th>
                       <th className="px-2">Подтверждение</th>
                       <th className="px-2">Клиент</th>
@@ -364,7 +364,7 @@ function UsersListPage() {
                           <ClientBadge type={a.client_type} />
                         </td>
                         <td className="px-2 font-mono tabular-nums">{a.ip_address || "—"}</td>
-                        <td className="px-2 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                        <td className="px-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                           {formatTerminalDateTime(a.created_at)}
                         </td>
                       </tr>
@@ -389,7 +389,7 @@ function UsersListPage() {
         actions={
           <Link
             to="/dashboard/users/new"
-            className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+            className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
           >
             <Plus className="size-3.5" />
             Добавить пользователя
@@ -397,14 +397,14 @@ function UsersListPage() {
         }
       />
 
-      <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+      <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         {loading ? (
           <div className="p-3">
             <TableSkeleton rows={5} columns={6} />
           </div>
         ) : (
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10.5px] uppercase text-[var(--text-muted)]">
+            <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[10.5px] uppercase text-[var(--text-secondary)]">
               <tr className="h-8">
                 <th className="px-3">Пользователь</th>
                 <th className="px-3">Email</th>
@@ -419,13 +419,13 @@ function UsersListPage() {
                 <tr
                   key={u.id}
                   onClick={() => void openUserCard(u.id)}
-                  className="h-9 cursor-pointer hover:bg-[var(--bg-elevated)]/60"
+                  className="h-9 cursor-pointer hover:bg-[var(--bg-toolbar)]/60"
                 >
                   <td className="px-3 font-medium text-[var(--text-primary)]">
                     <div className="flex items-center gap-1.5">
-                      <Users className="size-3.5 text-[var(--accent-blue)]" />
+                      <Users className="size-3.5 text-[var(--color-primary)]" />
                       <span>{u.display_name || u.username}</span>
-                      <span className="font-mono text-[10px] text-[var(--text-muted)]">@{u.username}</span>
+                      <span className="font-mono text-[10px] text-[var(--text-secondary)]">@{u.username}</span>
                     </div>
                   </td>
                   <td className="px-3 text-[var(--text-secondary)]">{u.email || "—"}</td>
@@ -434,8 +434,8 @@ function UsersListPage() {
                     <span
                       className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold"
                       style={{
-                        backgroundColor: u.is_active ? "var(--bull-bg)" : "var(--bear-bg)",
-                        color: u.is_active ? "var(--bull)" : "var(--bear)",
+                        backgroundColor: u.is_active ? "var(--bg-flash-up)" : "var(--bg-flash-down)",
+                        color: u.is_active ? "var(--color-profit)" : "var(--color-loss)",
                       }}
                     >
                       {u.is_active ? "Активен" : "Отключён"}
@@ -443,18 +443,18 @@ function UsersListPage() {
                   </td>
                   <td className="px-3">
                     {u.totp_enabled ? (
-                      <span className="inline-flex items-center gap-1 text-[var(--bull)]">
+                      <span className="inline-flex items-center gap-1 text-[var(--color-profit)]">
                         <ShieldCheck className="size-3.5" /> Вкл
                       </span>
                     ) : (
-                      <span className="text-[var(--text-muted)]">Выкл</span>
+                      <span className="text-[var(--text-secondary)]">Выкл</span>
                     )}
                   </td>
                   <td className="px-3 text-right" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(u)}
-                      className="rounded-[3px] p-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                      className="rounded-[3px] p-1 text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                     >
                       <Trash2 className="size-3.5" />
                     </button>

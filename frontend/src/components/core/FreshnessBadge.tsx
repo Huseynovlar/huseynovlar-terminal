@@ -107,7 +107,7 @@ export const LastUpdatedMeta: React.FC<LastUpdatedMetaProps> = ({ updatedAt, cla
 
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums ${className}`}
+      className={`inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums ${className}`}
       title={`Последнее обновление: ${d.toLocaleString("ru-RU")}`}
     >
       Обновлено: {hh}:{mm}:{ss} ({diffMin} мин назад)

@@ -109,10 +109,10 @@ function statusBadgeColor(status: string): string {
     s === "ACTIVE" ||
     s === "OK"
   ) {
-    return "var(--bull)";
+    return "var(--color-profit)";
   }
-  if (s === "STALE" || s === "DEGRADED" || s === "STANDBY" || s === "PAUSED") return "var(--accent-amber)";
-  return "var(--bear)";
+  if (s === "STALE" || s === "DEGRADED" || s === "STANDBY" || s === "PAUSED") return "var(--color-warning)";
+  return "var(--color-loss)";
 }
 
 function InfrastructureHubPage() {
@@ -294,14 +294,14 @@ function InfrastructureHubPage() {
           <button
             type="button"
             onClick={handleCopyWatchdogCmd}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
           >
-            <Copy className="size-3.5 text-[var(--accent-blue)]" />
+            <Copy className="size-3.5 text-[var(--color-primary)]" />
             Копировать команду установки Watchdog
           </button>
           <Link
             to="/dashboard/containers"
-            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+            className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
           >
             Управление MT5-контейнерами
           </Link>
@@ -310,9 +310,9 @@ function InfrastructureHubPage() {
     >
       {twoFactorModal}
       {/* Compact Nightly Encrypted Backup Status Bar */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-xs">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
-          <Database className="size-3.5 text-[var(--accent-blue)]" />
+          <Database className="size-3.5 text-[var(--color-primary)]" />
           <span className="font-sans font-semibold text-[var(--text-primary)]">Ночной бэкап PostgreSQL:</span>
           <span className="text-[var(--text-secondary)]">
             {backup?.last_backup_at_utc
@@ -322,22 +322,22 @@ function InfrastructureHubPage() {
           <span
             className="rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold"
             style={{
-              backgroundColor: "var(--bull-bg)",
-              color: "var(--bull)",
+              backgroundColor: "var(--bg-flash-up)",
+              color: "var(--color-profit)",
             }}
           >
             {backup?.status || "OK"}
           </span>
           {backup?.encrypted ? (
-            <span className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
-              <ShieldCheck className="size-3 text-[var(--bull)]" /> Зашифрован (age/GPG)
+            <span className="inline-flex items-center gap-1 text-[10px] text-[var(--text-secondary)]">
+              <ShieldCheck className="size-3 text-[var(--color-profit)]" /> Зашифрован (age/GPG)
             </span>
           ) : null}
         </div>
         <button
           type="button"
           onClick={handleRunBackupNow}
-          className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+          className="rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-toolbar)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
         >
           Создать бэкап сейчас
         </button>
@@ -366,8 +366,8 @@ function InfrastructureHubPage() {
             const hostScopeLabel = selectedNode ? selectedNode.name : "Docker Host";
             return (
           <div className="grid grid-cols-1 gap-3 lg:col-span-12 lg:grid-cols-3">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 <span>Нагрузка CPU ({hostScopeLabel})</span>
                 <span className="font-mono text-[11px] text-[var(--text-primary)] tabular-nums">{avgCpu.toFixed(1)}%</span>
               </div>
@@ -408,8 +408,8 @@ function InfrastructureHubPage() {
                 }}
               />
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 <span>Потребление RAM ({hostScopeLabel})</span>
                 {ramMeta ? (
                   <span className="font-mono text-[11px] text-[var(--text-primary)] tabular-nums">{ramMeta}</span>
@@ -452,8 +452,8 @@ function InfrastructureHubPage() {
                 }}
               />
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 <span>Динамика CPU / RAM (1 час)</span>
                 <span className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
                   CPU {avgCpu.toFixed(1)}% · RAM {ramPct.toFixed(1)}%
@@ -518,10 +518,10 @@ function InfrastructureHubPage() {
           })()}
 
           {/* TILE 1: MT5 Bridge Telemetry */}
-          <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-6">
+          <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-6">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                <Activity className="size-3.5 text-[var(--accent-blue)]" />
+                <Activity className="size-3.5 text-[var(--color-primary)]" />
                 Мост {data.bridge.version}
               </div>
               <span
@@ -536,22 +536,22 @@ function InfrastructureHubPage() {
             </div>
 
             <div className="grid grid-cols-4 gap-px border-b border-[var(--border-subtle)] bg-[var(--border-subtle)] text-center tabular-nums">
-              <div className="bg-[var(--bg-canvas)] p-2">
-                <div className="text-[9px] uppercase text-[var(--text-muted)]">Seq</div>
+              <div className="bg-[var(--bg-workspace)] p-2">
+                <div className="text-[9px] uppercase text-[var(--text-secondary)]">Seq</div>
                 <div className="text-[13px] font-semibold text-[var(--text-primary)]">{data.bridge.seq}</div>
               </div>
-              <div className="bg-[var(--bg-canvas)] p-2">
-                <div className="text-[9px] uppercase text-[var(--text-muted)]">Задержка</div>
+              <div className="bg-[var(--bg-workspace)] p-2">
+                <div className="text-[9px] uppercase text-[var(--text-secondary)]">Задержка</div>
                 <div className="text-[13px] font-semibold text-[var(--text-primary)]">
                   {data.bridge.latency_ms !== null ? `${data.bridge.latency_ms} ms` : "—"}
                 </div>
               </div>
-              <div className="bg-[var(--bg-canvas)] p-2">
-                <div className="text-[9px] uppercase text-[var(--text-muted)]">Счетов</div>
+              <div className="bg-[var(--bg-workspace)] p-2">
+                <div className="text-[9px] uppercase text-[var(--text-secondary)]">Счетов</div>
                 <div className="text-[13px] font-semibold text-[var(--text-primary)]">{data.bridge.accounts_count}</div>
               </div>
-              <div className="bg-[var(--bg-canvas)] p-2">
-                <div className="text-[9px] uppercase text-[var(--text-muted)]">Сигнал UTC</div>
+              <div className="bg-[var(--bg-workspace)] p-2">
+                <div className="text-[9px] uppercase text-[var(--text-secondary)]">Сигнал UTC</div>
                 <div className="truncate text-[11px] font-medium text-[var(--text-secondary)]">
                   {data.bridge.updated_at_utc
                     ? formatTerminalDateTime(data.bridge.updated_at_utc, { timezone: "UTC" }).slice(11)
@@ -584,7 +584,7 @@ function InfrastructureHubPage() {
                     header: "Тикер",
                     label: "Тикер",
                     sortable: true,
-                    render: (s) => <span className="font-mono font-semibold text-[var(--accent-blue)]">{s.symbol}</span>,
+                    render: (s) => <span className="font-mono font-semibold text-[var(--color-primary)]">{s.symbol}</span>,
                   },
                   {
                     id: "magic",
@@ -593,7 +593,7 @@ function InfrastructureHubPage() {
                     align: "right",
                     numeric: true,
                     sortable: true,
-                    render: (s) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{s.magic}</span>,
+                    render: (s) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{s.magic}</span>,
                   },
                   {
                     id: "status",
@@ -613,10 +613,10 @@ function InfrastructureHubPage() {
           </div>
 
           {/* TILE 2: MT5 Containers (Default) & System Containers Tabs */}
-          <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-6">
+          <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-6">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
               <div className="flex items-center gap-2">
-                <Server className="size-3.5 text-[var(--accent-amber)]" />
+                <Server className="size-3.5 text-[var(--color-warning)]" />
                 <SegmentedTabs<"mt5" | "system">
                   size="xs"
                   value={containerTab}
@@ -627,7 +627,7 @@ function InfrastructureHubPage() {
                   ]}
                 />
               </div>
-              <span className="text-[10px] text-[var(--text-muted)]">
+              <span className="text-[10px] text-[var(--text-secondary)]">
                 {data.docker_proxy_connected ? "Docker Socket" : "Healthcheck Mesh"}
               </span>
             </div>
@@ -749,13 +749,13 @@ function InfrastructureHubPage() {
           </div>
 
           {/* TILE 3: External WebSocket Gateways (100% width) */}
-          <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-12">
+          <div className="flex flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-12">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                <Radio className="size-3.5 text-[var(--bull)]" />
+                <Radio className="size-3.5 text-[var(--color-profit)]" />
                 Внешние WebSocket-шлюзы
               </div>
-              <span className="text-[10px] text-[var(--text-muted)]">{data.gateways.length} каналов</span>
+              <span className="text-[10px] text-[var(--text-secondary)]">{data.gateways.length} каналов</span>
             </div>
             <div className="p-2">
               <DataTable
@@ -814,14 +814,14 @@ function InfrastructureHubPage() {
           </div>
 
           {/* TILE 4: System Logs (Full 100% width) */}
-          <div className="flex w-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-12">
+          <div className="flex w-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-12">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
-                <Terminal className="size-3.5 text-[var(--text-muted)]" />
+                <Terminal className="size-3.5 text-[var(--text-secondary)]" />
                 Системные логи
               </div>
               <div className="flex items-center gap-1.5">
-                <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10px]">
+                <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[10px]">
                   {(["ALL", "WARN", "ERROR"] as const).map((lvl) => (
                     <button
                       key={lvl}
@@ -829,8 +829,8 @@ function InfrastructureHubPage() {
                       onClick={() => setLogFilter(lvl)}
                       className={`rounded-[3px] px-2 py-0.5 font-semibold ${
                         logFilter === lvl
-                          ? "bg-[var(--accent-blue)] text-white"
-                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          ? "bg-[var(--color-primary)] text-white"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       {lvl}
@@ -840,7 +840,7 @@ function InfrastructureHubPage() {
                 <button
                   type="button"
                   onClick={() => setLogsPaused((v) => !v)}
-                  className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[10px] font-semibold text-[var(--text-primary)]"
+                  className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[10px] font-semibold text-[var(--text-primary)]"
                 >
                   {logsPaused ? <Play className="size-3" /> : <Pause className="size-3" />}
                   {logsPaused ? "Продолжить" : "Пауза"}
@@ -850,7 +850,7 @@ function InfrastructureHubPage() {
 
             <div className="max-h-[300px] w-full divide-y divide-[var(--border-subtle)] overflow-y-auto font-mono text-[11px]">
               {filteredLogs.length === 0 ? (
-                <div className="flex items-center justify-center gap-1.5 py-8 text-xs text-[var(--text-muted)]">
+                <div className="flex items-center justify-center gap-1.5 py-8 text-xs text-[var(--text-secondary)]">
                   <Cpu className="size-3.5" />
                   Нет записей для выбранного фильтра
                 </div>
@@ -860,9 +860,9 @@ function InfrastructureHubPage() {
                     key={l.id}
                     type="button"
                     onClick={() => setInspectorTarget({ kind: "log", item: l })}
-                    className="flex w-full items-start gap-3 px-3 py-1.5 text-left hover:bg-[var(--bg-elevated)]/60"
+                    className="flex w-full items-start gap-3 px-3 py-1.5 text-left hover:bg-[var(--bg-toolbar)]/60"
                   >
-                    <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
+                    <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">
                       {formatTerminalDateTime(l.timestamp_utc, { timezone: "UTC" }).slice(11)}
                     </span>
                     <span
@@ -870,10 +870,10 @@ function InfrastructureHubPage() {
                       style={{
                         color:
                           l.level === "ERROR"
-                            ? "var(--bear)"
+                            ? "var(--color-loss)"
                             : l.level === "WARN"
-                              ? "var(--accent-amber)"
-                              : "var(--accent-blue)",
+                              ? "var(--color-warning)"
+                              : "var(--color-primary)",
                       }}
                     >
                       {l.level}
@@ -917,13 +917,13 @@ function InfrastructureHubPage() {
             }
             icon={
               inspectorTarget.kind === "container" ? (
-                <Server className="size-3.5 text-[var(--accent-amber)]" />
+                <Server className="size-3.5 text-[var(--color-warning)]" />
               ) : inspectorTarget.kind === "ipc" ? (
-                <Activity className="size-3.5 text-[var(--accent-blue)]" />
+                <Activity className="size-3.5 text-[var(--color-primary)]" />
               ) : inspectorTarget.kind === "gateway" ? (
-                <Radio className="size-3.5 text-[var(--bull)]" />
+                <Radio className="size-3.5 text-[var(--color-profit)]" />
               ) : (
-                <Terminal className="size-3.5 text-[var(--text-muted)]" />
+                <Terminal className="size-3.5 text-[var(--text-secondary)]" />
               )
             }
           >
@@ -937,34 +937,34 @@ function InfrastructureHubPage() {
                     location={inspectorTarget.item.node_location}
                   />
                 </div>
-                <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">Сервис</span>
+                    <span className="text-[var(--text-secondary)]">Сервис</span>
                     <span className="font-mono font-semibold text-[var(--text-primary)]">{inspectorTarget.item.service}</span>
                   </div>
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">Статус / Uptime</span>
+                    <span className="text-[var(--text-secondary)]">Статус / Uptime</span>
                     <span className="font-mono text-[var(--text-secondary)]">{inspectorTarget.item.uptime}</span>
                   </div>
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">CPU %</span>
+                    <span className="text-[var(--text-secondary)]">CPU %</span>
                     <span className="font-mono tabular-nums text-[var(--text-primary)]">
                       {inspectorTarget.item.cpu_pct !== null ? `${inspectorTarget.item.cpu_pct.toFixed(1)}%` : "—"}
                     </span>
                   </div>
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">RAM</span>
+                    <span className="text-[var(--text-secondary)]">RAM</span>
                     <span className="font-mono tabular-nums text-[var(--text-primary)]">
                       {inspectorTarget.item.ram_mb !== null ? `${inspectorTarget.item.ram_mb.toFixed(1)} MB` : "—"}
                       {inspectorTarget.item.ram_pct != null ? ` (${inspectorTarget.item.ram_pct.toFixed(1)}%)` : ""}
                     </span>
                   </div>
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">Сеть</span>
+                    <span className="text-[var(--text-secondary)]">Сеть</span>
                     <span className="font-mono text-[var(--text-secondary)]">{inspectorTarget.item.network || "—"}</span>
                   </div>
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">Нода</span>
+                    <span className="text-[var(--text-secondary)]">Нода</span>
                     <span className="font-mono text-[var(--text-secondary)]">
                       {inspectorTarget.item.node_name || inspectorTarget.item.node_id || "main"}
                       {inspectorTarget.item.node_location ? ` · ${inspectorTarget.item.node_location}` : ""}
@@ -984,14 +984,14 @@ function InfrastructureHubPage() {
                     to="/dashboard/containers/$containerId/edit"
                     params={{ containerId: inspectorTarget.item.service }}
                     search={inspectorTarget.item.node_id ? { node_id: inspectorTarget.item.node_id } : undefined}
-                    className="ht-pressable inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                    className="ht-pressable inline-flex h-[var(--control-sm)] flex-1 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
                   >
                     <Pencil className="size-3" />
                     Редактировать
                   </Link>
                   <Link
                     to="/dashboard/containers"
-                    className="ht-pressable inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
+                    className="ht-pressable inline-flex h-[var(--control-sm)] flex-1 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
                   >
                     <Server className="size-3" />
                     Все контейнеры
@@ -1000,21 +1000,21 @@ function InfrastructureHubPage() {
               </div>
             ) : inspectorTarget.kind === "ipc" ? (
               <div className="space-y-3 text-[11.5px]">
-                <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">Робот</span>
+                    <span className="text-[var(--text-secondary)]">Робот</span>
                     <span className="font-medium text-[var(--text-primary)]">{inspectorTarget.item.name}</span>
                   </div>
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">Тикер</span>
-                    <span className="font-mono font-semibold text-[var(--accent-blue)]">{inspectorTarget.item.symbol}</span>
+                    <span className="text-[var(--text-secondary)]">Тикер</span>
+                    <span className="font-mono font-semibold text-[var(--color-primary)]">{inspectorTarget.item.symbol}</span>
                   </div>
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">Magic</span>
+                    <span className="text-[var(--text-secondary)]">Magic</span>
                     <span className="font-mono tabular-nums text-[var(--text-primary)]">{inspectorTarget.item.magic}</span>
                   </div>
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">Обновлено (UTC)</span>
+                    <span className="text-[var(--text-secondary)]">Обновлено (UTC)</span>
                     <span className="font-mono tabular-nums text-[var(--text-secondary)]">
                       {formatTerminalDateTime(inspectorTarget.item.updated_at_utc, { timezone: "UTC" })}
                     </span>
@@ -1022,29 +1022,29 @@ function InfrastructureHubPage() {
                 </div>
                 <Link
                   to="/robots"
-                  className="ht-pressable inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
+                  className="ht-pressable inline-flex h-[var(--control-sm)] w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
                 >
                   Открыть в Торговых роботах
                 </Link>
               </div>
             ) : inspectorTarget.kind === "gateway" ? (
-              <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11.5px]">
+              <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[11.5px]">
                 <div className="flex justify-between px-3 py-1.5">
-                  <span className="text-[var(--text-muted)]">Шлюз</span>
+                  <span className="text-[var(--text-secondary)]">Шлюз</span>
                   <span className="font-medium text-[var(--text-primary)]">{inspectorTarget.item.name}</span>
                 </div>
                 <div className="flex justify-between px-3 py-1.5">
-                  <span className="text-[var(--text-muted)]">Статус</span>
+                  <span className="text-[var(--text-secondary)]">Статус</span>
                   <span className="font-mono font-semibold" style={{ color: statusBadgeColor(inspectorTarget.item.status) }}>
                     ● {inspectorTarget.item.status}
                   </span>
                 </div>
                 <div className="flex justify-between px-3 py-1.5">
-                  <span className="text-[var(--text-muted)]">Активных подписок</span>
+                  <span className="text-[var(--text-secondary)]">Активных подписок</span>
                   <span className="font-mono tabular-nums text-[var(--text-primary)]">{inspectorTarget.item.clients}</span>
                 </div>
                 <div className="flex justify-between px-3 py-1.5">
-                  <span className="text-[var(--text-muted)]">Поток сообщений</span>
+                  <span className="text-[var(--text-secondary)]">Поток сообщений</span>
                   <span className="font-mono tabular-nums text-[var(--text-primary)]">
                     {inspectorTarget.item.msg_per_sec.toFixed(1)} msg/sec
                   </span>
@@ -1052,27 +1052,27 @@ function InfrastructureHubPage() {
               </div>
             ) : (
               <div className="space-y-3 text-[11.5px]">
-                <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">Время (UTC)</span>
+                    <span className="text-[var(--text-secondary)]">Время (UTC)</span>
                     <span className="font-mono tabular-nums text-[var(--text-secondary)]">
                       {formatTerminalDateTime(inspectorTarget.item.timestamp_utc, { timezone: "UTC" })}
                     </span>
                   </div>
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">Уровень</span>
+                    <span className="text-[var(--text-secondary)]">Уровень</span>
                     <span className="font-mono font-bold text-[var(--text-primary)]">{inspectorTarget.item.level}</span>
                   </div>
                   <div className="flex justify-between px-3 py-1.5">
-                    <span className="text-[var(--text-muted)]">Источник</span>
+                    <span className="text-[var(--text-secondary)]">Источник</span>
                     <span className="font-mono text-[var(--text-secondary)]">{inspectorTarget.item.source}</span>
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                     Полное сообщение
                   </div>
-                  <pre className="whitespace-pre-wrap break-words rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11px] text-[var(--text-primary)]">
+                  <pre className="whitespace-pre-wrap break-words rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 font-mono text-[11px] text-[var(--text-primary)]">
                     {inspectorTarget.item.message}
                   </pre>
                 </div>

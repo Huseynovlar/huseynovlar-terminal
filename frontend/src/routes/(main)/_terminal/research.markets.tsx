@@ -364,9 +364,9 @@ function MarketExplorerPage() {
                   onClick={() =>
                     void navigate({ to: "/news", search: { selection_id: activeSelectionId } as Record<string, string> })
                   }
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
                 >
-                  <Newspaper className="size-3.5 text-[var(--accent-blue)]" />
+                  <Newspaper className="size-3.5 text-[var(--color-primary)]" />
                   Новости выборки
                 </button>
                 <button
@@ -377,9 +377,9 @@ function MarketExplorerPage() {
                       search: { selection_id: activeSelectionId } as Record<string, string>,
                     })
                   }
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
                 >
-                  <Calendar className="size-3.5 text-[var(--accent-blue)]" />
+                  <Calendar className="size-3.5 text-[var(--color-primary)]" />
                   Календарь выборки
                 </button>
               </>
@@ -387,7 +387,7 @@ function MarketExplorerPage() {
             <button
               type="button"
               onClick={() => setSaveModalOpen(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11.5px] font-semibold text-white hover:opacity-90"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11.5px] font-semibold text-white hover:opacity-90"
             >
               <BookmarkPlus className="size-3.5" />
               Сохранить выборку
@@ -397,13 +397,13 @@ function MarketExplorerPage() {
       />
 
       {/* Filter Toolbar + 4-View Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2">
         <form onSubmit={applyFilters} className="flex flex-wrap items-center gap-1.5">
           <select
             value={assetClass}
             onChange={(e) => setAssetClass(e.target.value)}
             aria-label="Класс активов"
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11.5px] text-[var(--text-primary)]"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11.5px] text-[var(--text-primary)]"
           >
             {ASSET_CLASSES.map((c) => (
               <option key={c.id} value={c.id}>
@@ -416,7 +416,7 @@ function MarketExplorerPage() {
             value={sectorFilter}
             onChange={(e) => setSectorFilter(e.target.value)}
             aria-label="Сектор"
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11.5px] text-[var(--text-primary)]"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11.5px] text-[var(--text-primary)]"
           >
             {availableSectors.map((sec) => (
               <option key={sec} value={sec}>
@@ -429,12 +429,12 @@ function MarketExplorerPage() {
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
             placeholder="Тикер или название..."
-            className="h-8 w-40 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11.5px] text-[var(--text-primary)]"
+            className="h-8 w-40 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11.5px] text-[var(--text-primary)]"
           />
 
           <button
             type="submit"
-            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+            className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
           >
             Применить
           </button>
@@ -446,7 +446,7 @@ function MarketExplorerPage() {
                 if (e.target.value) void loadAllViewsForSelection(e.target.value);
               }}
               aria-label="Сохранённые выборки"
-              className="h-8 max-w-[200px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11.5px] text-[var(--text-secondary)]"
+              className="h-8 max-w-[200px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11.5px] text-[var(--text-secondary)]"
             >
               <option value="">Сохранённые выборки...</option>
               {savedSelections.map((s) => (
@@ -459,7 +459,7 @@ function MarketExplorerPage() {
         </form>
 
         {/* 4 Views of the exact same selection_id */}
-        <div className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5">
+        <div className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-0.5">
           {(
             [
               { id: "table", label: "Таблица", icon: Table2 },
@@ -474,10 +474,10 @@ function MarketExplorerPage() {
                 key={t.id}
                 type="button"
                 onClick={() => setView(t.id)}
-                className={`inline-flex h-7 items-center gap-1 rounded-[3px] px-2.5 text-[11px] font-medium transition-colors ${
+                className={`inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[3px] px-2.5 text-[11px] font-medium transition-colors ${
                   view === t.id
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--color-primary)] text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Icon className="size-3.5" />
@@ -490,27 +490,27 @@ function MarketExplorerPage() {
 
       {/* Unified Snapshot & Coverage Strip */}
       {snapshot && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-[var(--text-muted)]">
+            <span className="text-[var(--text-secondary)]">
               snapshot: <strong className="text-[var(--text-primary)]">{snapshot.snapshot_id}</strong>
             </span>
             <span>
               Ожидалось: <strong>{snapshot.counts.expected}</strong>
             </span>
             <span>
-              С ценой: <strong className="text-[var(--accent-blue)]">{snapshot.counts.priced}</strong>
+              С ценой: <strong className="text-[var(--color-primary)]">{snapshot.counts.priced}</strong>
             </span>
-            <span className="text-[var(--bull)]">Рост: {snapshot.counts.advancing}</span>
-            <span className="text-[var(--bear)]">Падение: {snapshot.counts.declining}</span>
-            <span className="text-[var(--accent-amber)]">Нет цены: {snapshot.counts.missing}</span>
+            <span className="text-[var(--color-profit)]">Рост: {snapshot.counts.advancing}</span>
+            <span className="text-[var(--color-loss)]">Падение: {snapshot.counts.declining}</span>
+            <span className="text-[var(--color-warning)]">Нет цены: {snapshot.counts.missing}</span>
           </div>
           <div className="flex items-center gap-2">
             <span
               className={`rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${
                 snapshot.coverage.status === "complete"
-                  ? "bg-[var(--bull-bg)] text-[var(--bull)]"
-                  : "border border-[var(--accent-amber)] text-[var(--accent-amber)]"
+                  ? "bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+                  : "border border-[var(--color-warning)] text-[var(--color-warning)]"
               }`}
             >
               Покрытие: {snapshot.coverage.pct.toFixed(1)}% ({snapshot.coverage.status})
@@ -518,7 +518,7 @@ function MarketExplorerPage() {
             {snapshot.quality_flags.map((flag) => (
               <span
                 key={flag}
-                className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]"
+                className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]"
               >
                 {flag}
               </span>
@@ -529,16 +529,16 @@ function MarketExplorerPage() {
 
       {/* Main Split Workspace */}
       <div className="flex min-h-0 flex-1 gap-1 overflow-hidden">
-        <div className="pro-scroll min-h-0 min-w-0 flex-1 overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+        <div className="pro-scroll min-h-0 min-w-0 flex-1 overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           {loading && !snapshot ? (
             <div className="p-3">
               <TerminalSkeleton className="h-[420px] w-full" />
             </div>
           ) : error && !snapshot ? (
-            <div className="p-3 text-[12px] text-[var(--bear)]">{error}</div>
+            <div className="p-3 text-[12px] text-[var(--color-loss)]">{error}</div>
           ) : view === "table" && snapshot ? (
             <table className="w-full border-collapse text-left text-[11.5px]">
-              <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[10.5px] uppercase tracking-wider text-[var(--text-muted)]">
+              <thead className="sticky top-0 z-10 bg-[var(--bg-toolbar)] text-[10.5px] uppercase tracking-wider text-[var(--text-secondary)]">
                 <tr className="border-b border-[var(--border-subtle)]">
                   <th className="px-2.5 py-1.5 font-medium">Тикер</th>
                   <th className="px-2.5 py-1.5 font-medium">Наименование</th>
@@ -556,14 +556,14 @@ function MarketExplorerPage() {
                   <tr
                     key={m.symbol}
                     onClick={() => setSelectedMember(m)}
-                    className={`cursor-pointer hover:bg-[var(--bg-elevated)] ${
-                      selectedMember?.symbol === m.symbol ? "bg-[var(--bg-elevated)]" : ""
+                    className={`cursor-pointer hover:bg-[var(--bg-toolbar)] ${
+                      selectedMember?.symbol === m.symbol ? "bg-[var(--bg-toolbar)]" : ""
                     }`}
                   >
                     <td className="px-2.5 py-1.5 font-mono font-semibold text-[var(--text-primary)]">{m.symbol}</td>
                     <td className="max-w-[220px] truncate px-2.5 py-1.5 text-[var(--text-secondary)]">{m.name}</td>
-                    <td className="px-2.5 py-1.5 text-[var(--text-muted)]">{m.sector}</td>
-                    <td className="px-2.5 py-1.5 font-mono text-[10.5px] uppercase text-[var(--text-muted)]">
+                    <td className="px-2.5 py-1.5 text-[var(--text-secondary)]">{m.sector}</td>
+                    <td className="px-2.5 py-1.5 font-mono text-[10.5px] uppercase text-[var(--text-secondary)]">
                       {m.asset_class}
                     </td>
                     <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">
@@ -572,10 +572,10 @@ function MarketExplorerPage() {
                     <td
                       className={`px-2.5 py-1.5 text-right font-mono font-semibold tabular-nums ${
                         m.change_pct === null
-                          ? "text-[var(--text-muted)]"
+                          ? "text-[var(--text-secondary)]"
                           : m.change_pct >= 0
-                            ? "text-[var(--bull)]"
-                            : "text-[var(--bear)]"
+                            ? "text-[var(--color-profit)]"
+                            : "text-[var(--color-loss)]"
                       }`}
                     >
                       {m.change_pct !== null ? `${m.change_pct >= 0 ? "+" : ""}${m.change_pct.toFixed(2)}%` : "—"}
@@ -583,10 +583,10 @@ function MarketExplorerPage() {
                     <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                       {m.rvol !== null ? `${m.rvol.toFixed(2)}×` : "—"}
                     </td>
-                    <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                    <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                       {m.beta.toFixed(2)}
                     </td>
-                    <td className="px-2.5 py-1.5 font-mono text-[10px] text-[var(--text-muted)]">{m.quote_source}</td>
+                    <td className="px-2.5 py-1.5 font-mono text-[10px] text-[var(--text-secondary)]">{m.quote_source}</td>
                   </tr>
                 ))}
               </tbody>
@@ -602,15 +602,15 @@ function MarketExplorerPage() {
                 <span>
                   A/D Ratio: <strong>{breadthData.summary.ad_ratio ?? "—"}</strong>
                 </span>
-                <span className="text-[var(--bull)]">
+                <span className="text-[var(--color-profit)]">
                   Растущих: {breadthData.summary.pct_advancing !== null ? `${breadthData.summary.pct_advancing}%` : "—"}
                 </span>
-                <span className="text-[var(--bear)]">
+                <span className="text-[var(--color-loss)]">
                   Падающих: {breadthData.summary.pct_declining !== null ? `${breadthData.summary.pct_declining}%` : "—"}
                 </span>
               </div>
               <table className="w-full border-collapse text-left text-[11.5px]">
-                <thead className="bg-[var(--bg-elevated)] text-[10.5px] uppercase tracking-wider text-[var(--text-muted)]">
+                <thead className="bg-[var(--bg-toolbar)] text-[10.5px] uppercase tracking-wider text-[var(--text-secondary)]">
                   <tr className="border-b border-[var(--border-subtle)]">
                     <th className="px-2.5 py-1.5 font-medium">Сектор / Группа</th>
                     <th className="px-2.5 py-1.5 text-right font-medium">Всего</th>
@@ -624,16 +624,16 @@ function MarketExplorerPage() {
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {breadthData.matrix.map((row) => (
-                    <tr key={row.group} className="hover:bg-[var(--bg-elevated)]">
+                    <tr key={row.group} className="hover:bg-[var(--bg-toolbar)]">
                       <td className="px-2.5 py-1.5 font-medium text-[var(--text-primary)]">{row.group}</td>
                       <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">{row.expected}</td>
-                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--bull)]">
+                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--color-profit)]">
                         {row.advancing}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--bear)]">
+                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--color-loss)]">
                         {row.declining}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                         {row.missing}
                       </td>
                       <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">
@@ -641,14 +641,14 @@ function MarketExplorerPage() {
                       </td>
                       <td
                         className={`px-2.5 py-1.5 text-right font-mono tabular-nums ${
-                          (row.avg_change_pct ?? 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                          (row.avg_change_pct ?? 0) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                         }`}
                       >
                         {row.avg_change_pct !== null
                           ? `${row.avg_change_pct >= 0 ? "+" : ""}${row.avg_change_pct.toFixed(2)}%`
                           : "—"}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                         {row.dispersion_pct !== null ? `${row.dispersion_pct.toFixed(2)}%` : "—"}
                       </td>
                     </tr>
@@ -673,17 +673,17 @@ function MarketExplorerPage() {
           {selectedMember && (
             <div className="flex flex-col gap-3 text-[12px]">
               <div className="grid grid-cols-2 gap-1 font-mono tabular-nums">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">Цена</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Цена</div>
                   <div className="text-[15px] font-semibold">
                     {selectedMember.price !== null ? selectedMember.price.toFixed(4) : "н/д"}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">Изменение</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Изменение</div>
                   <div
                     className={`text-[15px] font-semibold ${
-                      (selectedMember.change_pct ?? 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                      (selectedMember.change_pct ?? 0) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                     }`}
                   >
                     {selectedMember.change_pct !== null
@@ -695,23 +695,23 @@ function MarketExplorerPage() {
 
               <div className="flex flex-col gap-1 text-[11.5px]">
                 <div className="flex justify-between border-b border-[var(--border-subtle)] py-1">
-                  <span className="text-[var(--text-muted)]">RVOL</span>
+                  <span className="text-[var(--text-secondary)]">RVOL</span>
                   <span className="font-mono tabular-nums">
                     {selectedMember.rvol !== null ? `${selectedMember.rvol.toFixed(2)}×` : "—"}
                   </span>
                 </div>
                 <div className="flex justify-between border-b border-[var(--border-subtle)] py-1">
-                  <span className="text-[var(--text-muted)]">Волатильность</span>
+                  <span className="text-[var(--text-secondary)]">Волатильность</span>
                   <span className="font-mono tabular-nums">
                     {selectedMember.volatility_pct !== null ? `${selectedMember.volatility_pct.toFixed(2)}%` : "—"}
                   </span>
                 </div>
                 <div className="flex justify-between border-b border-[var(--border-subtle)] py-1">
-                  <span className="text-[var(--text-muted)]">Бета</span>
+                  <span className="text-[var(--text-secondary)]">Бета</span>
                   <span className="font-mono tabular-nums">{selectedMember.beta.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between py-1">
-                  <span className="text-[var(--text-muted)]">Флаги качества</span>
+                  <span className="text-[var(--text-secondary)]">Флаги качества</span>
                   <span className="font-mono text-[10.5px]">
                     {selectedMember.quality_flags.length > 0 ? selectedMember.quality_flags.join(", ") : "ok"}
                   </span>
@@ -732,27 +732,27 @@ function MarketExplorerPage() {
       >
         <form onSubmit={handleSaveSelection} className="flex flex-col gap-3 text-[12px]">
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-[var(--text-muted)]">Название выборки</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">Название выборки</span>
             <input
               value={saveName}
               onChange={(e) => setSaveName(e.target.value)}
               required
               placeholder="Например: US Tech + Золото"
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[12px] text-[var(--text-primary)]"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)]"
             />
           </label>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setSaveModalOpen(false)}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[11.5px]"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-[11.5px]"
             >
               Отмена
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-semibold text-white"
+              className="h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[11.5px] font-semibold text-white"
             >
               {saving ? "Сохранение..." : "Сохранить"}
             </button>

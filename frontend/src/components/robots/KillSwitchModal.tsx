@@ -189,14 +189,14 @@ export function KillSwitchModal({
                 className={`flex flex-col gap-1 rounded-[4px] border p-2.5 text-left transition-colors ${
                   mode === opt.id
                     ? opt.id === "EMERGENCY_CLOSE_ALL"
-                      ? "border-[var(--bear)] bg-[var(--bear-bg)]"
-                      : "border-[var(--accent-blue)] bg-[var(--bg-elevated)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]"
+                      ? "border-[var(--color-loss)] bg-[var(--bg-flash-down)]"
+                      : "border-[var(--color-primary)] bg-[var(--bg-toolbar)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-toolbar)]"
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">{opt.title}</span>
-                  <span className="font-mono text-[9px] text-[var(--text-muted)]">{opt.code}</span>
+                  <span className="font-mono text-[9px] text-[var(--text-secondary)]">{opt.code}</span>
                 </div>
                 <p className="text-[11px] leading-snug text-[var(--text-secondary)]">{opt.desc}</p>
               </button>
@@ -246,16 +246,16 @@ export function KillSwitchModal({
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="Напр. Аномальная волатильность на FOMC"
-                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)]"
                 />
               </div>
             )}
           </div>
 
           {/* Explicit Effect Summary */}
-          <div className="space-y-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[11.5px]">
+          <div className="space-y-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2 text-[11.5px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[var(--text-muted)]">Затронутые объекты:</span>
+              <span className="text-[var(--text-secondary)]">Затронутые объекты:</span>
               <span className="font-medium text-[var(--text-primary)]">{targetSummary}</span>
             </div>
             <div className="text-[11px] leading-snug text-[var(--text-secondary)]">
@@ -264,12 +264,12 @@ export function KillSwitchModal({
           </div>
 
           {mode === "EMERGENCY_CLOSE_ALL" ? (
-            <label className="flex cursor-pointer items-center gap-2 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-3 py-2 text-xs text-[var(--bear)]">
+            <label className="flex cursor-pointer items-center gap-2 rounded-[4px] border border-[var(--color-loss)] bg-[var(--bg-flash-down)] px-3 py-2 text-xs text-[var(--color-loss)]">
               <input
                 type="checkbox"
                 checked={flatConfirmed}
                 onChange={(e) => setFlatConfirmed(e.target.checked)}
-                className="accent-[var(--bear)]"
+                className="accent-[var(--color-loss)]"
               />
               <span>Я подтверждаю немедленное закрытие всех открытых позиций по рынку (Аварийный Flat)</span>
             </label>
@@ -277,8 +277,8 @@ export function KillSwitchModal({
 
           {/* Real-Time Bridge Feedback */}
           {dispatched.length > 0 ? (
-            <div className="flex flex-col gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="flex flex-col gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2.5 text-xs">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Подтверждение исполнения по каждому объекту
               </div>
               {dispatched.map((d) => (
@@ -287,15 +287,15 @@ export function KillSwitchModal({
                     Мост #{d.mt5_login} ({d.account_name})
                   </span>
                   {d.status === "CONFIRMED" ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-[2px] bg-[var(--bull-bg)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--bull)]">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-[2px] bg-[var(--bg-flash-up)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--color-profit)]">
                       <CheckCircle2 className="size-3" /> исполнена ({d.latency_ms ?? 0} ms)
                     </span>
                   ) : d.status === "NO_RESPONSE" ? (
-                    <span className="shrink-0 rounded-[2px] bg-[var(--bear-bg)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--bear)]">
+                    <span className="shrink-0 rounded-[2px] bg-[var(--bg-flash-down)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--color-loss)]">
                       ответ не получен
                     </span>
                   ) : (
-                    <span className="shrink-0 rounded-[2px] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--accent-amber)]">
+                    <span className="shrink-0 rounded-[2px] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--color-warning)]">
                       команда отправлена
                     </span>
                   )}
@@ -309,7 +309,7 @@ export function KillSwitchModal({
               type="button"
               disabled={scope !== "all" && !targetId}
               onClick={() => setPendingAction("resume")}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--bull)] bg-[var(--bull-bg)] px-3 text-xs font-medium text-[var(--bull)] hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-profit)] bg-[var(--bg-flash-up)] px-3 text-xs font-medium text-[var(--color-profit)] hover:opacity-90 disabled:opacity-50"
             >
               <Play className="size-3.5" />
               Возобновить торговлю (2FA)
@@ -328,7 +328,7 @@ export function KillSwitchModal({
                   (scope !== "all" && !targetId) || (mode === "EMERGENCY_CLOSE_ALL" && !flatConfirmed)
                 }
                 onClick={() => setPendingAction("trigger")}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--bear)] px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--color-loss)] px-3.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
               >
                 <AlertOctagon className="size-3.5" />
                 Активировать Kill Switch (2FA)
@@ -356,9 +356,9 @@ export function KillSwitchModal({
 
 export function RiskAlertsOnlyBanner() {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 text-[11px]">
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px]">
       <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-        <ShieldAlert className="size-3.5 shrink-0 text-[var(--accent-amber)]" />
+        <ShieldAlert className="size-3.5 shrink-0 text-[var(--color-warning)]" />
         <span>
           <strong className="text-[var(--text-primary)]">Risk Alerts Only:</strong> мониторинг Daily DD, аномального спреда и
           событий CPI / FOMC / NFP работает только в режиме информационных алертов (UI + Telegram). Терминал{" "}

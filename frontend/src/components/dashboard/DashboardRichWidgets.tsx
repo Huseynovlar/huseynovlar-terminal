@@ -33,7 +33,7 @@ function formatQuotePrice(symbol: string, px: number | undefined): string {
 /** Compact SVG sparkline for 24h rolling window */
 function MiniSparkline({ data, positive }: { data: number[]; positive: boolean }) {
   if (!data || data.length < 2) {
-    return <div className="h-9 w-full rounded-[2px] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-canvas)]" />;
+    return <div className="h-9 w-full rounded-[2px] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-workspace)]" />;
   }
   const min = Math.min(...data);
   const max = Math.max(...data);
@@ -47,7 +47,7 @@ function MiniSparkline({ data, positive }: { data: number[]; positive: boolean }
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
-  const stroke = positive ? "var(--bull)" : "var(--bear)";
+  const stroke = positive ? "var(--color-profit)" : "var(--color-loss)";
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="h-9 w-full overflow-visible" preserveAspectRatio="none">
       <polyline fill="none" stroke={stroke} strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" points={pts} />
@@ -88,8 +88,8 @@ export function TickerKpiWidget({
           void navigate({ to: "/markets/$symbol", params: { symbol } });
         }
       }}
-      className={`flex h-full cursor-pointer flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 transition-colors hover:border-[var(--accent-blue)] ${
-        quote?.flash === "bull" ? "bg-[var(--bull-bg)]" : quote?.flash === "bear" ? "bg-[var(--bear-bg)]" : ""
+      className={`flex h-full cursor-pointer flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--color-primary)] ${
+        quote?.flash === "bull" ? "bg-[var(--bg-flash-up)]" : quote?.flash === "bear" ? "bg-[var(--bg-flash-down)]" : ""
       }`}
     >
       <div className="flex items-center justify-between gap-2">
@@ -99,14 +99,14 @@ export function TickerKpiWidget({
             <div className="truncate font-mono text-[12px] font-semibold text-[var(--text-primary)]">
               {customTitle || symbol}
             </div>
-            <div className="font-mono text-[10px] text-[var(--text-muted)]">{quote?.source || "24ч рынок"}</div>
+            <div className="font-mono text-[10px] text-[var(--text-secondary)]">{quote?.source || "24ч рынок"}</div>
           </div>
         </div>
         <span
           className={`shrink-0 rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
             pos
-              ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
-              : "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+              ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+              : "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
           }`}
         >
           {pos ? "+" : ""}
@@ -119,7 +119,7 @@ export function TickerKpiWidget({
           {px > 0 ? `$${formatQuotePrice(symbol, px)}` : "—"}
         </div>
         {high !== null && low !== null ? (
-          <div className="text-right font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+          <div className="text-right font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
             <div>H: {formatQuotePrice(symbol, high)}</div>
             <div>L: {formatQuotePrice(symbol, low)}</div>
           </div>
@@ -170,13 +170,13 @@ export function MiniConsoleWidget({ customTitle }: { customTitle?: string }) {
   }, [runCommand]);
 
   return (
-    <div className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-primary)]">
-          <Terminal className="size-3.5 text-[var(--accent-blue)]" />
+          <Terminal className="size-3.5 text-[var(--color-primary)]" />
           <span>{customTitle || "Мини-консоль REPL"}</span>
         </div>
-        <Link to="/console" search={{ cmd: "", env: "all" }} className="text-[10.5px] text-[var(--accent-blue)] hover:underline">
+        <Link to="/console" search={{ cmd: "", env: "all" }} className="text-[10.5px] text-[var(--color-primary)] hover:underline">
           Консоль →
         </Link>
       </div>
@@ -194,12 +194,12 @@ export function MiniConsoleWidget({ customTitle }: { customTitle?: string }) {
           value={cmd}
           onChange={(e) => setCmd(e.target.value)}
           placeholder="Команда (STATUS, DIVTOP, RISK)..."
-          className="h-7 min-w-0 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+          className="h-[var(--control-sm)] min-w-0 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
         />
         <button
           type="submit"
           disabled={busy}
-          className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2 text-[11px] font-medium text-white disabled:opacity-50"
+          className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2 text-[11px] font-medium text-white disabled:opacity-50"
         >
           <Play className="size-3" />
         </button>
@@ -213,8 +213,8 @@ export function MiniConsoleWidget({ customTitle }: { customTitle?: string }) {
             onClick={() => void runCommand(chip)}
             className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors ${
               lastCmd === chip
-                ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)] text-[var(--color-primary)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             {chip}
@@ -222,8 +222,8 @@ export function MiniConsoleWidget({ customTitle }: { customTitle?: string }) {
         ))}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-[10.5px] pro-scroll">
-        <div className="text-[var(--text-muted)]">&gt; {lastCmd}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 font-mono text-[10.5px] pro-scroll">
+        <div className="text-[var(--text-secondary)]">&gt; {lastCmd}</div>
         <div className="mt-0.5 text-[var(--text-primary)]">{busy ? "Выполнение..." : summary}</div>
         {rows.length > 0 ? (
           <div className="mt-1.5 space-y-1 border-t border-[var(--border-subtle)] pt-1">
@@ -290,16 +290,16 @@ export function SecValuationRiskWidget({ customTitle, symbol = "AAPL" }: { custo
   }, [equitySymbol]);
 
   return (
-    <div className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-primary)]">
-          <ShieldAlert className="size-3.5 text-[var(--accent-amber)]" />
+          <ShieldAlert className="size-3.5 text-[var(--color-warning)]" />
           <span>{customTitle || "SEC Оценка, FTD и EFTS"}</span>
         </div>
         <Link
           to="/valuation"
           search={{ tab: "dcf", symbol: "AAPL", q: "", preset: "buyback" }}
-          className="text-[10.5px] text-[var(--accent-blue)] hover:underline"
+          className="text-[10.5px] text-[var(--color-primary)] hover:underline"
         >
           SEC Desk →
         </Link>
@@ -310,26 +310,26 @@ export function SecValuationRiskWidget({ customTitle, symbol = "AAPL" }: { custo
       ) : (
         <div className="space-y-2">
           {dcf ? (
-            <div className="grid grid-cols-3 gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-[10.5px]">
+            <div className="grid grid-cols-3 gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 font-mono text-[10.5px]">
               <div>
-                <div className="text-[9.5px] text-[var(--text-muted)]">DCF ({dcf.ticker})</div>
+                <div className="text-[9.5px] text-[var(--text-secondary)]">DCF ({dcf.ticker})</div>
                 <div className="font-semibold text-[var(--text-primary)] tabular-nums">
                   {dcf.fair_value ? formatUsd(dcf.fair_value) : "—"}
                 </div>
               </div>
               <div>
-                <div className="text-[9.5px] text-[var(--text-muted)]">Потенциал</div>
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Потенциал</div>
                 <div
                   className={`font-semibold tabular-nums ${
-                    (dcf.upside_pct ?? 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                    (dcf.upside_pct ?? 0) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                   }`}
                 >
                   {dcf.upside_pct !== undefined ? `${dcf.upside_pct >= 0 ? "+" : ""}${dcf.upside_pct.toFixed(1)}%` : "—"}
                 </div>
               </div>
               <div>
-                <div className="text-[9.5px] text-[var(--text-muted)]">Squeeze / FTD</div>
-                <div className="font-semibold text-[var(--accent-amber)] tabular-nums">
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Squeeze / FTD</div>
+                <div className="font-semibold text-[var(--color-warning)] tabular-nums">
                   {dcf.squeeze_score !== undefined ? `${dcf.squeeze_score}/100` : "SEC Live"}
                 </div>
               </div>
@@ -337,9 +337,9 @@ export function SecValuationRiskWidget({ customTitle, symbol = "AAPL" }: { custo
           ) : null}
 
           <div className="space-y-1">
-            <div className="text-[10px] font-medium uppercase text-[var(--text-muted)]">Свежие подачи SEC EFTS</div>
+            <div className="text-[10px] font-medium uppercase text-[var(--text-secondary)]">Свежие подачи SEC EFTS</div>
             {efts.length === 0 ? (
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-[11px] text-[var(--text-muted)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 text-[11px] text-[var(--text-secondary)]">
                 Откройте SEC Desk для полного сканера 10-K / 8-K / FTD.
               </div>
             ) : (
@@ -348,15 +348,15 @@ export function SecValuationRiskWidget({ customTitle, symbol = "AAPL" }: { custo
                   key={idx}
                   to="/valuation"
                   search={{ tab: "efts", symbol: f.ticker || "AAPL", q: "", preset: "buyback" }}
-                  className="flex items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] hover:border-[var(--accent-blue)]"
+                  className="flex items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 text-[11px] hover:border-[var(--color-primary)]"
                 >
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 font-mono text-[9.5px] font-semibold text-[var(--accent-blue)]">
+                    <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1 font-mono text-[9.5px] font-semibold text-[var(--color-primary)]">
                       {f.form || "8-K"}
                     </span>
                     <span className="truncate text-[var(--text-primary)]">{f.entity || f.ticker || "SEC Filing"}</span>
                   </div>
-                  <span className="shrink-0 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                  <span className="shrink-0 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                     {(f.filed_at || "").slice(0, 10)}
                   </span>
                 </Link>
@@ -397,18 +397,18 @@ export function CommoditiesPulseWidget({
   const syms = ["USOIL", "UKOIL", "NG", "XAUUSD", "XAGUSD"];
 
   return (
-    <div className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-primary)]">
-          <Flame className="size-3.5 text-[var(--accent-amber)]" />
+          <Flame className="size-3.5 text-[var(--color-warning)]" />
           <span>{customTitle || "Сырьевой пульс"}</span>
         </div>
-        <Link to="/commodities" search={{ tab: "metals" }} className="text-[10.5px] text-[var(--accent-blue)] hover:underline">
+        <Link to="/commodities" search={{ tab: "metals" }} className="text-[10.5px] text-[var(--color-primary)] hover:underline">
           Сырьё →
         </Link>
       </div>
 
-      <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+      <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
         {syms.map((sym) => {
           const q = quotes[sym];
           const pct = q?.changePct ?? 0;
@@ -417,7 +417,7 @@ export function CommoditiesPulseWidget({
               key={sym}
               to="/markets/$symbol"
               params={{ symbol: sym }}
-              className="flex items-center justify-between px-2 py-1 font-mono text-[11px] hover:bg-[var(--bg-elevated)]"
+              className="flex items-center justify-between px-2 py-1 font-mono text-[11px] hover:bg-[var(--bg-toolbar)]"
             >
               <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                 <AssetIcon symbol={sym} size={16} />
@@ -429,7 +429,7 @@ export function CommoditiesPulseWidget({
                 formatted={formatQuotePrice(sym, q?.price)}
                 className="text-[var(--text-secondary)]"
               />
-              <span className={`tabular-nums ${pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+              <span className={`tabular-nums ${pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                 {pct >= 0 ? "+" : ""}
                 {pct.toFixed(2)}%
               </span>
@@ -439,15 +439,15 @@ export function CommoditiesPulseWidget({
       </div>
 
       <div className="grid grid-cols-2 gap-1.5 font-mono text-[10.5px]">
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5">
-          <div className="text-[9.5px] text-[var(--text-muted)]">COMEX Gold Reg.</div>
-          <div className="font-semibold text-[var(--accent-amber)] tabular-nums">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5">
+          <div className="text-[9.5px] text-[var(--text-secondary)]">COMEX Gold Reg.</div>
+          <div className="font-semibold text-[var(--color-warning)] tabular-nums">
             {desk?.comex?.gold_registered_moz ? `${desk.comex.gold_registered_moz.toFixed(2)} Moz` : "—"}
           </div>
         </div>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5">
-          <div className="text-[9.5px] text-[var(--text-muted)]">ПХГ ЕС (AGSI+)</div>
-          <div className="font-semibold text-[var(--accent-blue)] tabular-nums">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1.5">
+          <div className="text-[9.5px] text-[var(--text-secondary)]">ПХГ ЕС (AGSI+)</div>
+          <div className="font-semibold text-[var(--color-primary)] tabular-nums">
             {desk?.gie_eu_gas?.eu_fill_pct ? `${desk.gie_eu_gas.eu_fill_pct.toFixed(1)}%` : "—"}
           </div>
         </div>
@@ -501,16 +501,16 @@ export function DividendIncomeWidget({ customTitle }: { customTitle?: string }) 
   }, []);
 
   return (
-    <div className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-primary)]">
-          <Coins className="size-3.5 text-[var(--bull)]" />
+          <Coins className="size-3.5 text-[var(--color-profit)]" />
           <span>{customTitle || "Дивидендный доход"}</span>
         </div>
         <Link
           to="/dividends"
           search={{ tab: "screener", symbol: "SCHD", q: "", preset: "", sort: "yield_pct", dir: "desc", env: "all" }}
-          className="text-[10.5px] text-[var(--accent-blue)] hover:underline"
+          className="text-[10.5px] text-[var(--color-primary)] hover:underline"
         >
           Дивиденды →
         </Link>
@@ -521,19 +521,19 @@ export function DividendIncomeWidget({ customTitle }: { customTitle?: string }) 
       ) : (
         <>
           <div className="grid grid-cols-3 gap-1.5 font-mono">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-              <div className="text-[9.5px] text-[var(--text-muted)]">В год</div>
-              <div className="text-[12px] font-bold text-[var(--bull)] tabular-nums">{formatUsd(stats.annualUsd)}</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+              <div className="text-[9.5px] text-[var(--text-secondary)]">В год</div>
+              <div className="text-[12px] font-bold text-[var(--color-profit)] tabular-nums">{formatUsd(stats.annualUsd)}</div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-              <div className="text-[9.5px] text-[var(--text-muted)]">В месяц</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+              <div className="text-[9.5px] text-[var(--text-secondary)]">В месяц</div>
               <div className="text-[12px] font-bold text-[var(--text-primary)] tabular-nums">
                 {formatUsd(stats.monthlyUsd)}
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-              <div className="text-[9.5px] text-[var(--text-muted)]">Ср. Yield</div>
-              <div className="text-[12px] font-bold text-[var(--accent-blue)] tabular-nums">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+              <div className="text-[9.5px] text-[var(--text-secondary)]">Ср. Yield</div>
+              <div className="text-[12px] font-bold text-[var(--color-primary)] tabular-nums">
                 {stats.avgYield.toFixed(2)}%
               </div>
             </div>
@@ -545,14 +545,14 @@ export function DividendIncomeWidget({ customTitle }: { customTitle?: string }) 
                 key={u.ticker}
                 to="/dividends"
                 search={{ tab: "screener", symbol: u.ticker, q: "", preset: "", sort: "yield_pct", dir: "desc", env: "all" }}
-                className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] hover:border-[var(--accent-blue)]"
+                className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 font-mono text-[11px] hover:border-[var(--color-primary)]"
               >
                 <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                   <AssetIcon symbol={u.ticker} size={14} />
                   {u.ticker}
                 </span>
-                <span className="text-[10px] text-[var(--text-muted)]">Ex: {u.ex_date}</span>
-                <span className="text-[var(--bull)] tabular-nums">{u.yield_pct.toFixed(2)}%</span>
+                <span className="text-[10px] text-[var(--text-secondary)]">Ex: {u.ex_date}</span>
+                <span className="text-[var(--color-profit)] tabular-nums">{u.yield_pct.toFixed(2)}%</span>
               </Link>
             ))}
           </div>
@@ -589,31 +589,31 @@ export function FearGreedGaugeWidget({ customTitle }: { customTitle?: string }) 
   }, []);
 
   const val = data?.value ?? 50;
-  const color = val >= 60 ? "var(--bull)" : val <= 40 ? "var(--bear)" : "var(--accent-amber)";
+  const color = val >= 60 ? "var(--color-profit)" : val <= 40 ? "var(--color-loss)" : "var(--color-warning)";
 
   return (
     <Link
       to="/onchain"
-      className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 transition-colors hover:border-[var(--accent-blue)]"
+      className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--color-primary)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-primary)]">
-          <Gauge className="size-3.5 text-[var(--accent-blue)]" />
+          <Gauge className="size-3.5 text-[var(--color-primary)]" />
           <span>{customTitle || "Fear & Greed (0–100)"}</span>
         </div>
-        <span className="font-mono text-[10px] text-[var(--accent-blue)]">Ончейн →</span>
+        <span className="font-mono text-[10px] text-[var(--color-primary)]">Ончейн →</span>
       </div>
 
       <div className="flex items-baseline justify-between">
         <span className="font-mono text-[26px] font-bold tabular-nums" style={{ color }}>
           <AnimatedNumber value={val} format={(v) => String(Math.round(v))} durationMs={480} />
         </span>
-        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--text-primary)]">
+        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--text-primary)]">
           {data?.classification || "—"}
         </span>
       </div>
 
-      <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-canvas)]">
+      <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-workspace)]">
         <div
           className="ht-bar-fill h-full"
           style={{ width: `${Math.min(100, Math.max(0, val))}%`, backgroundColor: color }}
@@ -657,14 +657,14 @@ export function BmapChokepointsWidget({ customTitle }: { customTitle?: string })
   return (
     <Link
       to="/bmap"
-      className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 transition-colors hover:border-[var(--accent-blue)]"
+      className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--color-primary)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-primary)]">
-          <Anchor className="size-3.5 text-[var(--accent-blue)]" />
+          <Anchor className="size-3.5 text-[var(--color-primary)]" />
           <span>{customTitle || "BMAP Проливы и Штормы"}</span>
         </div>
-        <span className="rounded-[2px] border border-[var(--accent-amber)]/40 bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-amber)]">
+        <span className="rounded-[2px] border border-[var(--color-warning)]/40 bg-[var(--bg-workspace)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-warning)]">
           NOAA/Marine: {stormsCount}
         </span>
       </div>
@@ -683,10 +683,10 @@ export function BmapChokepointsWidget({ customTitle }: { customTitle?: string })
           return (
             <div
               key={idx}
-              className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px]"
+              className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 text-[11px]"
             >
               <span className="truncate font-medium text-[var(--text-primary)]">{cp.name}</span>
-              <span className={`font-mono text-[10.5px] tabular-nums ${pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+              <span className={`font-mono text-[10.5px] tabular-nums ${pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                 {pct >= 0 ? "+" : ""}
                 {pct.toFixed(1)}%
               </span>
@@ -741,14 +741,14 @@ export function ExternalNetWorthWidget({ customTitle }: { customTitle?: string }
   return (
     <Link
       to="/accounts"
-      className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 transition-colors hover:border-[var(--accent-blue)]"
+      className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--color-primary)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-primary)]">
-          <Wallet className="size-3.5 text-[var(--bull)]" />
+          <Wallet className="size-3.5 text-[var(--color-profit)]" />
           <span>{customTitle || "Сводка счетов (Net Worth)"}</span>
         </div>
-        <span className="font-mono text-[10px] text-[var(--accent-blue)]">Счета →</span>
+        <span className="font-mono text-[10px] text-[var(--color-primary)]">Счета →</span>
       </div>
 
       <div className="font-mono text-[20px] font-bold text-[var(--text-primary)] tabular-nums">
@@ -757,17 +757,17 @@ export function ExternalNetWorthWidget({ customTitle }: { customTitle?: string }
 
       <div className="space-y-1">
         {data.accounts.length === 0 ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-[11px] text-[var(--text-muted)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 text-[11px] text-[var(--text-secondary)]">
             Подключите MT5 или внешние API-счета.
           </div>
         ) : (
           data.accounts.map((a) => (
             <div
               key={a.id}
-              className="flex items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px]"
+              className="flex items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 text-[11px]"
             >
               <span className="flex min-w-0 items-center gap-1.5 truncate text-[var(--text-primary)]">
-                <Landmark className="size-3 shrink-0 text-[var(--text-muted)]" />
+                <Landmark className="size-3 shrink-0 text-[var(--text-secondary)]" />
                 <span className="truncate">{a.label}</span>
               </span>
               <span className="shrink-0 font-mono font-semibold tabular-nums text-[var(--text-primary)]">
@@ -806,26 +806,26 @@ export function ActiveAlertsWidget({ customTitle }: { customTitle?: string }) {
   return (
     <Link
       to="/alerts"
-      className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 transition-colors hover:border-[var(--accent-blue)]"
+      className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--color-primary)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-primary)]">
-          <Bell className="size-3.5 text-[var(--accent-amber)]" />
+          <Bell className="size-3.5 text-[var(--color-warning)]" />
           <span>{customTitle || "Активные алерты"}</span>
         </div>
-        <span className="font-mono text-[10px] text-[var(--accent-blue)]">{alerts.length} акт. →</span>
+        <span className="font-mono text-[10px] text-[var(--color-primary)]">{alerts.length} акт. →</span>
       </div>
 
       <div className="space-y-1">
         {alerts.length === 0 ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-[11px] text-[var(--text-muted)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 text-[11px] text-[var(--text-secondary)]">
             Нет активных ценовых алертов (⌥A для создания).
           </div>
         ) : (
           alerts.map((a) => (
             <div
               key={a.id}
-              className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px]"
+              className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 font-mono text-[11px]"
             >
               <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                 <AssetIcon symbol={a.symbol} size={14} />
@@ -841,7 +841,7 @@ export function ActiveAlertsWidget({ customTitle }: { customTitle?: string }) {
 
       {history.length > 0 ? (
         <div className="border-t border-[var(--border-subtle)] pt-1.5">
-          <div className="mb-1 text-[9.5px] uppercase text-[var(--text-muted)]">Последние срабатывания</div>
+          <div className="mb-1 text-[9.5px] uppercase text-[var(--text-secondary)]">Последние срабатывания</div>
           {history.slice(0, 2).map((h) => (
             <div key={h.id} className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
               {h.symbol}: {h.message}
@@ -902,16 +902,16 @@ export function Mt5HealthWidget({ customTitle }: { customTitle?: string }) {
   return (
     <Link
       to="/infrastructure"
-      className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 transition-colors hover:border-[var(--accent-blue)]"
+      className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--color-primary)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-primary)]">
-          <Cpu className="size-3.5 text-[var(--accent-blue)]" />
+          <Cpu className="size-3.5 text-[var(--color-primary)]" />
           <span>{customTitle || "Здоровье MT5 и Docker"}</span>
         </div>
         <span
           className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold ${
-            health.bridgeConnected ? "text-[var(--bull)]" : "text-[var(--bear)]"
+            health.bridgeConnected ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
           }`}
         >
           <Activity className="size-3" />
@@ -920,23 +920,23 @@ export function Mt5HealthWidget({ customTitle }: { customTitle?: string }) {
       </div>
 
       <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-          <div className="text-[9.5px] text-[var(--text-muted)]">Контейнеры</div>
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+          <div className="text-[9.5px] text-[var(--text-secondary)]">Контейнеры</div>
           <div className="font-semibold text-[var(--text-primary)] tabular-nums">
             {health.containersRunning}/{health.containersTotal}
           </div>
         </div>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-          <div className="text-[9.5px] text-[var(--text-muted)]">Роботы EA</div>
-          <div className="font-semibold text-[var(--bull)] tabular-nums">{health.activeRobots} акт.</div>
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+          <div className="text-[9.5px] text-[var(--text-secondary)]">Роботы EA</div>
+          <div className="font-semibold text-[var(--color-profit)] tabular-nums">{health.activeRobots} акт.</div>
         </div>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-          <div className="text-[9.5px] text-[var(--text-muted)]">Host CPU</div>
-          <div className="font-semibold text-[var(--accent-blue)] tabular-nums">{health.cpuPct.toFixed(1)}%</div>
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+          <div className="text-[9.5px] text-[var(--text-secondary)]">Host CPU</div>
+          <div className="font-semibold text-[var(--color-primary)] tabular-nums">{health.cpuPct.toFixed(1)}%</div>
         </div>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-          <div className="text-[9.5px] text-[var(--text-muted)]">Host RAM</div>
-          <div className="font-semibold text-[var(--accent-amber)] tabular-nums">{health.ramPct.toFixed(1)}%</div>
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+          <div className="text-[9.5px] text-[var(--text-secondary)]">Host RAM</div>
+          <div className="font-semibold text-[var(--color-warning)] tabular-nums">{health.ramPct.toFixed(1)}%</div>
         </div>
       </div>
     </Link>

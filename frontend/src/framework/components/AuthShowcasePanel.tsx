@@ -158,7 +158,7 @@ export function AuthShowcasePanel({ footerRight }: AuthShowcasePanelProps) {
             return (
               <div
                 key={item.title}
-                className="rounded-xl border border-primary-foreground/15 bg-primary-foreground/[0.06] p-3 backdrop-blur-sm"
+                className="rounded-[var(--radius-panel)] border border-primary-foreground/20 bg-primary-foreground/[0.08] p-3"
               >
                 <div className="text-primary-foreground flex items-center gap-1.5 text-[11px] font-semibold">
                   <Icon className="size-3.5 shrink-0 text-emerald-300" />

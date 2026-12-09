@@ -25,11 +25,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
+import { resolveLiveFreshnessState } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { AssetLogo } from "@/framework/components/AssetLogo";
 import { useI18n } from "@/framework/i18n";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
-import { useLiveEvents } from "@/framework/use-live-socket";
+import { useLiveEvents, useLiveSocket } from "@/framework/use-live-socket";
 
 export const CHART_TIMEFRAMES = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"] as const;
 export type ChartTimeframe = (typeof CHART_TIMEFRAMES)[number];
@@ -163,10 +164,13 @@ export function InteractiveChartCanvas({
   const [activeTool, setActiveTool] = useState<DrawingTool>("cursor");
   const [pendingPoint, setPendingPoint] = useState<{ time: number; price: number } | null>(null);
 
+  const { status: wsStatus } = useLiveSocket();
   const [bars, setBars] = useState<OhlcBar[]>([]);
   const [openPositions, setOpenPositions] = useState<ChartOpenPosition[]>([]);
   const [dealItems, setDealItems] = useState<ChartDealMarkerItem[]>([]);
   const [livePrice, setLivePrice] = useState<number | null>(null);
+  const [lastLiveTickAt, setLastLiveTickAt] = useState<number | null>(null);
+  const [freshnessNowMs, setFreshnessNowMs] = useState<number>(() => Date.now());
   const [sourceLabel, setSourceLabel] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -178,8 +182,18 @@ export function InteractiveChartCanvas({
   // Reset per-symbol state cleanly when switching hubs
   useEffect(() => {
     setLivePrice(null);
+    setLastLiveTickAt(null);
     stateHydratedSymbolRef.current = "";
   }, [cleanSymbol]);
+
+  // Periodic staleness re-evaluation (10s) so LIVE transitions to STALE if ticks stop arriving
+  useEffect(() => {
+    if (lastLiveTickAt === null) return;
+    const id = window.setInterval(() => {
+      setFreshnessNowMs(Date.now());
+    }, 10_000);
+    return () => window.clearInterval(id);
+  }, [lastLiveTickAt]);
 
   // 1. In explore mode only, hydrate saved chart state separately (hub mode receives chart_state inside /charts/{code})
   useEffect(() => {
@@ -293,7 +307,10 @@ export function InteractiveChartCanvas({
       const ask = Number(payload.ask ?? 0);
       const price = Number(payload.price ?? (bid > 0 && ask > 0 ? (bid + ask) / 2 : bid) ?? payload.close ?? 0);
       if (!(price > 0)) return;
+      const tickTs = Date.now();
       setLivePrice(price);
+      setLastLiveTickAt(tickTs);
+      setFreshnessNowMs(tickTs);
 
       const last = lastBarRef.current;
       const series = candleSeriesRef.current;
@@ -346,7 +363,10 @@ export function InteractiveChartCanvas({
     const barTime = Number(barObj.time ?? 0);
     const close = Number(barObj.close ?? 0);
     if (!barTime || !close) return;
+    const barTs = Date.now();
     setLivePrice(close);
+    setLastLiveTickAt(barTs);
+    setFreshnessNowMs(barTs);
     const nextBar: OhlcBar = {
       time: barTime,
       open: Number(barObj.open ?? close),
@@ -777,6 +797,12 @@ export function InteractiveChartCanvas({
   const latestBar = bars.length > 0 ? bars[bars.length - 1] : null;
   const firstBar = bars.length > 0 ? bars[0] : null;
   const displayPrice = livePrice ?? latestBar?.close ?? null;
+  const chartFreshness = resolveLiveFreshnessState({
+    connected: wsStatus === "live",
+    hasValue: displayPrice !== null,
+    lastUpdatedAt: lastLiveTickAt,
+    nowMs: freshnessNowMs,
+  });
   const changePct =
     displayPrice !== null && firstBar && firstBar.open > 0
       ? ((displayPrice - firstBar.open) / firstBar.open) * 100
@@ -809,9 +835,13 @@ export function InteractiveChartCanvas({
             <span className="inline-flex items-center gap-1.5 font-mono text-sm font-bold tabular-nums">
               <span
                 className={`size-1.5 rounded-full ${
-                  livePrice !== null ? "bg-[var(--color-profit)]" : "bg-[var(--color-primary)]"
+                  chartFreshness === "LIVE"
+                    ? "bg-[var(--color-status-live)]"
+                    : chartFreshness === "STALE"
+                      ? "bg-[var(--color-status-delayed)]"
+                      : "bg-[var(--color-primary)]"
                 }`}
-                title={livePrice !== null ? "LIVE" : "SNAPSHOT"}
+                title={chartFreshness}
               />
               {displayPrice.toLocaleString("en-US", { maximumFractionDigits: 5 })}
             </span>
@@ -858,7 +888,7 @@ export function InteractiveChartCanvas({
           <AsyncButton
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs"
+            className="h-[var(--control-sm)] px-2 text-xs"
             loading={saving}
             loadingText={t.common.saving}
             onClick={() => void persistState(timeframe, indicators, drawings, true)}
@@ -866,7 +896,7 @@ export function InteractiveChartCanvas({
             <Save className="mr-1 size-3.5" />
             {t.charts.saveState}
           </AsyncButton>
-          <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => void loadBars()}>
+          <Button size="sm" variant="ghost" className="h-[var(--control-sm)] px-2" onClick={() => void loadBars()}>
             <RefreshCw className="size-3.5" />
           </Button>
         </div>

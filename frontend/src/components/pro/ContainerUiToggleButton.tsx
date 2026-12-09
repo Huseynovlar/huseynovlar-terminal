@@ -149,7 +149,7 @@ export function ContainerUiToggleButton({
           );
         }}
         title={`Docker proxy на ноде «${effNode}» запрещает exec (EXEC=0). Включите EXEC=1 и POST=1 для переключения UI: ON / OFF.`}
-        className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--accent-amber)]/50 bg-[var(--bg-elevated)] px-2 font-mono text-[10px] font-semibold text-[var(--accent-amber)] hover:border-[var(--accent-amber)]"
+        className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--color-warning)]/50 bg-[var(--bg-toolbar)] px-2 font-mono text-[10px] font-semibold text-[var(--color-warning)] hover:border-[var(--color-warning)]"
       >
         <Monitor className="size-3 shrink-0" />
         <span>UI: EXEC=0</span>
@@ -209,14 +209,14 @@ export function ContainerUiToggleButton({
       disabled={toggling}
       onClick={(e) => void handleToggle(e)}
       title={svcTooltip ? `GUI (${svcTooltip})` : isOn ? "Отключить GUI (MT5 останется работать)" : "Включить GUI"}
-      className={`ht-pressable inline-flex h-6 items-center gap-1 rounded-[3px] border px-2 font-mono text-[10px] font-semibold tabular-nums transition-colors duration-[180ms] ease-[var(--ease-pro)] disabled:opacity-50 ${
+      className={`ht-pressable inline-flex h-6 items-center gap-1 rounded-[3px] border px-2 font-mono text-[10px] font-semibold tabular-nums transition-colors duration-[180ms] ease-[var(--ease-standard)] disabled:opacity-50 ${
         isOn
-          ? "border-[var(--bull)]/60 bg-[var(--bull-bg)] text-[var(--bull)] hover:border-[var(--bull)]"
-          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          ? "border-[var(--color-profit)]/60 bg-[var(--bg-flash-up)] text-[var(--color-profit)] hover:border-[var(--color-profit)]"
+          : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
       }`}
     >
       <Monitor className="size-3 shrink-0" />
-      <span className={`size-1.5 rounded-full ${isOn ? "bg-[var(--bull)]" : "bg-[var(--text-muted)]"}`} />
+      <span className={`size-1.5 rounded-full ${isOn ? "bg-[var(--color-profit)]" : "bg-[var(--text-secondary)]"}`} />
       <span>{toggling ? "UI: …" : isOn ? "UI: ON" : "UI: OFF"}</span>
     </button>
   );

@@ -205,7 +205,7 @@ function ContainerDetailPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <pre className="pro-scroll max-h-96 overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-primary)] select-text">
+          <pre className="pro-scroll max-h-96 overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-primary)] select-text">
             {logs || t.common.noData}
           </pre>
         </CardContent>

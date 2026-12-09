@@ -216,7 +216,7 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
         {/* Left inputs */}
         <div className="space-y-2.5">
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
               Торговый счёт MT5 (USC ÷ 100 → USD)
             </label>
             <DropSelect
@@ -226,7 +226,7 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
               placeholder="Выберите счёт…"
             />
             {selectedAccount?.currency === "USC" && (
-              <div className="mt-1 font-mono text-[10px] text-[var(--accent-amber)] tabular-nums">
+              <div className="mt-1 font-mono text-[10px] text-[var(--color-warning)] tabular-nums">
                 Центовый счёт: {selectedAccount.equity_raw.toLocaleString("en-US")} USC ÷ 100 = $
                 {selectedAccount.equity_usd.toLocaleString("en-US")} USD
               </div>
@@ -234,7 +234,7 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
           </div>
 
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
               Инструмент (Contract: {activeSpec.contract_size.toLocaleString("en-US")} | Tick: {activeSpec.tick_size})
             </label>
             <DropSelect
@@ -247,7 +247,7 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                   Баланс / Эквити ($ USD)
                 </label>
                 <input
@@ -255,33 +255,33 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
                   step="any"
                   value={balanceUsd}
                   onChange={(e) => setBalanceUsd(e.target.value)}
-                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[12px] tabular-nums focus:border-[var(--accent-blue)] focus:outline-none"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 font-mono text-[12px] tabular-nums focus:border-[var(--color-primary)] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                   Плечо (1:N)
                 </label>
                 <input
                   type="number"
                   value={leverage}
                   onChange={(e) => setLeverage(e.target.value)}
-                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[12px] tabular-nums focus:border-[var(--accent-blue)] focus:outline-none"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 font-mono text-[12px] tabular-nums focus:border-[var(--color-primary)] focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
               <div className="mb-1 flex items-center justify-between">
-                <label className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <label className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                   Риск на сделку
                 </label>
-                <div className="flex rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10px]">
+                <div className="flex rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[10px]">
                   <button
                     type="button"
                     onClick={() => setRiskMode("pct")}
                     className={`rounded-[2px] px-2 py-0.5 font-semibold ${
-                      riskMode === "pct" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"
+                      riskMode === "pct" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)]"
                     }`}
                   >
                     % Депозита
@@ -290,7 +290,7 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
                     type="button"
                     onClick={() => setRiskMode("usd")}
                     className={`rounded-[2px] px-2 py-0.5 font-semibold ${
-                      riskMode === "usd" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"
+                      riskMode === "usd" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)]"
                     }`}
                   >
                     $ USD
@@ -302,13 +302,13 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
                 step="0.1"
                 value={riskValue}
                 onChange={(e) => setRiskValue(e.target.value)}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[12px] tabular-nums focus:border-[var(--accent-blue)] focus:outline-none"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 font-mono text-[12px] tabular-nums focus:border-[var(--color-primary)] focus:outline-none"
               />
             </div>
 
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                   Entry
                 </label>
                 <input
@@ -316,11 +316,11 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
                   step="any"
                   value={entry}
                   onChange={(e) => setEntry(e.target.value)}
-                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-mono text-[12px] tabular-nums focus:border-[var(--accent-blue)] focus:outline-none"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 font-mono text-[12px] tabular-nums focus:border-[var(--color-primary)] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--bear)]">
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-loss)]">
                   Stop-Loss
                 </label>
                 <input
@@ -328,11 +328,11 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
                   step="any"
                   value={stopLoss}
                   onChange={(e) => setStopLoss(e.target.value)}
-                  className="h-8 w-full rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bg-canvas)] px-2 font-mono text-[12px] tabular-nums focus:border-[var(--bear)] focus:outline-none"
+                  className="h-8 w-full rounded-[4px] border border-[var(--color-loss)]/40 bg-[var(--bg-workspace)] px-2 font-mono text-[12px] tabular-nums focus:border-[var(--color-loss)] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--bull)]">
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-profit)]">
                   Take-Profit
                 </label>
                 <input
@@ -340,16 +340,16 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
                   step="any"
                   value={takeProfit}
                   onChange={(e) => setTakeProfit(e.target.value)}
-                  className="h-8 w-full rounded-[4px] border border-[var(--bull)]/40 bg-[var(--bg-canvas)] px-2 font-mono text-[12px] tabular-nums focus:border-[var(--bull)] focus:outline-none"
+                  className="h-8 w-full rounded-[4px] border border-[var(--color-profit)]/40 bg-[var(--bg-workspace)] px-2 font-mono text-[12px] tabular-nums focus:border-[var(--color-profit)] focus:outline-none"
                 />
               </div>
             </div>
           </div>
 
           {/* Right outputs */}
-          <div className="flex flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+          <div className="flex flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3">
             <div className="space-y-2">
-              <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 Рекомендуемый объём (MT5 Lots)
               </div>
 
@@ -364,24 +364,24 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
                   key={row.key}
                   className={`flex items-center justify-between rounded-[4px] border px-2.5 py-2 ${
                     row.highlight
-                      ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/10"
+                      ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10"
                       : "border-[var(--border-subtle)] bg-[var(--bg-surface)]"
                   }`}
                 >
                   <div>
                     <div className="text-[11px] font-medium text-[var(--text-secondary)]">{row.label}</div>
                     <div className="font-mono text-[18px] font-bold tabular-nums text-[var(--text-primary)]">
-                      {row.lot.toFixed(2)} <span className="text-[11px] font-normal text-[var(--text-muted)]">lot</span>
+                      {row.lot.toFixed(2)} <span className="text-[11px] font-normal text-[var(--text-secondary)]">lot</span>
                     </div>
                   </div>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 gap-1 px-2 text-[11px]"
+                    className="h-[var(--control-sm)] gap-1 px-2 text-[11px]"
                     onClick={() => void copyLot(row.key, row.lot)}
                   >
-                    {copiedKey === row.key ? <Check className="ht-copy-morph size-3 text-[var(--bull)]" /> : <Copy className="size-3" />}
+                    {copiedKey === row.key ? <Check className="ht-copy-morph size-3 text-[var(--color-profit)]" /> : <Copy className="size-3" />}
                     <span>Копировать</span>
                   </Button>
                 </div>
@@ -390,17 +390,17 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
 
             <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-3 text-[11px] tabular-nums">
               <div>
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">Риск ($ / USC)</div>
-                <div className="font-mono font-semibold text-[var(--bear)]">
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">Риск ($ / USC)</div>
+                <div className="font-mono font-semibold text-[var(--color-loss)]">
                   -${calc.riskUsd.toFixed(2)}
                 </div>
-                <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                <div className="font-mono text-[10px] text-[var(--text-secondary)]">
                   {calc.riskUsc.toLocaleString("en-US", { maximumFractionDigits: 0 })} USC
                 </div>
               </div>
               <div>
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">Потенциал / R:R</div>
-                <div className="font-mono font-semibold text-[var(--bull)]">
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">Потенциал / R:R</div>
+                <div className="font-mono font-semibold text-[var(--color-profit)]">
                   +${calc.rewardUsd.toFixed(2)}
                 </div>
                 <div className="font-mono text-[10px] text-[var(--text-secondary)]">
@@ -408,16 +408,16 @@ export function Mt5RiskCalcModal({ open, initialSymbol, onClose }: Mt5RiskCalcMo
                 </div>
               </div>
               <div>
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">Требуемая маржа</div>
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">Требуемая маржа</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)]">
                   ${calc.requiredMarginUsd.toFixed(2)}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">Загрузка маржи</div>
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">Загрузка маржи</div>
                 <div
                   className="font-mono font-semibold"
-                  style={{ color: calc.marginPct > 35 ? "var(--bear)" : "var(--text-primary)" }}
+                  style={{ color: calc.marginPct > 35 ? "var(--color-loss)" : "var(--text-primary)" }}
                 >
                   {calc.marginPct.toFixed(1)}%
                 </div>

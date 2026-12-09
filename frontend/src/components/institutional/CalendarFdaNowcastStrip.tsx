@@ -160,7 +160,7 @@ export function CalendarFdaNowcastStrip({ mode = "both" }: { mode?: "cleveland" 
         id: "period",
         header: "Период",
         label: "Период",
-        render: (r) => <span className="font-mono text-[11px] text-[var(--text-muted)]">{r.period}</span>,
+        render: (r) => <span className="font-mono text-[11px] text-[var(--text-secondary)]">{r.period}</span>,
         exportValue: (r) => r.period,
       },
       {
@@ -187,7 +187,7 @@ export function CalendarFdaNowcastStrip({ mode = "both" }: { mode?: "cleveland" 
         render: (r) => (
           <span
             className="font-mono font-semibold tabular-nums"
-            style={{ color: r.delta_bps > 50 ? "var(--bear)" : "var(--bull)" }}
+            style={{ color: r.delta_bps > 50 ? "var(--color-loss)" : "var(--color-profit)" }}
           >
             {r.delta_bps >= 0 ? "+" : ""}
             {r.delta_bps} bps
@@ -200,7 +200,7 @@ export function CalendarFdaNowcastStrip({ mode = "both" }: { mode?: "cleveland" 
         header: "Режим ДКП",
         label: "Режим ДКП",
         render: (r) => (
-          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
             {r.signal}
           </span>
         ),
@@ -212,7 +212,7 @@ export function CalendarFdaNowcastStrip({ mode = "both" }: { mode?: "cleveland" 
         label: "Актив",
         align: "right",
         render: (r) => (
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--accent-blue)]">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--color-primary)]">
             <AssetIcon symbol={r.asset} size={16} />
             {r.asset}
           </span>
@@ -245,7 +245,7 @@ export function CalendarFdaNowcastStrip({ mode = "both" }: { mode?: "cleveland" 
             {ev.ticker ? <AssetIcon symbol={ev.ticker} size={18} /> : null}
             <div className="min-w-0">
               <div className="font-medium text-[var(--text-primary)]">{ev.company}</div>
-              {ev.ticker ? <div className="font-mono text-[10px] text-[var(--accent-blue)]">{ev.ticker}</div> : null}
+              {ev.ticker ? <div className="font-mono text-[10px] text-[var(--color-primary)]">{ev.ticker}</div> : null}
             </div>
           </div>
         ),
@@ -257,7 +257,7 @@ export function CalendarFdaNowcastStrip({ mode = "both" }: { mode?: "cleveland" 
         label: "Тип",
         sortable: true,
         render: (ev) => (
-          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
+          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
             {ev.kind}
           </span>
         ),
@@ -284,8 +284,8 @@ export function CalendarFdaNowcastStrip({ mode = "both" }: { mode?: "cleveland" 
           <span
             className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
             style={{
-              backgroundColor: /recall|reject|warn/i.test(ev.status) ? "var(--bear-bg)" : "var(--bull-bg)",
-              color: /recall|reject|warn/i.test(ev.status) ? "var(--bear)" : "var(--bull)",
+              backgroundColor: /recall|reject|warn/i.test(ev.status) ? "var(--bg-flash-down)" : "var(--bg-flash-up)",
+              color: /recall|reject|warn/i.test(ev.status) ? "var(--color-loss)" : "var(--color-profit)",
             }}
           >
             {ev.status}
@@ -326,23 +326,23 @@ export function CalendarFdaNowcastStrip({ mode = "both" }: { mode?: "cleveland" 
           {selectedCleveland ? (
             <div className="space-y-3 text-[12px]">
               <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                  <div className="font-sans text-[10px] text-[var(--text-muted)]">Nowcast</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                  <div className="font-sans text-[10px] text-[var(--text-secondary)]">Nowcast</div>
                   <div className="text-[13px] font-semibold text-[var(--text-primary)]">
                     {selectedCleveland.nowcast_pct.toFixed(2)}%
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                  <div className="font-sans text-[10px] text-[var(--text-muted)]">Цель ФРС</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                  <div className="font-sans text-[10px] text-[var(--text-secondary)]">Цель ФРС</div>
                   <div className="text-[13px] font-semibold text-[var(--text-secondary)]">
                     {selectedCleveland.benchmark_pct.toFixed(2)}%
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                  <div className="font-sans text-[10px] text-[var(--text-muted)]">Спред</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                  <div className="font-sans text-[10px] text-[var(--text-secondary)]">Спред</div>
                   <div
                     className="text-[13px] font-semibold"
-                    style={{ color: selectedCleveland.delta_bps > 50 ? "var(--bear)" : "var(--bull)" }}
+                    style={{ color: selectedCleveland.delta_bps > 50 ? "var(--color-loss)" : "var(--color-profit)" }}
                   >
                     {selectedCleveland.delta_bps >= 0 ? "+" : ""}
                     {selectedCleveland.delta_bps} bps
@@ -384,20 +384,20 @@ export function CalendarFdaNowcastStrip({ mode = "both" }: { mode?: "cleveland" 
       >
         {selectedFda ? (
           <div className="space-y-3 text-[12px]">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Препарат / Описание
               </div>
               <div className="mt-1 leading-relaxed text-[var(--text-primary)]">{selectedFda.product}</div>
             </div>
             <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px] tabular-nums">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                <div className="font-sans text-[10px] text-[var(--text-muted)]">Статус</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                <div className="font-sans text-[10px] text-[var(--text-secondary)]">Статус</div>
                 <div className="font-semibold text-[var(--text-primary)]">{selectedFda.status}</div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                <div className="font-sans text-[10px] text-[var(--text-muted)]">Влияние</div>
-                <div className="font-semibold text-[var(--accent-amber)]">{selectedFda.impact || "MEDIUM"}</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                <div className="font-sans text-[10px] text-[var(--text-secondary)]">Влияние</div>
+                <div className="font-semibold text-[var(--color-warning)]">{selectedFda.impact || "MEDIUM"}</div>
               </div>
             </div>
           </div>

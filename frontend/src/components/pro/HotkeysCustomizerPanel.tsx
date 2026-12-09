@@ -104,10 +104,10 @@ export function HotkeysCustomizerPanel() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
-            <Keyboard className="size-4 text-[var(--accent-blue)]" />
+            <Keyboard className="size-4 text-[var(--color-primary)]" />
             Горячие клавиши ({mac ? "macOS ⌘/⌥/⇧" : "Windows / Linux Ctrl/Alt/Shift"})
           </h3>
-          <p className="text-[11px] text-[var(--text-muted)]">
+          <p className="text-[11px] text-[var(--text-secondary)]">
             Системные сочетания (⌘Q/W/H/M/P/C/V/X/A/Z/R/T/Space), Backspace/Delete и одиночные буквы защищены. Изменения сохраняются в профиле.
           </p>
         </div>
@@ -119,27 +119,27 @@ export function HotkeysCustomizerPanel() {
             setErrorMsg(null);
             notify.info("Сброшено", "Горячие клавиши восстановлены по умолчанию");
           }}
-          className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
         >
           <RotateCcw className="size-3.5" />
           Сбросить по умолчанию
         </button>
       </div>
 
-      <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5">
-        <Search className="size-3.5 text-[var(--text-muted)]" />
+      <div className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+        <Search className="size-3.5 text-[var(--text-secondary)]" />
         <input
           type="search"
           data-local-search="true"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Поиск команды, категории или комбинации…"
-          className="w-full bg-transparent text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
+          className="w-full bg-transparent text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none"
         />
       </div>
 
       {errorMsg ? (
-        <div className="flex items-center gap-2 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-3 py-2 text-[11px] text-[var(--bear)]">
+        <div className="flex items-center gap-2 rounded-[4px] border border-[var(--color-loss)] bg-[var(--bg-flash-down)] px-3 py-2 text-[11px] text-[var(--color-loss)]">
           <AlertTriangle className="size-3.5 shrink-0" />
           <span>{errorMsg}</span>
         </div>
@@ -147,8 +147,8 @@ export function HotkeysCustomizerPanel() {
 
       <div className="space-y-3">
         {filteredByGroup.map(([group, items]) => (
-          <div key={group} className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+          <div key={group} className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
               {group} ({items.length})
             </div>
             <table className="w-full border-collapse text-left text-[12px]">
@@ -159,11 +159,11 @@ export function HotkeysCustomizerPanel() {
                   const isRec = recordingId === item.id;
                   const isCustom = !disabled && isCustomHotkey(item.id, customHotkeys, mac);
                   return (
-                    <tr key={item.id} className={`hover:bg-[var(--bg-elevated)] ${disabled ? "opacity-55" : ""}`}>
+                    <tr key={item.id} className={`hover:bg-[var(--bg-toolbar)] ${disabled ? "opacity-55" : ""}`}>
                       <td className="px-3 py-2 text-[var(--text-primary)]">
                         <span>{item.label}</span>
                         {isCustom ? (
-                          <span className="ml-2 rounded-[2px] border border-[var(--accent-blue)] px-1 py-0.5 font-mono text-[9px] text-[var(--accent-blue)]">
+                          <span className="ml-2 rounded-[2px] border border-[var(--color-primary)] px-1 py-0.5 font-mono text-[9px] text-[var(--color-primary)]">
                             ИЗМЕНЕНО
                           </span>
                         ) : null}
@@ -184,18 +184,18 @@ export function HotkeysCustomizerPanel() {
                               setErrorMsg(null);
                               setRecordingId(isRec ? null : item.id);
                             }}
-                            className={`ht-pressable inline-flex h-7 items-center rounded-[4px] border px-2.5 font-mono text-[11px] font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                            className={`ht-pressable inline-flex h-[var(--control-sm)] items-center rounded-[4px] border px-2.5 font-mono text-[11px] font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                               isRec
-                                ? "border-[var(--accent-amber)] bg-[var(--accent-amber)] text-black"
+                                ? "border-[var(--color-warning)] bg-[var(--color-warning)] text-black"
                                 : disabled
-                                  ? "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] line-through"
-                                  : "border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                                  ? "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] line-through"
+                                  : "border-[var(--border-active)] bg-[var(--bg-workspace)] text-[var(--text-primary)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
                             }`}
                           >
                             {isRec ? "Нажмите клавиши… (Esc)" : disabled ? "Отключено" : formatHotkeyLabel(eff, mac)}
                           </button>
                         ) : (
-                          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
                             {formatHotkeyLabel(eff, mac)}
                           </span>
                         )}
@@ -210,8 +210,8 @@ export function HotkeysCustomizerPanel() {
                             onClick={() => toggleEnabled(item.id, item.defaultCombo)}
                             className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
                               !disabled
-                                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]"
-                                : "border-[var(--border-strong)] bg-[var(--bg-input)]"
+                                ? "border-[var(--color-primary)] bg-[var(--color-primary)]"
+                                : "border-[var(--border-active)] bg-[var(--bg-surface)]"
                             }`}
                           >
                             <span
@@ -221,7 +221,7 @@ export function HotkeysCustomizerPanel() {
                             />
                           </button>
                         ) : (
-                          <span className="text-[10.5px] text-[var(--text-muted)]">Системное</span>
+                          <span className="text-[10.5px] text-[var(--text-secondary)]">Системное</span>
                         )}
                       </td>
                     </tr>

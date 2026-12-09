@@ -141,32 +141,32 @@ export function TreasuryCashflowChart({ series, addOperationTo = "/dashboard/tre
   }, [series, isDark]);
 
   return (
-    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
           Движение капитала по месяцам (USD · Внутренние переводы исключены)
         </span>
-        <span className="font-mono text-[10px] text-[var(--text-muted)]">
+        <span className="font-mono text-[10px] text-[var(--text-secondary)]">
           DEAL_TYPE_BALANCE · &gt;0 Пополнение · &lt;0 Вывод
         </span>
       </div>
       {series.length > 0 ? (
         <div ref={containerRef} className="h-[220px] w-full" />
       ) : (
-        <div className="flex h-[180px] flex-col items-center justify-center gap-2 rounded-[4px] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 text-center">
+        <div className="flex h-[180px] flex-col items-center justify-center gap-2 rounded-[4px] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-4 text-center">
           <div className="text-[12px] font-medium text-[var(--text-primary)]">
             Нет внешних пополнений или выводов за выбранный период
           </div>
-          <p className="max-w-lg text-[11px] text-[var(--text-muted)]">
+          <p className="max-w-lg text-[11px] text-[var(--text-secondary)]">
             Агрегируются балансовые операции MT5 (<code className="font-mono">DEAL_TYPE_BALANCE</code>,{" "}
-            <span className="text-[var(--bull)]">&gt;0</span> пополнение,{" "}
-            <span className="text-[var(--bear)]">&lt;0</span> вывод) с конвертацией USC → USD. Внутренние переводы
+            <span className="text-[var(--color-profit)]">&gt;0</span> пополнение,{" "}
+            <span className="text-[var(--color-loss)]">&lt;0</span> вывод) с конвертацией USC → USD. Внутренние переводы
             исключаются автоматически.
           </p>
           {addOperationTo ? (
             <Link
               to={addOperationTo as never}
-              className="mt-1 inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)]/12 px-2.5 text-[11px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)]/20"
+              className="mt-1 inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)]/12 px-2.5 text-[11px] font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary)]/20"
             >
               <Plus className="size-3.5" />
               Добавить операцию ввода / вывода

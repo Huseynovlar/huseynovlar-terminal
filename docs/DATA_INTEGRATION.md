@@ -1,0 +1,70 @@
+# Huseynovlar Terminal — Data Integration, API & WebSocket Architecture
+
+Authoritative reference of actual REST, WebSocket, MT5 Bridge, and Desktop Relay contracts implemented in `Huseynovlar/huseynovlar-terminal`.
+
+> **Protected Contract Rule (MD §0.2):** Never modify backend API schemas, WSS event frames, MT5 Bridge ingestion, financial precision rules, or RBAC/auth flows during UI work. Monitoring & Analytics First — zero manual BUY/SELL execution endpoints exist.
+
+---
+
+## 1. Backend Module Surface (`backend/app/main.py`)
+
+All REST endpoints are mounted under `/api/v1/` (default JSON encoder: `TerminalORJSONResponse` + `GZipMiddleware >= 1024B`). Registered FastAPI routers:
+
+| Module (`backend/app/modules/`) | Domain & Responsibility |
+|---|---|
+| `auth` | Login, logout (dual-cookie `ht_access_token` / `ht_refresh_token` + `UserSession`), refresh, bootstrap, TOTP 2FA + backup codes, FIDO2/WebAuthn (Redis challenges), sessions, login-history, signed `?dl_token=` (900s), desktop biometric device registration |
+| `users` | RBAC user management (`ADMIN` / `OPERATOR` / `VIEWER`) |
+| `profile` | User profile, avatar upload/delete, server-persisted `PATCH /profile/preferences` |
+| `accounts` | Exness profiles, trading accounts (with encrypted `api_key_enc`), robots CRUD + `.mq5`/`.set` |
+| `ingest` | MT5 Bridge ingestion (`POST /api/v1/ingest/*`, authenticated via `X-Account-Api-Key: htk_...`): bootstrap, snapshots, trade events, OHLC bars, sibling EA discovery, `ep_ipc` events |
+| `mt5_feed` | Live MT5 market feed manager bound to `market_control_plane` |
+| `assets` | Multi-asset hubs CRUD, detail bundles, same-origin logo proxy (`/api/v1/assets/logo/{symbol}`) |
+| `charts` | OHLC history (`/charts/{code}`, `/charts/explore`), search, macro ribbon, server-persisted chart states (`GET/PUT /charts/state/{symbol}`) |
+| `analytics` | Home summary, 8-chart Risk Lab overview (with `USC ÷ 100 → USD` normalization), journal deals & open positions, Treasury CRUD, `.csv`/`.xlsx` exports, hourly external sync |
+| `pro_analytics`, `pro_tools`, `quant_lab`, `stat_arb`, `options`, `research`, `institutional` | Execution quality, stop-out stress, calculators & presets, stat-arb pairs, options chain/GEX, dividends/valuation/seasonality/diversification, BMAP global map, on-chain, macro, ownership, SEC filings |
+| `intelligence` | Yahoo Finance Treemap, Economic Calendar (ForexFactory), Verified News Sources CRUD (SSRF-protected), News wire, Gemini AI briefings |
+| `ops` | MT5 Docker container lifecycle (`start`/`stop`/`restart`, stats, logs via `docker-socket-proxy`), Kill Switch (`POST /robots/kill-switch` with 2FA: `PAUSE_EA`, `PAUSE_AND_BE`, `EMERGENCY_CLOSE_ALL`), `.set`/`.mq5`/`.mqh` downloads, Docker Drop |
+| `audit`, `wiki`, `files`, `search`, `brokers` | Audit trail, Markdown playbooks/wiki, file storage, global search, external broker accounts |
+
+---
+
+## 2. Frontend HTTP & WS-RPC Client (`frontend/src/framework/api-client.ts`)
+
+- **Transport:** Uses `apiRequest<T>(path, init)` with automatic WS-RPC multiplexing when the live WebSocket is open and transparent HTTP fallback.
+- **Auth & Refresh:** Single-flight `401 Unauthorized -> POST /api/v1/auth/refresh -> retry` interceptor; on expired/revoked session, clears token and redirects immediately to `/auth/v2/login`.
+- **Caching & Invalidation:** Targeted SWR-style cache invalidated automatically by live WebSocket events (`invalidateApiCacheByEvent(evt.type, evt.data)`) and full cache invalidation on WS reconnect (`ht:ws-resync`).
+- **Log Redaction:** Backend `SecretQueryRedactionFilter` masks `api_key`, `token`, `dl_token`, `access_token`, `drop_token`, `refresh_token`, `secret`, `password`, and `Authorization: Bearer` / `X-Account-Api-Key` headers in all logs.
+
+---
+
+## 3. Real-Time WebSocket & QoS Event Bus (`frontend/src/framework/use-live-socket.ts`)
+
+### Primary Connection
+- **Endpoint:** `wss://<host>/api/v1/ws/live` (authenticated via `ht_access_token` cookie or `?token=<jwt>`).
+- **Backend Hub:** `LiveWebSocketHub` (`backend/app/core/ws_hub.py`) subscribed to Redis Pub/Sub `terminal:live`.
+- **Heartbeat & RTT:** Server sends `welcome` + 10s `heartbeat`; client pings every 15s (`{ type: "ping", client_ts }`) and measures `rttMs` from `pong`. `lastHeartbeatAt` state updates at most once per 20s to avoid context re-render churn while keeping freshness checks accurate.
+- **Reconnect:** Exponential backoff (`1s -> 2s -> 5s`); on close code `1008`, triggers `authApi.refresh()` before reconnecting. On reconnect, invalidates API cache and dispatches `ht:ws-resync`.
+
+### QoS Separation (`LiveEventBus`)
+1. **Coalesced 60fps rAF Queue (`tick`, `orderbook`, `bar_update`):**
+   - Keyed by `type::symbol` (or `type::symbol:timeframe`) and flushed once per `requestAnimationFrame` (`16ms` fallback). Zero artificial multi-hundred-ms delay, zero main-thread flooding.
+2. **Lossless Ordered FIFO Queue (`MAX_LOSSLESS_QUEUE = 2000`):**
+   - Used for critical & account-state events: `trade_event`, `kill_switch.ack`, `account_update`, `positions_update`, `position_tick`, `robot_state`, `robot_state_update`, `robot_telemetry`, `ea_telemetry_update`, `treasury_update`, `breaking_news`, `calendar_alert`, `container_event`, `containers.stats`, `mt5_zones.update`, `entity.changed`, `gex_update`, `alert`.
+   - On queue overflow, marks bus degraded, invalidates API cache, and dispatches `ht:ws-resync` for full state reconciliation.
+3. **Desktop Multi-Window Single-Owner Transport (`desktopTransportCoordinator`):**
+   - In Tauri multi-window mode, ONLY the designated transport owner opens the WebSocket and plays sounds/native notifications, relaying lossless events and transport status to secondary windows to eliminate duplicate subscriptions and duplicate chimes.
+
+---
+
+## 4. Honest Freshness & Financial Precision Rules (MD §16, §18)
+
+1. **Real `LIVE` Freshness Gate (`@/design-system`):**
+   - `isLiveDataFresh({ connected, lastUpdatedAt, maxAgeMs = 30_000, nowMs })` requires **BOTH** an active connection **AND** a recent timestamp within `maxAgeMs`.
+   - `resolveLiveFreshnessState({ connected, hasValue, lastUpdatedAt, maxAgeMs, nowMs })` returns `"LIVE"` only when truly fresh, `"STALE"` when ticks stop or transport drops while preserving last known values, `"SNAPSHOT"` when showing initial REST data, `"NO_DATA"` / `"UNAVAILABLE"` when empty.
+   - **Never** gate `LIVE` solely on `livePrice !== null` or `ws.readyState === OPEN`.
+2. **Missing Values vs Zero (`MISSING_VALUE = "—"`):**
+   - Missing, `null`, `undefined`, or `NaN` financial metrics MUST render `"—"` via `formatFinancialCurrency` / `FinancialNumber` — **NEVER** `0.00`.
+3. **Currency & USC Conversion:**
+   - Cent accounts (`USC`) are normalized by backend (`÷ 100 → USD`) for portfolio totals; always display explicit currency (`USD`, `USC`, `EUR`) and UTC boundaries for `Today P&L (UTC)`.
+4. **No Duplicate Subscriptions:**
+   - Always subscribe via `useLiveEvents` / `liveEventBus.subscribeTypes` / `subscribeSelector` and return the cleanup function from `useEffect` (verified by `opt4-event-bus.test.ts`).

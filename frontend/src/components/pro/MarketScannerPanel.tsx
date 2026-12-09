@@ -188,7 +188,7 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
           <div className="flex items-center gap-1.5 font-sans">
             <AssetLogo symbol={row.symbol} size={16} />
             <span className="font-semibold text-[var(--text-primary)]">{row.symbol}</span>
-            <span className="font-mono text-[10px] text-[var(--text-muted)]">{row.exchange_symbol}</span>
+            <span className="font-mono text-[10px] text-[var(--text-secondary)]">{row.exchange_symbol}</span>
           </div>
         ),
         exportValue: (row) => row.symbol,
@@ -219,7 +219,7 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
           return (
             <span
               className="inline-flex items-center justify-end gap-0.5 font-mono font-semibold tabular-nums"
-              style={{ color: pos ? "var(--bull)" : "var(--bear)" }}
+              style={{ color: pos ? "var(--color-profit)" : "var(--color-loss)" }}
             >
               {pos ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
               {pos ? "+" : ""}
@@ -243,7 +243,7 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
         render: (row) => {
           const pos = row.change_24h_pct >= 0;
           return (
-            <span className="font-mono tabular-nums" style={{ color: pos ? "var(--bull)" : "var(--bear)" }}>
+            <span className="font-mono tabular-nums" style={{ color: pos ? "var(--color-profit)" : "var(--color-loss)" }}>
               {pos ? "+" : ""}
               {row.change_24h_pct.toFixed(2)}%
             </span>
@@ -265,7 +265,7 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
         render: (row) => (
           <span
             className="font-mono font-semibold tabular-nums"
-            style={{ color: row.rvol >= 2.5 ? "var(--accent-amber)" : "var(--text-secondary)" }}
+            style={{ color: row.rvol >= 2.5 ? "var(--color-warning)" : "var(--text-secondary)" }}
           >
             {row.rvol.toFixed(2)}x
           </span>
@@ -283,7 +283,7 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
         render: (row) => (
           <span
             className="font-mono font-semibold tabular-nums"
-            style={{ color: row.atr_expansion > 2.0 ? "var(--accent-blue)" : "var(--text-secondary)" }}
+            style={{ color: row.atr_expansion > 2.0 ? "var(--color-primary)" : "var(--text-secondary)" }}
           >
             {row.atr_expansion.toFixed(2)}x
           </span>
@@ -304,7 +304,7 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
             <span
               className="font-mono tabular-nums"
               style={{
-                color: hot ? (row.funding_rate_pct > 0 ? "var(--bear)" : "var(--bull)") : "var(--text-muted)",
+                color: hot ? (row.funding_rate_pct > 0 ? "var(--color-loss)" : "var(--color-profit)") : "var(--text-secondary)",
               }}
             >
               {row.funding_rate_pct >= 0 ? "+" : ""}
@@ -326,7 +326,7 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
         sortable: true,
         sortField: "quote_volume_24h",
         render: (row) => (
-          <span className="font-mono tabular-nums text-[var(--text-muted)]">{fmtVolUsd(row.quote_volume_24h)}</span>
+          <span className="font-mono tabular-nums text-[var(--text-secondary)]">{fmtVolUsd(row.quote_volume_24h)}</span>
         ),
         exportValue: (row) => row.quote_volume_24h,
       });
@@ -340,19 +340,19 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
         render: (row) => (
           <div className="flex flex-wrap gap-1">
             {row.anomalies.length === 0 ? (
-              <span className="text-[10px] text-[var(--text-muted)]">—</span>
+              <span className="text-[10px] text-[var(--text-secondary)]">—</span>
             ) : (
               row.anomalies.map((tag) => (
                 <span
                   key={tag}
                   className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
                     tag === "RVOL_SPIKE"
-                      ? "border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]"
+                      ? "border-[var(--color-warning)]/40 bg-[var(--color-warning)]/15 text-[var(--color-warning)]"
                       : tag === "ATR_EXPANSION"
-                        ? "border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
+                        ? "border-[var(--color-primary)]/40 bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
                         : tag === "TOP_MOVER"
-                          ? "border-[var(--bull)]/40 bg-[var(--bull)]/15 text-[var(--bull)]"
-                          : "border-[var(--bear)]/40 bg-[var(--bear)]/15 text-[var(--bear)]"
+                          ? "border-[var(--color-profit)]/40 bg-[var(--color-profit)]/15 text-[var(--color-profit)]"
+                          : "border-[var(--color-loss)]/40 bg-[var(--color-loss)]/15 text-[var(--color-loss)]"
                   }`}
                 >
                   {ANOMALY_LABELS[tag] ?? tag}
@@ -369,7 +369,7 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
         label: "Терминал",
         align: "right",
         render: () => (
-          <span className="inline-flex items-center gap-0.5 font-sans text-[11px] font-medium text-[var(--accent-blue)]">
+          <span className="inline-flex items-center gap-0.5 font-sans text-[11px] font-medium text-[var(--color-primary)]">
             Открыть
             <ArrowUpRight className="size-3" />
           </span>
@@ -387,8 +387,8 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
         <KpiGridSkeleton count={5} />
       ) : (
         <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-5">
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
               Просканировано ({windowOpt.toUpperCase()})
             </div>
             <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--text-primary)]">
@@ -402,13 +402,13 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
               setFilterOpt("rvol");
               syncUrl(windowOpt, "rvol", sortState);
             }}
-            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-left transition-colors hover:border-[var(--accent-amber)]"
+            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-left transition-colors hover:border-[var(--color-warning)]"
           >
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              <Flame className="size-3 text-[var(--accent-amber)]" />
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+              <Flame className="size-3 text-[var(--color-warning)]" />
               Аномалии RVOL ≥ 2.5x
             </div>
-            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--accent-amber)]">
+            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--color-warning)]">
               {data?.summary.rvol_spikes ?? 0}
             </div>
           </button>
@@ -419,13 +419,13 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
               setFilterOpt("funding");
               syncUrl(windowOpt, "funding", sortState);
             }}
-            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-left transition-colors hover:border-[var(--bear)]"
+            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-left transition-colors hover:border-[var(--color-loss)]"
           >
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              <Zap className="size-3 text-[var(--bear)]" />
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+              <Zap className="size-3 text-[var(--color-loss)]" />
               Экстремальный Funding (|FR| ≥ 0.05%)
             </div>
-            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--bear)]">
+            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--color-loss)]">
               {data?.summary.extreme_funding ?? 0}
             </div>
           </button>
@@ -436,13 +436,13 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
               setFilterOpt("atr");
               syncUrl(windowOpt, "atr", sortState);
             }}
-            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-left transition-colors hover:border-[var(--accent-blue)]"
+            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-left transition-colors hover:border-[var(--color-primary)]"
           >
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              <Activity className="size-3 text-[var(--accent-blue)]" />
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+              <Activity className="size-3 text-[var(--color-primary)]" />
               Спайки волатильности (ATR &gt; 2x)
             </div>
-            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--accent-blue)]">
+            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--color-primary)]">
               {data?.summary.atr_expansions ?? 0}
             </div>
           </button>
@@ -453,13 +453,13 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
               setFilterOpt("movers");
               syncUrl(windowOpt, "movers", sortState);
             }}
-            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-left transition-colors hover:border-[var(--bull)]"
+            className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-left transition-colors hover:border-[var(--color-profit)]"
           >
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-              <TrendingUp className="size-3 text-[var(--bull)]" />
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+              <TrendingUp className="size-3 text-[var(--color-profit)]" />
               Топ-движения (&gt; 3%)
             </div>
-            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--bull)]">
+            <div className="mt-1 font-mono text-[18px] font-bold tabular-nums text-[var(--color-profit)]">
               {data?.summary.top_movers ?? 0}
             </div>
           </button>
@@ -506,8 +506,8 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
                 }}
                 className={`rounded-[4px] border px-2 py-0.5 text-[11px] font-medium transition-colors ${
                   filterOpt === f.id
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--text-primary)]"
-                    : "border-transparent bg-transparent text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary)]/15 text-[var(--text-primary)]"
+                    : "border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {f.label}
@@ -516,7 +516,7 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
           </div>
         }
         toolbarRight={
-          <div className="flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono">
+          <div className="flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 font-mono">
             {(["5m", "15m", "1h", "24h"] as const).map((w) => (
               <button
                 key={w}
@@ -527,8 +527,8 @@ export function MarketScannerPanel({ compact = false }: { compact?: boolean }) {
                 }}
                 className={`rounded-[2px] px-2 py-0.5 text-[10.5px] font-semibold uppercase ${
                   windowOpt === w
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--color-primary)] text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {w}

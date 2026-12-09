@@ -140,11 +140,11 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
       onContextMenu={(e) => e.preventDefault()}
       className={cn(
         menuExiting ? "ht-menu-exit" : "ht-menu-enter",
-        "z-[9999] min-w-[220px] max-w-[310px] select-none rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[var(--text-primary)]",
+        "z-[9999] min-w-[220px] max-w-[310px] select-none rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] py-1 text-[var(--text-primary)]",
       )}
     >
       {title ? (
-        <div className="border-b border-[var(--border-subtle)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+        <div className="border-b border-[var(--border-subtle)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
           {title}
         </div>
       ) : null}
@@ -177,16 +177,16 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
                 }}
                 className={cn(
                   "flex w-full items-center justify-between gap-3 px-2.5 py-1.5 text-left text-[12px] transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                  activeIndex === idx && "bg-[var(--bg-elevated)]",
+                  activeIndex === idx && "bg-[var(--bg-toolbar)]",
                   item.danger
-                    ? "text-[var(--bear)] hover:bg-[var(--bear-bg)]"
-                    : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]",
+                    ? "text-[var(--color-loss)] hover:bg-[var(--bg-flash-down)]"
+                    : "text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]",
                 )}
               >
                 <span className="flex min-w-0 items-center gap-2">
                   {item.checked !== undefined ? (
                     <span className="inline-flex size-3.5 shrink-0 items-center justify-center">
-                      {item.checked ? <Check className="size-3 text-[var(--accent-blue)]" /> : null}
+                      {item.checked ? <Check className="size-3 text-[var(--color-primary)]" /> : null}
                     </span>
                   ) : item.icon ? (
                     <span className="shrink-0 opacity-85">{item.icon}</span>
@@ -195,11 +195,11 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {item.shortcut ? (
-                    <kbd className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                    <kbd className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                       {item.shortcut}
                     </kbd>
                   ) : null}
-                  {hasChildren ? <ChevronRight className="size-3 text-[var(--text-muted)]" /> : null}
+                  {hasChildren ? <ChevronRight className="size-3 text-[var(--text-secondary)]" /> : null}
                 </span>
               </button>
 
@@ -207,7 +207,7 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
                 <div
                   role="menu"
                   className={cn(
-                    "ht-menu-enter absolute top-0 z-[10000] min-w-[196px] max-w-[260px] rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[var(--text-primary)]",
+                    "ht-menu-enter absolute top-0 z-[10000] min-w-[196px] max-w-[260px] rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] py-1 text-[var(--text-primary)]",
                     subFlipLeft ? "right-full mr-0.5" : "left-full ml-0.5",
                   )}
                 >
@@ -228,14 +228,14 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
                         className={cn(
                           "flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[12px] transition-colors disabled:opacity-40",
                           sub.danger
-                            ? "text-[var(--bear)] hover:bg-[var(--bear-bg)]"
-                            : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]",
+                            ? "text-[var(--color-loss)] hover:bg-[var(--bg-flash-down)]"
+                            : "text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]",
                         )}
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           {sub.checked !== undefined ? (
                             <span className="inline-flex size-3.5 shrink-0 items-center justify-center">
-                              {sub.checked ? <Check className="size-3 text-[var(--accent-blue)]" /> : null}
+                              {sub.checked ? <Check className="size-3 text-[var(--color-primary)]" /> : null}
                             </span>
                           ) : sub.icon ? (
                             <span className="shrink-0 opacity-85">{sub.icon}</span>
@@ -243,7 +243,7 @@ export function ContextMenu({ open, x, y, items, title, onClose }: ContextMenuPr
                           <span className="truncate">{sub.label}</span>
                         </span>
                         {sub.shortcut ? (
-                          <kbd className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                          <kbd className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                             {sub.shortcut}
                           </kbd>
                         ) : null}

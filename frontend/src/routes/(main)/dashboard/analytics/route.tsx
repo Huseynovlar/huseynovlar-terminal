@@ -135,7 +135,7 @@ function renderAiReviewBlocks(text: string) {
         if (line.startsWith("- ") || line.startsWith("• ")) {
           return (
             <div key={idx} className="flex items-start gap-2 pl-1">
-              <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--accent-blue)]" />
+              <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--color-primary)]" />
               <span>{line.replace(/^[-•]\s+/, "")}</span>
             </div>
           );
@@ -415,7 +415,7 @@ function AnalyticsLabPage() {
             loading={aiLoading}
             loadingText="AI анализ..."
             onClick={() => void handleRunAiReview()}
-            className="h-7 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-semibold text-white hover:opacity-90"
+            className="h-[var(--control-sm)] rounded-[4px] bg-[var(--color-primary)] px-2.5 text-xs font-semibold text-white hover:opacity-90"
           >
             <Bot className="mr-1.5 size-3.5" />
             Разобрать риск портфеля
@@ -426,7 +426,7 @@ function AnalyticsLabPage() {
             loading={exporting === "csv"}
             loadingText="CSV..."
             onClick={() => void handleExport("csv")}
-            className="h-7 rounded-[4px] text-xs"
+            className="h-[var(--control-sm)] rounded-[4px] text-xs"
           >
             <Download className="mr-1 size-3.5" />
             CSV
@@ -437,7 +437,7 @@ function AnalyticsLabPage() {
             loading={exporting === "xlsx"}
             loadingText="XLSX..."
             onClick={() => void handleExport("xlsx")}
-            className="h-7 rounded-[4px] text-xs"
+            className="h-[var(--control-sm)] rounded-[4px] text-xs"
           >
             <FileSpreadsheet className="mr-1 size-3.5" />
             XLSX
@@ -447,15 +447,15 @@ function AnalyticsLabPage() {
     >
       {/* Top Collapsible AI Сводка Panel */}
       {aiOpen ? (
-        <div className="mb-2.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-panel)] p-3">
+        <div className="mb-2.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-surface)] p-3">
           <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
             <div className="flex items-center gap-2">
-              <Bot className="size-4 text-[var(--accent-blue)]" />
+              <Bot className="size-4 text-[var(--color-primary)]" />
               <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                 AI Сводка рисков и эффективности
               </span>
               {aiReview && (
-                <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                   {aiReview.provider}
                 </span>
               )}
@@ -463,7 +463,7 @@ function AnalyticsLabPage() {
             <button
               type="button"
               onClick={() => setAiOpen(false)}
-              className="rounded-[4px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              className="rounded-[4px] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               title="Свернуть"
             >
               <X className="size-3.5" />
@@ -483,7 +483,7 @@ function AnalyticsLabPage() {
       ) : null}
 
       {/* Tabs: Analytics Overview vs Execution Quality vs Stop Out Stress Test */}
-      <div className="mb-2 flex flex-wrap items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
+      <div className="mb-2 flex flex-wrap items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
         <button
           type="button"
           onClick={() => {
@@ -492,8 +492,8 @@ function AnalyticsLabPage() {
           }}
           className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
             activeTab === "overview"
-              ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
           }`}
         >
           Аналитика и риски
@@ -506,8 +506,8 @@ function AnalyticsLabPage() {
           }}
           className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
             activeTab === "execution"
-              ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
           }`}
         >
           Качество исполнения (Execution Quality)
@@ -520,8 +520,8 @@ function AnalyticsLabPage() {
           }}
           className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
             activeTab === "stop_out"
-              ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
           }`}
         >
           Стресс-тест маржи / Stop Out
@@ -534,8 +534,8 @@ function AnalyticsLabPage() {
           }}
           className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
             activeTab === "azn"
-              ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+              : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
           }`}
         >
           Валютная атрибуция USD | AZN
@@ -551,8 +551,8 @@ function AnalyticsLabPage() {
       ) : (
         <>
           {/* Full Multi-Filter Bar (URL ?period=&broker=&account=&asset=&robot=&env=) */}
-          <div className="mb-2.5 flex flex-wrap items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs">
-            <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px] tabular-nums">
+          <div className="mb-2.5 flex flex-wrap items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs">
+            <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 font-mono text-[11px] tabular-nums">
               {(["7D", "30D", "90D", "1Y", "ALL"] as const).map((p) => (
                 <button
                   key={p}
@@ -563,8 +563,8 @@ function AnalyticsLabPage() {
                   }}
                   className={`rounded-[2px] px-2 py-0.5 font-semibold ${
                     period === p
-                      ? "bg-[var(--accent-blue)] text-white"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--color-primary)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {p}
@@ -574,7 +574,7 @@ function AnalyticsLabPage() {
 
             <div className="w-40">
               <DropSelect
-                className="h-7 text-xs"
+                className="h-[var(--control-sm)] text-xs"
                 value={brokerId}
                 onValueChange={(v) => {
                   setBrokerId(v);
@@ -587,7 +587,7 @@ function AnalyticsLabPage() {
 
             <div className="w-48">
               <DropSelect
-                className="h-7 text-xs"
+                className="h-[var(--control-sm)] text-xs"
                 value={accountId}
                 onValueChange={(v) => {
                   setAccountId(v);
@@ -607,7 +607,7 @@ function AnalyticsLabPage() {
 
             <div className="w-36">
               <DropSelect
-                className="h-7 text-xs"
+                className="h-[var(--control-sm)] text-xs"
                 value={symbol}
                 onValueChange={(v) => {
                   setSymbol(v);
@@ -621,7 +621,7 @@ function AnalyticsLabPage() {
 
             <div className="w-48">
               <DropSelect
-                className="h-7 text-xs"
+                className="h-[var(--control-sm)] text-xs"
                 value={robotMagic}
                 onValueChange={(v) => {
                   setRobotMagic(v);
@@ -635,7 +635,7 @@ function AnalyticsLabPage() {
 
             <div className="w-32">
               <DropSelect
-                className="h-7 text-xs"
+                className="h-[var(--control-sm)] text-xs"
                 value={side}
                 onValueChange={(v) => {
                   setSide(v);
@@ -675,7 +675,7 @@ function AnalyticsLabPage() {
                         label: "Net PnL ($)",
                         value: !hasTrades || netZero ? mask(formatUsd(0)) : mask(formatSignedUsd(m.net_pnl_usd)),
                         sub: !hasTrades ? "0 сделок" : undefined,
-                        color: !hasTrades || netZero ? "var(--text-primary)" : m.net_pnl_usd > 0 ? "var(--bull)" : "var(--bear)",
+                        color: !hasTrades || netZero ? "var(--text-primary)" : m.net_pnl_usd > 0 ? "var(--color-profit)" : "var(--color-loss)",
                       },
                       { label: "Win Rate (%)", value: hasTrades ? `${m.win_rate_pct.toFixed(1)}%` : "—" },
                       {
@@ -686,14 +686,14 @@ function AnalyticsLabPage() {
                       {
                         label: "Expectancy ($)",
                         value: !hasTrades ? "—" : expZero ? mask(formatUsd(0)) : mask(formatSignedUsd(m.expectancy_usd)),
-                        color: !hasTrades || expZero ? "var(--text-primary)" : m.expectancy_usd > 0 ? "var(--bull)" : "var(--bear)",
+                        color: !hasTrades || expZero ? "var(--text-primary)" : m.expectancy_usd > 0 ? "var(--color-profit)" : "var(--color-loss)",
                       },
                       {
                         label: "Max Drawdown ($ / %)",
                         value: hasTrades
                           ? `${mask(formatSignedUsd(-Math.abs(m.max_drawdown_usd)))} (${m.max_drawdown_pct.toFixed(1)}%)`
                           : "—",
-                        color: hasTrades && m.max_drawdown_pct > 0 ? "var(--bear)" : "var(--text-primary)",
+                        color: hasTrades && m.max_drawdown_pct > 0 ? "var(--color-loss)" : "var(--text-primary)",
                       },
                       {
                         label: "Recovery / Calmar",
@@ -702,19 +702,19 @@ function AnalyticsLabPage() {
                       {
                         label: "Daily VaR 95% ($)",
                         value: hasTrades ? mask(formatSignedUsd(m.daily_var_95_usd ?? 0)) : "—",
-                        color: hasTrades && (m.daily_var_95_usd ?? 0) < 0 ? "var(--bear)" : "var(--text-primary)",
+                        color: hasTrades && (m.daily_var_95_usd ?? 0) < 0 ? "var(--color-loss)" : "var(--text-primary)",
                       },
                     ].map((cell) => (
                       <div
                         key={cell.label}
-                        className="flex h-[54px] flex-col justify-center bg-[var(--bg-panel)] px-3"
+                        className="flex h-[54px] flex-col justify-center bg-[var(--bg-surface)] px-3"
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                          <span className="text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--text-secondary)]">
                             {cell.label}
                           </span>
                           {cell.sub ? (
-                            <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                            <span className="font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                               {cell.sub}
                             </span>
                           ) : null}
@@ -762,7 +762,7 @@ function AnalyticsLabPage() {
               {/* Attribution Tables: By Symbol & By Robot vs Manual */}
               <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
                 {/* By Ticker */}
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
                   <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                     Атрибуция по тикерам ($)
                   </div>
@@ -820,7 +820,7 @@ function AnalyticsLabPage() {
                         numeric: true,
                         sortable: true,
                         sortValue: (s) => s.profit_share_pct ?? 0,
-                        render: (s) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{(s.profit_share_pct ?? 0).toFixed(1)}%</span>,
+                        render: (s) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{(s.profit_share_pct ?? 0).toFixed(1)}%</span>,
                       },
                       {
                         id: "net_pnl_usd",
@@ -832,7 +832,7 @@ function AnalyticsLabPage() {
                         render: (s) => (
                           <span
                             className="font-mono font-semibold tabular-nums"
-                            style={{ color: s.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                            style={{ color: s.net_pnl_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                           >
                             {mask(formatSignedUsd(s.net_pnl_usd))}
                           </span>
@@ -843,12 +843,12 @@ function AnalyticsLabPage() {
                 </div>
 
                 {/* By Robot vs Manual */}
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                       Атрибуция по роботам и ручной торговле ($)
                     </span>
-                    <span className="text-[10px] text-[var(--text-muted)]">Клик → инспектор робота</span>
+                    <span className="text-[10px] text-[var(--text-secondary)]">Клик → инспектор робота</span>
                   </div>
                   <DataTable
                     tableId="analytics-by-robot"
@@ -859,7 +859,7 @@ function AnalyticsLabPage() {
                     onRowClick={(r) => setInspectedRobot(r)}
                     rowClassName={(r) =>
                       inspectedRobot && inspectedRobot.magic_number === r.magic_number && inspectedRobot.robot_name === r.robot_name
-                        ? "bg-[var(--bg-elevated)]"
+                        ? "bg-[var(--bg-toolbar)]"
                         : ""
                     }
                     columns={[
@@ -911,7 +911,7 @@ function AnalyticsLabPage() {
                         render: (r) => (
                           <span
                             className="font-mono font-semibold tabular-nums"
-                            style={{ color: r.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                            style={{ color: r.net_pnl_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                           >
                             {mask(formatSignedUsd(r.net_pnl_usd))}
                           </span>
@@ -958,29 +958,29 @@ function AnalyticsLabPage() {
                       <div className="space-y-3 text-xs">
                         {/* Key Metrics Grid */}
                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 font-mono tabular-nums">
-                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Чистый PnL</div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                            <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Чистый PnL</div>
                             <div
                               className="mt-0.5 text-[15px] font-semibold"
-                              style={{ color: inspectedRobot.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                              style={{ color: inspectedRobot.net_pnl_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                             >
                               {mask(formatSignedUsd(inspectedRobot.net_pnl_usd))}
                             </div>
                           </div>
-                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Winrate</div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                            <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Winrate</div>
                             <div className="mt-0.5 text-[15px] font-semibold text-[var(--text-primary)]">
                               {inspectedRobot.win_rate_pct.toFixed(1)}%
                             </div>
                           </div>
-                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Profit Factor</div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                            <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Profit Factor</div>
                             <div className="mt-0.5 text-[15px] font-semibold text-[var(--text-primary)]">
                               {inspectedRobot.profit_factor.toFixed(2)}
                             </div>
                           </div>
-                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Сделок</div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                            <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Сделок</div>
                             <div className="mt-0.5 text-[15px] font-semibold text-[var(--text-primary)]">
                               {inspectedRobot.total_trades}
                             </div>
@@ -989,28 +989,28 @@ function AnalyticsLabPage() {
 
                         {/* Avg Win / Loss & Best / Worst */}
                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 font-mono text-[11px] tabular-nums">
-                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="font-sans text-[10px] text-[var(--text-muted)]">Средний профит</div>
-                            <div className="mt-0.5 font-semibold text-[var(--bull)]">{mask(formatSignedUsd(avgWin))}</div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                            <div className="font-sans text-[10px] text-[var(--text-secondary)]">Средний профит</div>
+                            <div className="mt-0.5 font-semibold text-[var(--color-profit)]">{mask(formatSignedUsd(avgWin))}</div>
                           </div>
-                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="font-sans text-[10px] text-[var(--text-muted)]">Средний убыток</div>
-                            <div className="mt-0.5 font-semibold text-[var(--bear)]">{mask(formatSignedUsd(avgLoss))}</div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                            <div className="font-sans text-[10px] text-[var(--text-secondary)]">Средний убыток</div>
+                            <div className="mt-0.5 font-semibold text-[var(--color-loss)]">{mask(formatSignedUsd(avgLoss))}</div>
                           </div>
-                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="font-sans text-[10px] text-[var(--text-muted)]">Лучшая сделка</div>
-                            <div className="mt-0.5 font-semibold text-[var(--bull)]">{mask(formatSignedUsd(bestTrade))}</div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                            <div className="font-sans text-[10px] text-[var(--text-secondary)]">Лучшая сделка</div>
+                            <div className="mt-0.5 font-semibold text-[var(--color-profit)]">{mask(formatSignedUsd(bestTrade))}</div>
                           </div>
-                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                            <div className="font-sans text-[10px] text-[var(--text-muted)]">Худшая сделка</div>
-                            <div className="mt-0.5 font-semibold text-[var(--bear)]">{mask(formatSignedUsd(worstTrade))}</div>
+                          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                            <div className="font-sans text-[10px] text-[var(--text-secondary)]">Худшая сделка</div>
+                            <div className="mt-0.5 font-semibold text-[var(--color-loss)]">{mask(formatSignedUsd(worstTrade))}</div>
                           </div>
                         </div>
 
                         {/* Traded Assets — each ticker is an explicit clickable link */}
                         {tradedAssets.length > 0 ? (
                           <div>
-                            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                               Торгуемые активы
                             </div>
                             <div className="flex flex-wrap gap-1.5">
@@ -1024,7 +1024,7 @@ function AnalyticsLabPage() {
                                       params: { symbol: sym },
                                     })
                                   }
-                                  className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                                  className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--color-primary)] hover:border-[var(--color-primary)]"
                                 >
                                   <AssetIcon symbol={sym} size={14} />
                                   {sym}
@@ -1037,7 +1037,7 @@ function AnalyticsLabPage() {
                         {/* Recent Trades List */}
                         <div>
                           <div className="mb-1.5 flex items-center justify-between">
-                            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                               Последние сделки ({robotTrades.length})
                             </span>
                             <button
@@ -1053,7 +1053,7 @@ function AnalyticsLabPage() {
                                   } as never,
                                 })
                               }
-                              className="text-[10.5px] font-medium text-[var(--accent-blue)] hover:underline"
+                              className="text-[10.5px] font-medium text-[var(--color-primary)] hover:underline"
                             >
                               Открыть все в журнале →
                             </button>
@@ -1062,11 +1062,11 @@ function AnalyticsLabPage() {
                           {robotTradesLoading ? (
                             <TableSkeleton rows={5} columns={4} showFilterBar={false} showAvatar={false} borderless />
                           ) : robotTrades.length === 0 ? (
-                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-center text-[11px] text-[var(--text-muted)]">
+                            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3 text-center text-[11px] text-[var(--text-secondary)]">
                               Нет закрытых сделок за выбранный период
                             </div>
                           ) : (
-                            <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                            <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
                               {robotTrades.slice(0, 10).map((tr) => (
                                 <div
                                   key={tr.id}
@@ -1077,22 +1077,22 @@ function AnalyticsLabPage() {
                                       <span className="font-semibold text-[var(--text-primary)]">{tr.symbol}</span>
                                       <span
                                         className="text-[10px] font-semibold"
-                                        style={{ color: tr.side === "LONG" ? "var(--bull)" : "var(--bear)" }}
+                                        style={{ color: tr.side === "LONG" ? "var(--color-profit)" : "var(--color-loss)" }}
                                       >
                                         {tr.side === "LONG" ? "BUY" : "SELL"}
                                       </span>
-                                      <span className="text-[10px] text-[var(--text-muted)]">
+                                      <span className="text-[10px] text-[var(--text-secondary)]">
                                         {tr.volume_lots.toFixed(2)} л.
                                       </span>
                                     </div>
-                                    <div className="truncate font-sans text-[10px] text-[var(--text-muted)]">
+                                    <div className="truncate font-sans text-[10px] text-[var(--text-secondary)]">
                                       {formatTerminalDateTime(tr.close_time_utc)} ·{" "}
                                       {tr.account_display || formatAccountLabel({ name: tr.account_name, mt5_login: tr.account_login, broker_name: tr.broker_name })}
                                     </div>
                                   </div>
                                   <span
                                     className="font-semibold"
-                                    style={{ color: tr.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                                    style={{ color: tr.net_pnl_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                                   >
                                     {mask(formatSignedUsd(tr.net_pnl_usd))}
                                   </span>

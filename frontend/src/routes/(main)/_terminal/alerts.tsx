@@ -261,13 +261,13 @@ function AlertsCenterPage() {
         <span
           className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold"
           style={{
-            color: r.enabled ? "var(--bull)" : "var(--text-muted)",
-            backgroundColor: r.enabled ? "var(--bull-bg)" : "var(--bg-elevated)",
+            color: r.enabled ? "var(--color-profit)" : "var(--text-secondary)",
+            backgroundColor: r.enabled ? "var(--bg-flash-up)" : "var(--bg-toolbar)",
           }}
         >
           <span
             className="size-1.5 rounded-full"
-            style={{ backgroundColor: r.enabled ? "var(--bull)" : "var(--text-muted)" }}
+            style={{ backgroundColor: r.enabled ? "var(--color-profit)" : "var(--text-secondary)" }}
           />
           {r.enabled ? "Активен" : "Пауза"}
         </span>
@@ -291,7 +291,7 @@ function AlertsCenterPage() {
       label: "Тип",
       accessor: (r) => ALERT_TYPE_LABELS[r.alert_type] ?? r.alert_type,
       render: (r) => (
-        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
           {ALERT_TYPE_LABELS[r.alert_type] ?? r.alert_type}
         </span>
       ),
@@ -321,15 +321,15 @@ function AlertsCenterPage() {
           .filter(Boolean)
           .join(", "),
       render: (r) => (
-        <div className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+        <div className="flex items-center gap-1 text-[10px] text-[var(--text-secondary)]">
           {r.channel_sound ? (
-            <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 py-0.5">Звук</span>
+            <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1 py-0.5">Звук</span>
           ) : null}
           {r.channel_telegram ? (
-            <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 py-0.5">TG</span>
+            <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1 py-0.5">TG</span>
           ) : null}
           {r.channel_os ? (
-            <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 py-0.5">OS</span>
+            <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1 py-0.5">OS</span>
           ) : null}
         </div>
       ),
@@ -360,7 +360,7 @@ function AlertsCenterPage() {
             type="button"
             title={r.enabled ? "Поставить на паузу" : "Включить"}
             onClick={() => void toggleAlert(r)}
-            className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
           >
             <Power className="size-3" />
           </button>
@@ -368,7 +368,7 @@ function AlertsCenterPage() {
             type="button"
             title="Редактировать"
             onClick={() => openEdit(r)}
-            className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
           >
             <Pencil className="size-3" />
           </button>
@@ -376,7 +376,7 @@ function AlertsCenterPage() {
             type="button"
             title="Удалить"
             onClick={() => setDeleteTarget(r)}
-            className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+            className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--color-loss)] hover:text-[var(--color-loss)]"
           >
             <Trash2 className="size-3" />
           </button>
@@ -392,7 +392,7 @@ function AlertsCenterPage() {
       label: "Время (UTC)",
       accessor: (r) => r.triggered_at,
       render: (r) => (
-        <span className="font-mono text-[11px] text-[var(--text-muted)]">
+        <span className="font-mono text-[11px] text-[var(--text-secondary)]">
           {new Date(r.triggered_at).toLocaleString("ru-RU", { timeZone: "UTC" })}
         </span>
       ),
@@ -450,7 +450,7 @@ function AlertsCenterPage() {
               })
               .catch((err) => notify.error("Ошибка", err instanceof Error ? err.message : String(err)));
           }}
-          className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 text-[10px] text-[var(--bear)] hover:border-[var(--bear)]"
+          className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 text-[10px] text-[var(--color-loss)] hover:border-[var(--color-loss)]"
         >
           <Trash2 className="size-3" />
         </button>
@@ -467,7 +467,7 @@ function AlertsCenterPage() {
           <button
             type="button"
             onClick={openCreate}
-            className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white"
+            className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white"
           >
             <Plus className="size-3.5" />
             <span>Создать алерт</span>
@@ -476,12 +476,12 @@ function AlertsCenterPage() {
       />
 
       {secAlerts && secAlerts.alerts.length > 0 ? (
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
           <div className="mb-1.5 flex items-center justify-between text-[11px]">
             <span className="font-semibold uppercase tracking-wider text-[var(--text-primary)]">
               SEC EDGAR Приоритетные события портфеля (8-K 2.04/4.02/1.02 · Form 4 кластеры)
             </span>
-            <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+            <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">
               Проверено эмитентов: {secAlerts.scanned_issuers.join(", ")}
             </span>
           </div>
@@ -492,16 +492,16 @@ function AlertsCenterPage() {
                 href={ev.filing_url}
                 target="_blank"
                 rel="noreferrer"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11.5px] hover:border-[var(--border-strong)]"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5 text-[11.5px] hover:border-[var(--border-active)]"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                       ev.severity === "critical"
-                        ? "bg-[var(--bear-bg)] text-[var(--bear)]"
+                        ? "bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
                         : ev.severity === "high"
-                          ? "border border-[var(--accent-amber)] text-[var(--accent-amber)]"
-                          : "bg-[var(--bull-bg)] text-[var(--bull)]"
+                          ? "border border-[var(--color-warning)] text-[var(--color-warning)]"
+                          : "bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
                     }`}
                   >
                     {ev.kind}
@@ -510,7 +510,7 @@ function AlertsCenterPage() {
                   <span className="truncate text-[var(--text-secondary)]">{ev.title}</span>
                 </div>
                 <div className="flex items-center gap-3 font-mono text-[10.5px] tabular-nums">
-                  <span className="text-[var(--text-muted)]">{ev.date}</span>
+                  <span className="text-[var(--text-secondary)]">{ev.date}</span>
                   <span className="font-semibold text-[var(--text-primary)]">
                     Вес: {ev.portfolio_weight_pct.toFixed(2)}%
                   </span>
@@ -534,11 +534,11 @@ function AlertsCenterPage() {
           enableColumnToggle={filteredAlerts.length > 0}
           toolbarLeft={
             <div className="flex flex-wrap items-center gap-1.5">
-              <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+              <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                 <button
                   type="button"
                   onClick={() => setTab("active")}
-                  className="inline-flex h-7 items-center gap-1 bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                  className="inline-flex h-[var(--control-sm)] items-center gap-1 bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
                 >
                   <BellRing className="size-3" />
                   <span>Алерты ({alerts.length})</span>
@@ -546,7 +546,7 @@ function AlertsCenterPage() {
                 <button
                   type="button"
                   onClick={() => setTab("history")}
-                  className="inline-flex h-7 items-center gap-1 px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  className="inline-flex h-[var(--control-sm)] items-center gap-1 px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
                   <History className="size-3" />
                   <span>История ({history.length})</span>
@@ -609,11 +609,11 @@ function AlertsCenterPage() {
           loading={loading}
           emptyText="История срабатываний пуста"
           toolbarLeft={
-            <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <div className="inline-flex overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
               <button
                 type="button"
                 onClick={() => setTab("active")}
-                className="inline-flex h-7 items-center gap-1 px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-[var(--control-sm)] items-center gap-1 px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 <Bell className="size-3" />
                 <span>Алерты ({alerts.length})</span>
@@ -621,7 +621,7 @@ function AlertsCenterPage() {
               <button
                 type="button"
                 onClick={() => setTab("history")}
-                className="inline-flex h-7 items-center gap-1 bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                className="inline-flex h-[var(--control-sm)] items-center gap-1 bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
               >
                 <History className="size-3" />
                 <span>История ({history.length})</span>
@@ -640,7 +640,7 @@ function AlertsCenterPage() {
                     })
                     .catch((err) => notify.error("Ошибка", err instanceof Error ? err.message : String(err)));
                 }}
-                className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bear-bg)] px-2.5 text-[11px] font-medium text-[var(--bear)] hover:border-[var(--bear)]"
+                className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] px-2.5 text-[11px] font-medium text-[var(--color-loss)] hover:border-[var(--color-loss)]"
               >
                 <Trash2 className="size-3" />
                 <span>Очистить историю</span>
@@ -661,7 +661,7 @@ function AlertsCenterPage() {
             <button
               type="button"
               onClick={() => setModalOpen(false)}
-              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] text-[var(--text-secondary)]"
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] text-[var(--text-secondary)]"
             >
               Отмена
             </button>
@@ -669,7 +669,7 @@ function AlertsCenterPage() {
               type="button"
               disabled={saving}
               onClick={() => void handleSave()}
-              className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
+              className="ht-pressable h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
             >
               {saving ? "Сохранение…" : "Сохранить"}
             </button>
@@ -679,7 +679,7 @@ function AlertsCenterPage() {
         <div className="space-y-3 text-[12px]">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Тип алерта
               </label>
               <DropSelect
@@ -700,7 +700,7 @@ function AlertsCenterPage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Условие
               </label>
               <DropSelect
@@ -719,7 +719,7 @@ function AlertsCenterPage() {
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Тикер / Инструмент
               </label>
               <DropSelect
@@ -732,7 +732,7 @@ function AlertsCenterPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 {draft.alert_type === "price_cross" ? "Целевой уровень ($)" : "Порог"}
               </label>
               <input
@@ -740,14 +740,14 @@ function AlertsCenterPage() {
                 step="any"
                 value={draft.threshold}
                 onChange={(e) => setDraft((d) => ({ ...d, threshold: e.target.value }))}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] tabular-nums outline-none focus:border-[var(--accent-blue)]"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-[12px] tabular-nums outline-none focus:border-[var(--color-primary)]"
               />
             </div>
           </div>
 
           {draft.alert_type === "stat_arb_z" ? (
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Второй инструмент пары
               </label>
               <DropSelect
@@ -762,7 +762,7 @@ function AlertsCenterPage() {
           ) : null}
 
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Комментарий
             </label>
             <input
@@ -770,7 +770,7 @@ function AlertsCenterPage() {
               value={draft.note}
               onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
               placeholder="Например: Пробой дневного сопротивления"
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-[12px] outline-none focus:border-[var(--accent-blue)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] outline-none focus:border-[var(--color-primary)]"
             />
           </div>
 
@@ -780,7 +780,7 @@ function AlertsCenterPage() {
                 type="checkbox"
                 checked={draft.channel_sound}
                 onChange={(e) => setDraft((d) => ({ ...d, channel_sound: e.target.checked }))}
-                className="accent-[var(--accent-blue)]"
+                className="accent-[var(--color-primary)]"
               />
               <span>Звук</span>
             </label>
@@ -789,7 +789,7 @@ function AlertsCenterPage() {
                 type="checkbox"
                 checked={draft.channel_telegram}
                 onChange={(e) => setDraft((d) => ({ ...d, channel_telegram: e.target.checked }))}
-                className="accent-[var(--accent-blue)]"
+                className="accent-[var(--color-primary)]"
               />
               <span>Telegram</span>
             </label>
@@ -798,7 +798,7 @@ function AlertsCenterPage() {
                 type="checkbox"
                 checked={draft.channel_os}
                 onChange={(e) => setDraft((d) => ({ ...d, channel_os: e.target.checked }))}
-                className="accent-[var(--accent-blue)]"
+                className="accent-[var(--color-primary)]"
               />
               <span>Уведомление ОС</span>
             </label>
@@ -807,7 +807,7 @@ function AlertsCenterPage() {
                 type="checkbox"
                 checked={draft.repeatable}
                 onChange={(e) => setDraft((d) => ({ ...d, repeatable: e.target.checked }))}
-                className="accent-[var(--accent-blue)]"
+                className="accent-[var(--color-primary)]"
               />
               <span>Повторяемый</span>
             </label>

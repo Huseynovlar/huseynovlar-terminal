@@ -314,14 +314,14 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
     <div
       className={
         isFullscreen
-          ? "fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--bg-canvas)] p-3"
-          : "min-w-0 overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+          ? "fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--bg-workspace)] p-3"
+          : "min-w-0 overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
       }
     >
       <div
         className={
           isFullscreen
-            ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+            ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
             : "contents"
         }
       >
@@ -338,18 +338,18 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
               <button
                 type="button"
                 onClick={onClearQuery}
-                className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[10px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[10px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 <RotateCcw className="size-3" />
                 Весь рынок
               </button>
             ) : null}
-            <div className="flex rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10px]">
+            <div className="flex rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[10px]">
               <button
                 type="button"
                 onClick={() => setLayoutMode("force")}
                 className={`rounded-[2px] px-2 py-0.5 font-semibold ${
-                  layoutMode === "force" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"
+                  layoutMode === "force" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)]"
                 }`}
               >
                 Force
@@ -358,7 +358,7 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
                 type="button"
                 onClick={() => setLayoutMode("circular")}
                 className={`rounded-[2px] px-2 py-0.5 font-semibold ${
-                  layoutMode === "circular" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"
+                  layoutMode === "circular" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)]"
                 }`}
               >
                 Circular
@@ -368,7 +368,7 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
               type="button"
               onClick={() => setIsFullscreen((v) => !v)}
               title={isFullscreen ? "Свернуть (Esc)" : "На весь экран"}
-              className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
+              className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--color-primary)] hover:text-[var(--text-primary)]"
             >
               {isFullscreen ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
               <span>{isFullscreen ? "Свернуть" : "На весь экран"}</span>
@@ -395,8 +395,8 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
                 onClick={() => toggleLayer(lyr.id)}
                 className={`inline-flex h-6 items-center gap-1.5 rounded-[3px] border px-2 text-[10.5px] font-medium transition-colors ${
                   active
-                    ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] opacity-60"
+                    ? "border-[var(--border-active)] bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] opacity-60"
                 }`}
               >
                 <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: lyr.color }} />
@@ -416,7 +416,7 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
         <div className="relative min-w-0 lg:col-span-8">
           <div ref={chartContainerRef} className={isFullscreen ? "h-full min-h-[480px] w-full" : "h-[400px] w-full"} />
           {loading ? (
-            <div className="absolute inset-0 z-10 bg-[var(--bg-panel)] p-3">
+            <div className="absolute inset-0 z-10 bg-[var(--bg-surface)] p-3">
               <ChartSkeleton height={376} />
             </div>
           ) : null}
@@ -424,11 +424,11 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
 
         {/* Right Side Inspector */}
         <div
-          className={`flex min-w-0 flex-col bg-[var(--bg-canvas)] lg:col-span-4 ${
+          className={`flex min-w-0 flex-col bg-[var(--bg-workspace)] lg:col-span-4 ${
             isFullscreen ? "h-full min-h-0" : "h-[400px]"
           }`}
         >
-          <div className="flex h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+          <div className="flex h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
             <span>Инспектор узла / связи</span>
             <span className="font-mono tabular-nums">
               {graphData ? `${graphData.nodes.length} узл. · ${graphData.edges.length} св.` : "—"}
@@ -437,8 +437,8 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
 
           <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3 text-[11px]">
             {selectedEdge ? (
-              <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10px] font-semibold uppercase text-[var(--accent-blue)]">
+              <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10px] font-semibold uppercase text-[var(--color-primary)]">
                   Выбранная связь ({selectedEdge.relation})
                 </div>
                 <div className="font-mono text-xs font-semibold text-[var(--text-primary)]">
@@ -448,7 +448,7 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
                   <div className="font-mono text-[11px] text-[var(--text-secondary)]">{selectedEdge.value_label}</div>
                 ) : null}
                 {selectedEdge.value_usd ? (
-                  <div className="font-mono text-[11px] font-semibold text-[var(--bull)]">
+                  <div className="font-mono text-[11px] font-semibold text-[var(--color-profit)]">
                     Сумма: {fmtUsd(selectedEdge.value_usd)}
                   </div>
                 ) : null}
@@ -457,18 +457,18 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
 
             {inspectedNode ? (
               <>
-                <div className="space-y-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+                <div className="space-y-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
                       {inspectedNode.name}
                     </span>
                     {inspectedNode.ticker ? (
-                      <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)]">
+                      <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-primary)]">
                         {inspectedNode.ticker}
                       </span>
                     ) : null}
                   </div>
-                  <div className="text-[10.5px] text-[var(--text-muted)]">
+                  <div className="text-[10.5px] text-[var(--text-secondary)]">
                     {ENTITY_TYPE_LABELS[inspectedNode.entity_type] ?? inspectedNode.entity_type}
                     {inspectedNode.sector ? ` · ${inspectedNode.sector}` : ""}
                   </div>
@@ -478,22 +478,22 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
                     </div>
                   ) : null}
                   {inspectedNode.lei ? (
-                    <div className="font-mono text-[10px] text-[var(--text-muted)]">LEI: {inspectedNode.lei}</div>
+                    <div className="font-mono text-[10px] text-[var(--text-secondary)]">LEI: {inspectedNode.lei}</div>
                   ) : null}
                   {inspectedNode.isin ? (
-                    <div className="font-mono text-[10px] text-[var(--text-muted)]">ISIN: {inspectedNode.isin}</div>
+                    <div className="font-mono text-[10px] text-[var(--text-secondary)]">ISIN: {inspectedNode.isin}</div>
                   ) : null}
                 </div>
 
                 <div className="space-y-1">
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-secondary)]">
                     Связи ({inspectedEdges.length})
                   </div>
                   <div className="space-y-1">
                     {inspectedEdges.slice(0, 14).map((e, idx) => (
                       <div
                         key={`${e.source}-${e.target}-${e.layer}-${idx}`}
-                        className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5"
+                        className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5"
                       >
                         <div className="flex items-center justify-between gap-1 text-[10.5px]">
                           <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
@@ -507,7 +507,7 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
                           </span>
                         </div>
                         {e.value_label ? (
-                          <div className="mt-0.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                          <div className="mt-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
                             {e.value_label}
                           </div>
                         ) : null}
@@ -517,7 +517,7 @@ export function Ownership13FGraph({ activeQuery, onSelectEntity, onClearQuery }:
                 </div>
               </>
             ) : (
-              <div className="flex h-full items-center justify-center text-center text-[11px] text-[var(--text-muted)]">
+              <div className="flex h-full items-center justify-center text-center text-[11px] text-[var(--text-secondary)]">
                 Кликните на любой узел или стрелку графа для просмотра связей
               </div>
             )}

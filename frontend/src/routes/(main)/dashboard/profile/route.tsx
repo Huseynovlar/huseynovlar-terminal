@@ -234,16 +234,16 @@ function PersonalProfilePage() {
           <div className="flex items-center gap-1.5">
             <Link
               to="/dashboard/security"
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
             >
-              <ShieldCheck className="size-3.5 text-[var(--accent-blue)]" />
+              <ShieldCheck className="size-3.5 text-[var(--color-primary)]" />
               <span>Безопасность и 2FA</span>
             </Link>
             <Link
               to="/dashboard/login-history"
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
             >
-              <History className="size-3.5 text-[var(--text-muted)]" />
+              <History className="size-3.5 text-[var(--text-secondary)]" />
               <span>История входов</span>
             </Link>
           </div>
@@ -252,13 +252,13 @@ function PersonalProfilePage() {
 
       <div className="grid w-full grid-cols-1 gap-3 lg:grid-cols-12">
         {/* Left column: Avatar + Profile Form */}
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 lg:col-span-7">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 lg:col-span-7">
           {/* Custom Terminal Avatar Uploader */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
             <div className="flex items-center gap-3.5">
-              <Avatar className="size-16 rounded-[4px] border border-[var(--border-strong)]">
+              <Avatar className="size-16 rounded-[4px] border border-[var(--border-active)]">
                 <AvatarImage src={avatarSrc} alt={displayName || profile?.username || "User"} />
-                <AvatarFallback className="rounded-[4px] bg-[var(--bg-elevated)] font-mono text-base font-semibold text-[var(--text-primary)]">
+                <AvatarFallback className="rounded-[4px] bg-[var(--bg-toolbar)] font-mono text-base font-semibold text-[var(--text-primary)]">
                   {getInitials(displayName || profile?.username || "U")}
                 </AvatarFallback>
               </Avatar>
@@ -267,12 +267,12 @@ function PersonalProfilePage() {
                   <span className="text-[14px] font-semibold text-[var(--text-primary)]">
                     {displayName || profile?.username}
                   </span>
-                  <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)]">
+                  <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-primary)]">
                     {profile?.role || "ADMIN"}
                   </span>
                 </div>
-                <div className="font-mono text-[11px] text-[var(--text-muted)]">@{profile?.username}</div>
-                <div className="text-[10.5px] text-[var(--text-muted)]">PNG, JPG, WebP или GIF · до 2 МБ</div>
+                <div className="font-mono text-[11px] text-[var(--text-secondary)]">@{profile?.username}</div>
+                <div className="text-[10.5px] text-[var(--text-secondary)]">PNG, JPG, WebP или GIF · до 2 МБ</div>
               </div>
             </div>
 
@@ -292,7 +292,7 @@ function PersonalProfilePage() {
                 type="button"
                 disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
-                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-medium text-white disabled:opacity-50"
+                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[11.5px] font-medium text-white disabled:opacity-50"
               >
                 <Upload className="size-3.5" />
                 <span>{uploading ? "Загрузка…" : "Загрузить фото"}</span>
@@ -302,7 +302,7 @@ function PersonalProfilePage() {
                   type="button"
                   disabled={uploading}
                   onClick={() => void handleAvatarRemove()}
-                  className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bear-bg)] px-2.5 text-[11.5px] font-medium text-[var(--bear)] disabled:opacity-50"
+                  className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] px-2.5 text-[11.5px] font-medium text-[var(--color-loss)] disabled:opacity-50"
                 >
                   <Trash2 className="size-3.5" />
                   <span>Удалить</span>
@@ -323,7 +323,7 @@ function PersonalProfilePage() {
                   required
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                 />
               </div>
               <div className="space-y-1">
@@ -335,7 +335,7 @@ function PersonalProfilePage() {
                   type="text"
                   readOnly
                   value={`@${profile?.username || ""}`}
-                  className="h-8 w-full cursor-not-allowed rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[12px] text-[var(--text-muted)] outline-none"
+                  className="h-8 w-full cursor-not-allowed rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 font-mono text-[12px] text-[var(--text-secondary)] outline-none"
                 />
               </div>
             </div>
@@ -350,7 +350,7 @@ function PersonalProfilePage() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                 />
               </div>
               <div className="space-y-1">
@@ -381,7 +381,7 @@ function PersonalProfilePage() {
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="Например: Quantitative FX / Gold Desk, системная торговля MT5..."
-                className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-blue)]"
+                className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none focus:border-[var(--color-primary)]"
               />
             </div>
 
@@ -397,30 +397,30 @@ function PersonalProfilePage() {
         {/* Right column: Account Summary, Quick Actions, Live Recent Auth Events */}
         <div className="flex flex-col gap-3 lg:col-span-5">
           {/* Account Summary */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <div className="mb-3 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 Сводка аккаунта и защиты
               </span>
-              <span className="font-mono text-[10px] text-[var(--text-muted)]">ID: {(profile?.id || "—").slice(0, 12)}</span>
+              <span className="font-mono text-[10px] text-[var(--text-secondary)]">ID: {(profile?.id || "—").slice(0, 12)}</span>
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-[11.5px]">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">2FA (TOTP)</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                <div className="text-[10px] text-[var(--text-secondary)]">2FA (TOTP)</div>
                 <div
                   className="mt-0.5 font-mono text-[12px] font-semibold"
-                  style={{ color: profile?.totp_enabled ? "var(--bull)" : "var(--accent-amber)" }}
+                  style={{ color: profile?.totp_enabled ? "var(--color-profit)" : "var(--color-warning)" }}
                 >
                   {profile?.totp_enabled ? "Включена" : "Отключена"}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                <div className="text-[10px] text-[var(--text-secondary)]">
                   {isTauriDesktop() ? "Touch ID / Биометрия" : "Touch ID / Passkeys"}
                 </div>
                 <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
-                  <Fingerprint className="size-3.5 text-[var(--accent-blue)]" />
+                  <Fingerprint className="size-3.5 text-[var(--color-primary)]" />
                   <span>
                     {isTauriDesktop()
                       ? `${biometricCount} био`
@@ -428,18 +428,18 @@ function PersonalProfilePage() {
                   </span>
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">Активные сессии</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                <div className="text-[10px] text-[var(--text-secondary)]">Активные сессии</div>
                 <div className="mt-0.5 font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums">
                   {sessionsCount}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">Последний вход и IP</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                <div className="text-[10px] text-[var(--text-secondary)]">Последний вход и IP</div>
                 <div className="mt-0.5 truncate font-mono text-[11px] font-medium text-[var(--text-primary)] tabular-nums">
                   {lastIp}
                 </div>
-                <div className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                <div className="font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                   {profile?.last_login_at ? formatTerminalDateTime(profile.last_login_at) : "—"}
                 </div>
               </div>
@@ -448,57 +448,57 @@ function PersonalProfilePage() {
             <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
               <Link
                 to="/dashboard/security"
-                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
               >
-                <KeyRound className="size-3.5 text-[var(--accent-blue)]" />
+                <KeyRound className="size-3.5 text-[var(--color-primary)]" />
                 <span>Безопасность и 2FA</span>
               </Link>
               <Link
                 to="/dashboard/sessions"
-                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
               >
-                <ShieldCheck className="size-3.5 text-[var(--accent-blue)]" />
+                <ShieldCheck className="size-3.5 text-[var(--color-primary)]" />
                 <span>Активные устройства</span>
               </Link>
               <Link
                 to="/dashboard/audit"
-                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
               >
-                <Activity className="size-3.5 text-[var(--accent-blue)]" />
+                <Activity className="size-3.5 text-[var(--color-primary)]" />
                 <span>Все логи</span>
               </Link>
               <Link
                 to="/dashboard/login-history"
-                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
               >
-                <History className="size-3.5 text-[var(--accent-blue)]" />
+                <History className="size-3.5 text-[var(--color-primary)]" />
                 <span>История входов</span>
               </Link>
               <Link
                 to="/settings"
                 search={{ section: "hotkeys" } as never}
-                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                className="ht-pressable flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
               >
-                <Keyboard className="size-3.5 text-[var(--accent-blue)]" />
+                <Keyboard className="size-3.5 text-[var(--color-primary)]" />
                 <span>Горячие клавиши</span>
               </Link>
             </div>
           </div>
 
           {/* Live Recent 5 Login / Confirmation Events */}
-          <div className="flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+          <div className="flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <div className="mb-2.5 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                <Activity className="size-3.5 text-[var(--accent-blue)]" />
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+                <Activity className="size-3.5 text-[var(--color-primary)]" />
                 Последние события входа и подтверждений
               </span>
-              <Link to="/dashboard/login-history" className="text-[11px] text-[var(--accent-blue)] hover:underline">
+              <Link to="/dashboard/login-history" className="text-[11px] text-[var(--color-primary)] hover:underline">
                 Все →
               </Link>
             </div>
 
             {recentEvents.length === 0 ? (
-              <div className="py-6 text-center text-[11px] text-[var(--text-muted)]">
+              <div className="py-6 text-center text-[11px] text-[var(--text-secondary)]">
                 Нет событий входа.
               </div>
             ) : (
@@ -510,7 +510,7 @@ function PersonalProfilePage() {
                     <div key={ev.id} className="flex items-center justify-between gap-2 py-2 text-[11px]">
                       <div className="min-w-0">
                         <div className="truncate font-medium text-[var(--text-primary)]">{label}</div>
-                        <div className="flex items-center gap-2 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                        <div className="flex items-center gap-2 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                           <span>{ev.verification_method || "Password"}</span>
                           <span>·</span>
                           <span className="inline-flex items-center gap-1">
@@ -524,8 +524,8 @@ function PersonalProfilePage() {
                       <span
                         className="shrink-0 whitespace-nowrap rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
                         style={{
-                          color: denied ? "var(--bear)" : "var(--bull)",
-                          backgroundColor: denied ? "var(--bear-bg)" : "var(--bull-bg)",
+                          color: denied ? "var(--color-loss)" : "var(--color-profit)",
+                          backgroundColor: denied ? "var(--bg-flash-down)" : "var(--bg-flash-up)",
                         }}
                       >
                         {denied ? "Отклонено" : "Успешно"}

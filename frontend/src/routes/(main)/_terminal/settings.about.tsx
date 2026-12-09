@@ -88,26 +88,26 @@ function AboutAppPage() {
       <PageHeader showBack backTo="/settings" title="О приложении" badge={`v${currentVer}`} />
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 lg:col-span-5">
+        <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 lg:col-span-5">
           <div className="flex items-center gap-3">
             <AppLogo className="size-9 shrink-0 text-[var(--text-primary)]" />
             <div>
               <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">{APP_CONFIG.name}</h2>
-              <p className="text-[12px] text-[var(--text-muted)]">© 2026 Haji Huseynov</p>
+              <p className="text-[12px] text-[var(--text-secondary)]">© 2026 Haji Huseynov</p>
             </div>
           </div>
 
-          <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px]">
+          <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[12px]">
             <div className="flex items-center justify-between px-3 py-2">
-              <span className="text-[var(--text-muted)]">Текущая установленная версия</span>
+              <span className="text-[var(--text-secondary)]">Текущая установленная версия</span>
               <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)]">v{currentVer}</span>
             </div>
             {latestVersion ? (
               <div className="flex items-center justify-between px-3 py-2">
-                <span className="text-[var(--text-muted)]">Доступная версия</span>
+                <span className="text-[var(--text-secondary)]">Доступная версия</span>
                 <span
                   className={`font-mono font-semibold tabular-nums ${
-                    hasUpdate ? "text-[var(--accent-blue)]" : "text-[var(--bull)]"
+                    hasUpdate ? "text-[var(--color-primary)]" : "text-[var(--color-profit)]"
                   }`}
                 >
                   v{latestVersion}
@@ -115,14 +115,14 @@ function AboutAppPage() {
               </div>
             ) : null}
             <div className="flex items-center justify-between px-3 py-2">
-              <span className="text-[var(--text-muted)]">Тип клиента</span>
+              <span className="text-[var(--text-secondary)]">Тип клиента</span>
               <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-                <Monitor className="size-3.5 text-[var(--accent-blue)]" />
+                <Monitor className="size-3.5 text-[var(--color-primary)]" />
                 {isDesktop ? "Приложение для компьютера" : "Веб-версия"}
               </span>
             </div>
             <div className="flex items-center justify-between px-3 py-2">
-              <span className="text-[var(--text-muted)]">Домен</span>
+              <span className="text-[var(--text-secondary)]">Домен</span>
               <span className="font-mono text-[var(--text-secondary)]">{APP_CONFIG.domain}</span>
             </div>
           </div>
@@ -130,10 +130,10 @@ function AboutAppPage() {
           {isDesktop ? (
             <div className="space-y-2 pt-1">
               {hasUpdate && latestVersion ? (
-                <div className="space-y-2 rounded-[4px] border border-[var(--accent-blue)]/50 bg-[var(--bg-elevated)] p-2.5">
+                <div className="space-y-2 rounded-[4px] border border-[var(--color-primary)]/50 bg-[var(--bg-toolbar)] p-2.5">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-medium text-[var(--text-primary)]">Доступно обновление</span>
-                    <span className="font-mono tabular-nums text-[var(--accent-blue)]">
+                    <span className="font-mono tabular-nums text-[var(--color-primary)]">
                       v{installedVersion} → v{latestVersion}
                     </span>
                   </div>
@@ -141,7 +141,7 @@ function AboutAppPage() {
                     type="button"
                     disabled={checking}
                     onClick={() => void handleCheckUpdate()}
-                    className="ht-pressable inline-flex h-8 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
+                    className="ht-pressable inline-flex h-8 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
                   >
                     <ArrowUpCircle className="size-3.5" />
                     <span>Обновить до v{latestVersion}</span>
@@ -152,15 +152,15 @@ function AboutAppPage() {
                   type="button"
                   disabled={checking}
                   onClick={() => void handleCheckUpdate()}
-                  className="ht-pressable inline-flex h-8 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
+                  className="ht-pressable inline-flex h-8 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white disabled:opacity-50"
                 >
                   <RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} />
                   <span>{checking ? "Проверка обновлений…" : "Проверить обновления"}</span>
                 </button>
               )}
               {updateStatus ? (
-                <div className="flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
-                  <CheckCircle2 className="size-3.5 text-[var(--bull)]" />
+                <div className="flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
+                  <CheckCircle2 className="size-3.5 text-[var(--color-profit)]" />
                   <span>{updateStatus}</span>
                 </div>
               ) : null}
@@ -168,7 +168,7 @@ function AboutAppPage() {
           ) : null}
         </div>
 
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 lg:col-span-7">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 lg:col-span-7">
           <ChangelogViewer />
         </div>
       </div>

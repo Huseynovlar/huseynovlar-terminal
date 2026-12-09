@@ -127,7 +127,7 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
 
   if (!data) {
     return (
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6 text-center text-[12px] text-[var(--text-muted)]">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-[12px] text-[var(--text-secondary)]">
         Нет доступных торговых счетов MT5 для стресс-теста Stop Out.
       </div>
     );
@@ -140,13 +140,13 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
   return (
     <div className="space-y-2">
       {/* Header & Account / Stop Out Selector */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--text-primary)]">
-            <ShieldAlert className="size-3.5 text-[var(--accent-amber)]" />
+            <ShieldAlert className="size-3.5 text-[var(--color-warning)]" />
             Граница Stop Out всего счёта
           </div>
-          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
+          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
             {data.currency} {data.is_cent_account ? "(100:1 USC)" : "(1:1 USD)"} · 1:{data.leverage}
           </span>
         </div>
@@ -161,8 +161,8 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
                   onClick={() => setAccountId(acc.id)}
                   className={`inline-flex h-8 items-center rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors ${
                     acc.id === data.account_id
-                      ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                      ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {acc.name} ({acc.currency})
@@ -186,32 +186,32 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-4">
-        <div className="bg-[var(--bg-panel)] px-3 py-2">
-          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-surface)] px-3 py-2">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
             Эквити счёта
           </div>
           <div className="mt-0.5 font-mono text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
             {fmtUsd(data.equity_usd)}
           </div>
           {data.is_cent_account ? (
-            <div className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+            <div className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
               ¢{data.equity_acct.toLocaleString("en-US", { maximumFractionDigits: 0 })} USC
             </div>
           ) : null}
         </div>
-        <div className="bg-[var(--bg-panel)] px-3 py-2">
-          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-surface)] px-3 py-2">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
             Использовано маржи
           </div>
           <div className="mt-0.5 font-mono text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
             {fmtUsd(data.used_margin_usd)}
           </div>
-          <div className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+          <div className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
             Позиций в книге: {data.positions.length}
           </div>
         </div>
-        <div className="bg-[var(--bg-panel)] px-3 py-2">
-          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-surface)] px-3 py-2">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
             Текущий Margin Level
           </div>
           <div
@@ -221,18 +221,18 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
                 data.margin_level_pct === null
                   ? "var(--text-primary)"
                   : data.margin_level_pct <= data.stop_out_level_pct + 50
-                    ? "var(--bear)"
-                    : "var(--bull)",
+                    ? "var(--color-loss)"
+                    : "var(--color-profit)",
             }}
           >
             {data.margin_level_pct !== null ? `${data.margin_level_pct.toFixed(1)}%` : "∞ (нет позиций)"}
           </div>
-          <div className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+          <div className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
             Порог Stop Out: {data.stop_out_level_pct}%
           </div>
         </div>
-        <div className="bg-[var(--bg-panel)] px-3 py-2">
-          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="bg-[var(--bg-surface)] px-3 py-2">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
             Критический шок против всех
           </div>
           <div
@@ -240,20 +240,20 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
             style={{
               color:
                 data.critical_adverse_shock_pct !== null && data.critical_adverse_shock_pct < 3
-                  ? "var(--bear)"
-                  : "var(--accent-amber)",
+                  ? "var(--color-loss)"
+                  : "var(--color-warning)",
             }}
           >
             {data.critical_adverse_shock_pct !== null ? `-${data.critical_adverse_shock_pct.toFixed(2)}%` : "—"}
           </div>
-          <div className="text-[10.5px] text-[var(--text-muted)]">Движение всех позиций против вас до SO</div>
+          <div className="text-[10.5px] text-[var(--text-secondary)]">Движение всех позиций против вас до SO</div>
         </div>
       </div>
 
       {/* Planned Order Simulator ("Что будет, если добавить ещё X лотов") */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
         <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-primary)]">
-          <PlusCircle className="size-3.5 text-[var(--accent-blue)]" />
+          <PlusCircle className="size-3.5 text-[var(--color-primary)]" />
           Симулятор новой заявки (read-only):
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -265,8 +265,8 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
                 onClick={() => setSimSymbol(s)}
                 className={`inline-flex h-8 items-center rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors ${
                   simSymbol === s
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {s}
@@ -290,7 +290,7 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
               step="0.01"
               value={simLots}
               onChange={(e) => setSimLots(e.target.value)}
-              className="h-8 w-20 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)] tabular-nums outline-none focus:border-[var(--accent-blue)]"
+              className="h-8 w-20 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)] tabular-nums outline-none focus:border-[var(--color-primary)]"
             />
           </label>
           <SegmentedTabs
@@ -308,14 +308,14 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
 
       {/* Stress Matrix: Adverse Worst-Case + Parallel Price Shocks */}
       <div className="grid grid-cols-1 gap-2 xl:grid-cols-12">
-        <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] xl:col-span-7">
-          <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] xl:col-span-7">
+          <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
             Матрица совместного шока (Цена ±1..5% · Спред {spreadFilter}×)
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-[12px]">
               <thead>
-                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   <th className="px-3 py-1.5 text-left">Сценарий шока</th>
                   <th className="px-3 py-1.5 text-right">Δ PnL ($)</th>
                   <th className="px-3 py-1.5 text-right">Эквити ($)</th>
@@ -327,11 +327,11 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
                 {[...adverseRows, ...parallelRows].map((sc) => (
                   <tr
                     key={`${sc.mode}-${sc.shock_pct}-${sc.spread_mult}`}
-                    className={sc.stop_out_breached ? "bg-[var(--bear-bg)]" : "hover:bg-[var(--bg-elevated)]/50"}
+                    className={sc.stop_out_breached ? "bg-[var(--bg-flash-down)]" : "hover:bg-[var(--bg-toolbar)]/50"}
                   >
                     <td className="px-3 py-1.5 font-mono font-medium text-[var(--text-primary)]">
                       {sc.stop_out_breached ? (
-                        <span className="inline-flex items-center gap-1 text-[var(--bear)]">
+                        <span className="inline-flex items-center gap-1 text-[var(--color-loss)]">
                           <AlertTriangle className="size-3.5 shrink-0" />
                           {sc.label}
                         </span>
@@ -341,7 +341,7 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
                     </td>
                     <td
                       className="px-3 py-1.5 text-right font-mono tabular-nums"
-                      style={{ color: sc.pnl_delta_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                      style={{ color: sc.pnl_delta_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                     >
                       {sc.pnl_delta_usd >= 0 ? "+" : ""}
                       {fmtUsd(sc.pnl_delta_usd)}
@@ -353,17 +353,17 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
                       className="px-3 py-1.5 text-right font-mono font-semibold tabular-nums"
                       style={{
                         color: sc.stop_out_breached
-                          ? "var(--bear)"
+                          ? "var(--color-loss)"
                           : sc.margin_level_pct !== null && sc.margin_level_pct < 150
-                            ? "var(--accent-amber)"
-                            : "var(--bull)",
+                            ? "var(--color-warning)"
+                            : "var(--color-profit)",
                       }}
                     >
                       {sc.margin_level_pct !== null ? `${sc.margin_level_pct.toFixed(1)}%` : "∞"}
                     </td>
                     <td className="px-3 py-1.5 text-right font-mono tabular-nums">
                       {sc.stop_out_breached ? (
-                        <span className="rounded-[2px] border border-[var(--bear)]/50 bg-[var(--bear)]/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--bear)]">
+                        <span className="rounded-[2px] border border-[var(--color-loss)]/50 bg-[var(--color-loss)]/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--color-loss)]">
                           STOP OUT
                         </span>
                       ) : (
@@ -378,19 +378,19 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
         </div>
 
         {/* Open Positions Book included in stress test */}
-        <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] xl:col-span-5">
-          <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] xl:col-span-5">
+          <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
             Книга позиций в расчёте ({data.positions.length})
           </div>
           {data.positions.length === 0 ? (
-            <div className="p-6 text-center text-[12px] text-[var(--text-muted)]">
+            <div className="p-6 text-center text-[12px] text-[var(--text-secondary)]">
               Нет открытых позиций на счёте. Введите лоты выше в симуляторе, чтобы оценить запас маржи до Stop Out.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-[12px]">
                 <thead>
-                  <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                     <th className="px-2.5 py-1.5 text-left">Символ</th>
                     <th className="px-2.5 py-1.5 text-left">Сторона</th>
                     <th className="px-2.5 py-1.5 text-right">Лоты</th>
@@ -404,14 +404,14 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
                       <td className="px-2.5 py-1.5 font-mono font-semibold text-[var(--text-primary)]">
                         {pos.symbol}
                         {pos.is_simulated ? (
-                          <span className="ml-1 rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/10 px-1 py-px text-[9.5px] text-[var(--accent-blue)]">
+                          <span className="ml-1 rounded-[2px] border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 px-1 py-px text-[9.5px] text-[var(--color-primary)]">
                             SIM
                           </span>
                         ) : null}
                       </td>
                       <td
                         className="px-2.5 py-1.5 font-mono font-semibold"
-                        style={{ color: pos.side === "BUY" ? "var(--bull)" : "var(--bear)" }}
+                        style={{ color: pos.side === "BUY" ? "var(--color-profit)" : "var(--color-loss)" }}
                       >
                         {pos.side}
                       </td>
@@ -423,7 +423,7 @@ export function StopOutStressPanel({ initialAccountId }: { initialAccountId?: st
                       </td>
                       <td
                         className="px-2.5 py-1.5 text-right font-mono font-semibold tabular-nums"
-                        style={{ color: pos.floating_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                        style={{ color: pos.floating_pnl_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                       >
                         {fmtUsd(pos.floating_pnl_usd)}
                       </td>

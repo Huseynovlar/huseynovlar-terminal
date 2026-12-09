@@ -138,13 +138,13 @@ export const TerminalTickerTape = memo(function TerminalTickerTape() {
         onKeyDown={(e) => {
           if (e.key === "Enter") void navigate({ to: "/news" as never });
         }}
-        className="flex h-7 w-full cursor-pointer items-center gap-2 border-b border-[var(--accent-amber)] bg-[var(--bg-elevated)] px-3 text-[11px] text-[var(--text-primary)] select-none"
+        className="flex h-7 w-full cursor-pointer items-center gap-2 border-b border-[var(--color-warning)] bg-[var(--bg-toolbar)] px-3 text-[11px] text-[var(--text-primary)] select-none"
       >
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-[2px] bg-[var(--accent-amber)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase text-black">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-[2px] bg-[var(--color-warning)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase text-black">
           <AlertTriangle className="size-3" />
           HIGH IMPACT
         </span>
-        <span className="shrink-0 font-semibold text-[var(--accent-amber)]">{urgentHeadline.source}</span>
+        <span className="shrink-0 font-semibold text-[var(--color-warning)]">{urgentHeadline.source}</span>
         <span className="truncate font-medium">{urgentHeadline.title}</span>
       </div>
     );
@@ -178,7 +178,7 @@ export const TerminalTickerTape = memo(function TerminalTickerTape() {
 
   return (
     <div
-      className="ht-ticker-wrap relative flex h-7 w-full items-center overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[11px] select-none"
+      className="ht-ticker-wrap relative flex h-7 w-full items-center overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] select-none"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
@@ -193,9 +193,9 @@ export const TerminalTickerTape = memo(function TerminalTickerTape() {
                       key={`${pass}-${item.id}-${idx}`}
                       type="button"
                       onClick={() => void navigate({ to: "/news" as never })}
-                      className="flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-transparent px-2 py-0.5 transition-colors hover:border-[var(--accent-blue)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                      className="flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-transparent px-2 py-0.5 transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                     >
-                      <Newspaper className="size-3 text-[var(--text-muted)]" />
+                      <Newspaper className="size-3 text-[var(--text-secondary)]" />
                       <span className="font-semibold text-[var(--text-primary)]">{item.source}</span>
                       <span className="text-[var(--text-secondary)]">{stripHtmlSafe(item.title)}</span>
                     </button>
@@ -205,7 +205,7 @@ export const TerminalTickerTape = memo(function TerminalTickerTape() {
             </div>
           </div>
         ) : (
-          <div className="px-3 font-mono text-[10px] text-[var(--text-muted)]">Huseynovlar Terminal · Новости</div>
+          <div className="px-3 font-mono text-[10px] text-[var(--text-secondary)]">Huseynovlar Terminal · Новости</div>
         )
       ) : (
         <div className="flex flex-1 overflow-hidden">
@@ -257,7 +257,7 @@ export const TerminalTickerTape = memo(function TerminalTickerTape() {
                           item.sym,
                         )
                       }
-                      className={`flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-transparent px-2 py-0.5 font-mono tabular-nums transition-colors hover:border-[var(--accent-blue)] hover:bg-[var(--bg-elevated)] ${
+                      className={`flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-transparent px-2 py-0.5 font-mono tabular-nums transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--bg-toolbar)] ${
                         item.flash === "bull" ? "ht-flash-bull" : item.flash === "bear" ? "ht-flash-bear" : ""
                       }`}
                     >
@@ -266,7 +266,7 @@ export const TerminalTickerTape = memo(function TerminalTickerTape() {
                       {item.price ? (
                         <span
                           className="text-[10px] font-semibold"
-                          style={{ color: up ? "var(--bull)" : "var(--bear)" }}
+                          style={{ color: up ? "var(--color-profit)" : "var(--color-loss)" }}
                         >
                           {up ? "+" : ""}
                           {item.changePct.toFixed(2)}%

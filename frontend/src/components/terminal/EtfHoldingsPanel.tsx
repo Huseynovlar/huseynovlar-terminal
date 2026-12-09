@@ -78,7 +78,7 @@ export function EtfHoldingsPanel({ symbol }: { symbol: string }) {
 
   if (!data || !data.is_etf || data.holdings.length === 0) {
     return (
-      <div className="flex items-center gap-2 p-3 text-[11.5px] text-[var(--text-muted)]">
+      <div className="flex items-center gap-2 p-3 text-[11.5px] text-[var(--text-secondary)]">
         <Layers className="size-4 shrink-0" />
         <span>Данные о составе ETF (SEC EDGAR N-PORT) для {symbol} недоступны.</span>
       </div>
@@ -88,8 +88,8 @@ export function EtfHoldingsPanel({ symbol }: { symbol: string }) {
   return (
     <div className="grid grid-cols-1 gap-2 p-2 lg:grid-cols-3">
       {/* Top-15 Holdings Table */}
-      <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] lg:col-span-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10.5px]">
+      <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] lg:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5 text-[10.5px]">
           <span className="font-semibold uppercase tracking-wider text-[var(--text-primary)]">
             Топ-{data.holdings.length} позиций ({data.symbol}) · SEC EDGAR N-PORT
           </span>
@@ -97,14 +97,14 @@ export function EtfHoldingsPanel({ symbol }: { symbol: string }) {
             <span>AUM: {formatAum(data.aum_usd)}</span>
             {data.expense_ratio_pct != null ? <span>ER: {data.expense_ratio_pct.toFixed(2)}%</span> : null}
             {data.dividend_yield_pct != null ? (
-              <span className="text-[var(--bull)]">Yield: {data.dividend_yield_pct.toFixed(2)}%</span>
+              <span className="text-[var(--color-profit)]">Yield: {data.dividend_yield_pct.toFixed(2)}%</span>
             ) : null}
-            {data.as_of_date ? <span className="text-[var(--text-muted)]">as of {data.as_of_date}</span> : null}
+            {data.as_of_date ? <span className="text-[var(--text-secondary)]">as of {data.as_of_date}</span> : null}
           </div>
         </div>
         <table className="w-full border-collapse text-[11px] tabular-nums">
           <thead>
-            <tr className="h-7 border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-muted)]">
+            <tr className="h-[var(--active-table-row-height)] border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-secondary)]">
               <th className="px-2.5 text-left">Тикер</th>
               <th className="px-2 text-left">Эмитент</th>
               <th className="px-2 text-left">Сектор</th>
@@ -116,9 +116,9 @@ export function EtfHoldingsPanel({ symbol }: { symbol: string }) {
               <tr
                 key={h.ticker}
                 onClick={() => void navigate({ to: "/markets/$symbol" as never, params: { symbol: h.ticker } as never })}
-                className="h-7 cursor-pointer hover:bg-[var(--bg-elevated)]"
+                className="h-[var(--active-table-row-height)] cursor-pointer hover:bg-[var(--bg-toolbar)]"
               >
-                <td className="px-2.5 font-mono font-semibold text-[var(--accent-blue)]">{h.ticker}</td>
+                <td className="px-2.5 font-mono font-semibold text-[var(--color-primary)]">{h.ticker}</td>
                 <td className="max-w-[200px] truncate px-2 text-[var(--text-primary)]">{h.name}</td>
                 <td className="px-2 text-[var(--text-secondary)]">{h.sector || "—"}</td>
                 <td className="px-2.5 text-right font-mono font-semibold text-[var(--text-primary)]">
@@ -131,8 +131,8 @@ export function EtfHoldingsPanel({ symbol }: { symbol: string }) {
       </div>
 
       {/* Sector Allocation */}
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
           Распределение по секторам
         </div>
         <div className="space-y-1.5">
@@ -144,9 +144,9 @@ export function EtfHoldingsPanel({ symbol }: { symbol: string }) {
                   {s.weight.toFixed(1)}%
                 </span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+              <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-toolbar)]">
                 <div
-                  className="ht-bar-fill h-full bg-[var(--accent-blue)]"
+                  className="ht-bar-fill h-full bg-[var(--color-primary)]"
                   style={{ width: `${Math.min(100, Math.max(2, s.weight))}%` }}
                 />
               </div>

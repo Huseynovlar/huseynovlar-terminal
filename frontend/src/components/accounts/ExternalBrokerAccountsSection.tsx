@@ -260,22 +260,22 @@ export function ExternalBrokerAccountsSection() {
   const totalExtUsd = activeItems.reduce((s, it) => s + (it.total_value_usd || it.market_value_usd || 0), 0);
 
   return (
-    <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+    <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Link2 className="size-3.5 text-[var(--accent-blue)]" />
+          <Link2 className="size-3.5 text-[var(--color-primary)]" />
           <span className="text-xs font-semibold text-[var(--text-primary)]">
             Внешние брокерские и крипто-счета (Read-Only API Auto-Sync)
           </span>
-          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
             {activeItems.length} · Итого: {fmtUsd(totalExtUsd)}
           </span>
-          <div className="inline-flex h-6 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10.5px]">
+          <div className="inline-flex h-6 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[10.5px]">
             <button
               type="button"
               onClick={() => setShowArchived(false)}
               className={`h-5 rounded-[2px] px-2 font-medium transition-colors ${
-                !showArchived ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                !showArchived ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               Активные ({activeItems.length})
@@ -284,7 +284,7 @@ export function ExternalBrokerAccountsSection() {
               type="button"
               onClick={() => setShowArchived(true)}
               className={`inline-flex h-5 items-center gap-1 rounded-[2px] px-2 font-medium transition-colors ${
-                showArchived ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                showArchived ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Archive className="size-2.5" />
@@ -306,7 +306,7 @@ export function ExternalBrokerAccountsSection() {
       </div>
 
       {!loading && visibleItems.length === 0 ? (
-        <div className="px-3 py-5 text-center text-xs text-[var(--text-muted)]">
+        <div className="px-3 py-5 text-center text-xs text-[var(--text-secondary)]">
           {showArchived
             ? "Архив внешних счетов пуст."
             : "Нет подключённых внешних счетов (IBKR Flex, Alpaca, Binance, Bybit, OKX). Нажмите «Подключить внешний счёт» — позиции автоматически появятся в «Моём портфеле», «Диверсификации (Look-Through)» и «Дивидендах»."}
@@ -314,7 +314,7 @@ export function ExternalBrokerAccountsSection() {
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-xs">
-            <thead className="bg-[var(--bg-panel)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+            <thead className="bg-[var(--bg-surface)] text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
               <tr className="border-b border-[var(--border-subtle)]">
                 <th className="px-3 py-1.5 text-left">Счёт</th>
                 <th className="px-2.5 py-1.5 text-left">Коннектор</th>
@@ -331,26 +331,26 @@ export function ExternalBrokerAccountsSection() {
               {visibleItems.map((it) => {
                 const canSync = ["IBKR", "ALPACA", "DERIBIT", "BINANCE", "BYBIT", "OKX"].includes(it.provider) && it.has_credentials;
                 const statusBadge = !canSync
-                  ? { label: "Ручной / CSV", cls: "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]" }
+                  ? { label: "Ручной / CSV", cls: "border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]" }
                   : it.last_sync_status === "ok"
-                    ? { label: "Синхронизирован (1ч)", cls: "border border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]" }
+                    ? { label: "Синхронизирован (1ч)", cls: "border border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]" }
                     : it.last_sync_status === "error"
-                      ? { label: "Ошибка API", cls: "border border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]" }
-                      : { label: "Ожидание", cls: "border border-[var(--accent-amber)]/40 bg-amber-500/15 text-[var(--accent-amber)]" };
+                      ? { label: "Ошибка API", cls: "border border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]" }
+                      : { label: "Ожидание", cls: "border border-[var(--color-warning)]/40 bg-amber-500/15 text-[var(--color-warning)]" };
                 return (
-                  <tr key={it.id} className="hover:bg-[var(--bg-elevated)]">
+                  <tr key={it.id} className="hover:bg-[var(--bg-toolbar)]">
                     <td className="px-3 py-2 font-medium text-[var(--text-primary)]">{it.name}</td>
-                    <td className="px-2.5 py-2 font-mono text-[11px] text-[var(--accent-blue)]">
+                    <td className="px-2.5 py-2 font-mono text-[11px] text-[var(--color-primary)]">
                       {PROVIDER_LABELS[it.provider] ?? it.provider}
                     </td>
                     <td className="px-2.5 py-2">
                       <span
                         className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                           it.is_demo
-                            ? "border border-[var(--accent-amber)]/40 bg-amber-500/15 text-[var(--accent-amber)]"
+                            ? "border border-[var(--color-warning)]/40 bg-amber-500/15 text-[var(--color-warning)]"
                             : !canSync
-                              ? "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                              : "border border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+                              ? "border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                              : "border border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
                         }`}
                       >
                         {it.is_demo
@@ -368,15 +368,15 @@ export function ExternalBrokerAccountsSection() {
                           {statusBadge.label}
                         </span>
                         {it.last_sync_at ? (
-                          <span className="font-mono text-[9.5px] text-[var(--text-muted)] tabular-nums">
+                          <span className="font-mono text-[9.5px] text-[var(--text-secondary)] tabular-nums">
                             {!canSync ? "Данные от " : ""}
                             {it.last_sync_at.slice(0, 16).replace("T", " ")} UTC
                           </span>
                         ) : !canSync ? (
-                          <span className="font-mono text-[9.5px] text-[var(--text-muted)]">Без автосинхронизации</span>
+                          <span className="font-mono text-[9.5px] text-[var(--text-secondary)]">Без автосинхронизации</span>
                         ) : null}
                         {it.last_sync_status === "error" && it.last_sync_error ? (
-                          <span className="max-w-[220px] truncate text-[9.5px] text-[var(--bear)]" title={it.last_sync_error}>
+                          <span className="max-w-[220px] truncate text-[9.5px] text-[var(--color-loss)]" title={it.last_sync_error}>
                             {it.last_sync_error}
                           </span>
                         ) : null}
@@ -401,7 +401,7 @@ export function ExternalBrokerAccountsSection() {
                             type="button"
                             disabled={syncingId === it.id}
                             onClick={() => void handleSyncNow(it)}
-                            className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[10.5px] font-medium text-[var(--accent-blue)] hover:border-[var(--accent-blue)] disabled:opacity-50"
+                            className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[10.5px] font-medium text-[var(--color-primary)] hover:border-[var(--color-primary)] disabled:opacity-50"
                           >
                             <RefreshCw className={`size-3 ${syncingId === it.id ? "animate-spin" : ""}`} />
                             Синхр.
@@ -440,7 +440,7 @@ export function ExternalBrokerAccountsSection() {
                               it.name,
                             )
                           }
-                          className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                          className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                         >
                           <MoreHorizontal className="size-3.5" />
                         </button>
@@ -467,7 +467,7 @@ export function ExternalBrokerAccountsSection() {
             <button
               type="button"
               onClick={() => setConnectOpen(false)}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-xs text-[var(--text-secondary)]"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-secondary)]"
             >
               Отмена
             </button>
@@ -475,7 +475,7 @@ export function ExternalBrokerAccountsSection() {
               type="button"
               onClick={handleConnectClick}
               disabled={twoFaBusy}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--color-primary)] px-3 text-xs font-medium text-white disabled:opacity-50"
             >
               <ShieldCheck className="size-3.5" />
               {isApiConnector ? "Подтвердить через 2FA и синхронизировать" : "Создать портфель"}
@@ -503,7 +503,7 @@ export function ExternalBrokerAccountsSection() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={provider === "IBKR" ? "IBKR Main USD" : provider === "ALPACA" ? "Alpaca US Equities" : "Binance Spot"}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)]"
               />
             </div>
             <div>
@@ -530,7 +530,7 @@ export function ExternalBrokerAccountsSection() {
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                   placeholder="Вставьте Flex Token..."
-                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
                 />
               </div>
               <div>
@@ -540,7 +540,7 @@ export function ExternalBrokerAccountsSection() {
                   value={apiExtra}
                   onChange={(e) => setApiExtra(e.target.value)}
                   placeholder="Напр. 918273"
-                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
                 />
               </div>
             </div>
@@ -555,7 +555,7 @@ export function ExternalBrokerAccountsSection() {
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                   placeholder="Только ключ с правами Read-Only (без торговли и вывода)"
-                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
                 />
               </div>
               <div>
@@ -567,7 +567,7 @@ export function ExternalBrokerAccountsSection() {
                   value={apiSecret}
                   onChange={(e) => setApiSecret(e.target.value)}
                   placeholder="API Secret..."
-                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+                  className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
                 />
               </div>
               {provider === "OKX" ? (
@@ -580,7 +580,7 @@ export function ExternalBrokerAccountsSection() {
                     value={apiExtra}
                     onChange={(e) => setApiExtra(e.target.value)}
                     placeholder="Passphrase..."
-                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
                   />
                 </div>
               ) : null}
@@ -596,7 +596,7 @@ export function ExternalBrokerAccountsSection() {
                 step="0.01"
                 value={initialCash}
                 onChange={(e) => setInitialCash(e.target.value)}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
               />
             </div>
           )}
@@ -608,12 +608,12 @@ export function ExternalBrokerAccountsSection() {
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Опциональный комментарий..."
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)]"
             />
           </div>
 
           {isApiConnector ? (
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-[11px] text-[var(--text-secondary)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 text-[11px] text-[var(--text-secondary)]">
               Используйте строго <b>Read-Only</b> API-ключи (без прав торговли и вывода средств). После подключения
               терминал будет автоматически синхронизировать позиции, баланс и дивиденды каждый час и отображать их в
               Total Net Worth, /portfolio, /diversification и /dividends.

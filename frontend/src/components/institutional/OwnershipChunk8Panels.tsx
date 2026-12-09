@@ -235,10 +235,10 @@ export function OwnershipChunk8Panels({
         render: (it) => (
           <div>
             <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[var(--bear)]" />
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[var(--color-loss)]" />
               <span>{it.name}</span>
             </div>
-            <div className="text-[10px] text-[var(--text-muted)]">
+            <div className="text-[10px] text-[var(--text-secondary)]">
               {it.kind.toUpperCase()} · {it.country}
             </div>
           </div>
@@ -265,7 +265,7 @@ export function OwnershipChunk8Panels({
             {it.programs.map((p) => (
               <span
                 key={p}
-                className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]"
+                className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]"
               >
                 {p}
               </span>
@@ -279,7 +279,7 @@ export function OwnershipChunk8Panels({
         mono: true,
         accessor: (it) => it.listed_date,
         sortable: true,
-        render: (it) => <span className="text-[var(--text-muted)]">{it.listed_date}</span>,
+        render: (it) => <span className="text-[var(--text-secondary)]">{it.listed_date}</span>,
       },
       {
         id: "reason",
@@ -303,7 +303,7 @@ export function OwnershipChunk8Panels({
             <AssetIcon symbol={r.symbol} size={20} />
             <div>
               <div className="font-mono font-semibold text-[var(--text-primary)]">{r.symbol}</div>
-              <div className="text-[10px] text-[var(--text-muted)]">{r.name}</div>
+              <div className="text-[10px] text-[var(--text-secondary)]">{r.name}</div>
             </div>
           </div>
         ),
@@ -334,7 +334,7 @@ export function OwnershipChunk8Panels({
         accessor: (r) => r.short_vol_pct,
         sortable: true,
         render: (r) => (
-          <span className={r.short_vol_pct >= 50 ? "font-semibold text-[var(--accent-amber)]" : ""}>
+          <span className={r.short_vol_pct >= 50 ? "font-semibold text-[var(--color-warning)]" : ""}>
             {r.short_vol_pct.toFixed(1)}%
           </span>
         ),
@@ -359,8 +359,8 @@ export function OwnershipChunk8Panels({
           <span
             className={`rounded-[3px] px-1.5 py-0.5 text-[10px] font-semibold ${
               r.squeeze_score >= 80
-                ? "bg-[var(--bear)]/15 text-[var(--bear)]"
-                : "bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]"
+                ? "bg-[var(--color-loss)]/15 text-[var(--color-loss)]"
+                : "bg-[var(--color-warning)]/15 text-[var(--color-warning)]"
             }`}
           >
             {r.squeeze_score}/100
@@ -384,9 +384,9 @@ export function OwnershipChunk8Panels({
             <div>
               <div className="font-semibold text-[var(--text-primary)]">
                 {h.entity}{" "}
-                <span className="font-mono text-[10px] text-[var(--accent-blue)]">[{h.form}]</span>
+                <span className="font-mono text-[10px] text-[var(--color-primary)]">[{h.form}]</span>
               </div>
-              <span className="rounded-[2px] border border-[var(--border-subtle)] px-1 py-0.2 font-mono text-[9.5px] text-[var(--text-muted)]">
+              <span className="rounded-[2px] border border-[var(--border-subtle)] px-1 py-0.2 font-mono text-[9.5px] text-[var(--text-secondary)]">
                 {h.tag}
               </span>
             </div>
@@ -406,7 +406,7 @@ export function OwnershipChunk8Panels({
         mono: true,
         accessor: (h) => h.filed,
         sortable: true,
-        render: (h) => <span className="text-[var(--text-muted)]">{h.filed}</span>,
+        render: (h) => <span className="text-[var(--text-secondary)]">{h.filed}</span>,
       },
       {
         id: "link",
@@ -418,7 +418,7 @@ export function OwnershipChunk8Panels({
             target="_blank"
             rel="noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 font-semibold text-[var(--accent-blue)] hover:underline"
+            className="inline-flex items-center gap-1 font-semibold text-[var(--color-primary)] hover:underline"
           >
             SEC <ExternalLink className="h-3 w-3" />
           </a>
@@ -440,7 +440,7 @@ export function OwnershipChunk8Panels({
             <AssetIcon symbol={it.ticker} size={20} />
             <div>
               <span className="font-medium text-[var(--text-primary)]">{it.company}</span>{" "}
-              <span className="font-mono text-[10px] text-[var(--text-muted)]">({it.ticker})</span>
+              <span className="font-mono text-[10px] text-[var(--text-secondary)]">({it.ticker})</span>
             </div>
           </div>
         ),
@@ -479,7 +479,7 @@ export function OwnershipChunk8Panels({
         id: "issues",
         header: "Направления",
         accessor: (it) => it.issues,
-        render: (it) => <span className="text-[var(--text-muted)]">{it.issues}</span>,
+        render: (it) => <span className="text-[var(--text-secondary)]">{it.issues}</span>,
       },
     ],
     [],
@@ -502,10 +502,10 @@ export function OwnershipChunk8Panels({
                 key={id}
                 type="button"
                 onClick={() => setInternalTab(id)}
-                className={`h-7 rounded-[4px] border px-2.5 text-[11px] font-semibold transition-colors ${
+                className={`h-[var(--control-sm)] rounded-[4px] border px-2.5 text-[11px] font-semibold transition-colors ${
                   sub === id
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {label}
@@ -519,16 +519,16 @@ export function OwnershipChunk8Panels({
         <div className={dossier ? "min-w-0 lg:col-span-8" : "min-w-0"}>
           {/* 1. OpenSanctions Screener */}
           {sub === "sanctions" && (
-            <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative min-w-[220px] flex-1">
-                  <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                  <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-[var(--text-secondary)]" />
                   <input
                     type="text"
                     value={sancQ}
                     onChange={(e) => setSancQ(e.target.value)}
                     placeholder="Поиск: компания, банк, судно (IMO/MMSI), тикер, OFAC кошелёк…"
-                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-8 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-8 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                   />
                 </div>
                 {(
@@ -545,8 +545,8 @@ export function OwnershipChunk8Panels({
                     onClick={() => setSancKind(k)}
                     className={`h-8 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
                       sancKind === k
-                        ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] font-semibold text-[var(--text-primary)]"
-                        : "border-[var(--border-subtle)] bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        ? "border-[var(--border-active)] bg-[var(--bg-toolbar)] font-semibold text-[var(--text-primary)]"
+                        : "border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {lbl}
@@ -590,16 +590,16 @@ export function OwnershipChunk8Panels({
 
           {/* 2. Short Squeeze & FTD Monitor */}
           {sub === "ftd" && (
-            <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <input
                   type="text"
                   value={ftdQ}
                   onChange={(e) => setFtdQ(e.target.value)}
                   placeholder="Фильтр тикера (GME, MSTR, NVDA, SLV…)"
-                  className="h-8 w-64 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                  className="h-8 w-64 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                 />
-                <span className="text-[11px] text-[var(--text-muted)]">
+                <span className="text-[11px] text-[var(--text-secondary)]">
                   Клик по строке → досье и переход к графику
                 </span>
               </div>
@@ -635,7 +635,7 @@ export function OwnershipChunk8Panels({
           {sub === "xbrl_efts" && (
             <div className="space-y-3">
               {/* XBRL Card */}
-              <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-1.5">
                     {["AAPL", "NVDA", "MSFT", "TSLA"].map((sym) => (
@@ -643,10 +643,10 @@ export function OwnershipChunk8Panels({
                         key={sym}
                         type="button"
                         onClick={() => setXbrlTicker(sym)}
-                        className={`h-7 rounded-[4px] border px-2.5 font-mono text-xs font-semibold ${
+                        className={`h-[var(--control-sm)] rounded-[4px] border px-2.5 font-mono text-xs font-semibold ${
                           xbrlTicker === sym
-                            ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                            ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
                         }`}
                       >
                         {sym}
@@ -672,51 +672,51 @@ export function OwnershipChunk8Panels({
                 ) : (
                   <div className="space-y-3">
                     <div className="grid grid-cols-2 gap-2 font-mono tabular-nums md:grid-cols-5">
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                        <div className="font-sans text-[10px] text-[var(--text-muted)]">Справедливая цена DCF</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                        <div className="font-sans text-[10px] text-[var(--text-secondary)]">Справедливая цена DCF</div>
                         <div className="text-base font-semibold text-[var(--text-primary)]">
                           ${xbrl.dcf.fair_value_usd.toFixed(2)}
                         </div>
                         <div
                           className="text-[11px]"
-                          style={{ color: xbrl.dcf.upside_pct >= 0 ? "var(--bull)" : "var(--bear)" }}
+                          style={{ color: xbrl.dcf.upside_pct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                         >
                           {xbrl.dcf.upside_pct >= 0 ? "+" : ""}
                           {xbrl.dcf.upside_pct}% к рынку (${xbrl.price_usd})
                         </div>
                       </div>
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                        <div className="font-sans text-[10px] text-[var(--text-muted)]">Reverse-DCF Implied CAGR</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                        <div className="font-sans text-[10px] text-[var(--text-secondary)]">Reverse-DCF Implied CAGR</div>
                         <div className="text-base font-semibold text-[var(--text-primary)]">
                           {xbrl.dcf.reverse_dcf_implied_cagr_pct}% / год
                         </div>
-                        <div className="font-sans text-[10px] text-[var(--text-muted)]">Заложенный рост FCF</div>
+                        <div className="font-sans text-[10px] text-[var(--text-secondary)]">Заложенный рост FCF</div>
                       </div>
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                        <div className="font-sans text-[10px] text-[var(--text-muted)]">Выручка / EBITDA</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                        <div className="font-sans text-[10px] text-[var(--text-secondary)]">Выручка / EBITDA</div>
                         <div className="text-sm font-semibold text-[var(--text-primary)]">
                           ${xbrl.fundamentals.revenue_b}B / ${xbrl.fundamentals.ebitda_b}B
                         </div>
                       </div>
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                        <div className="font-sans text-[10px] text-[var(--text-muted)]">Свободный поток (FCF)</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                        <div className="font-sans text-[10px] text-[var(--text-secondary)]">Свободный поток (FCF)</div>
                         <div className="text-sm font-semibold text-[var(--text-primary)]">
                           ${xbrl.fundamentals.fcf_b}B
                         </div>
                       </div>
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                        <div className="font-sans text-[10px] text-[var(--text-muted)]">Кэш / Долг</div>
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                        <div className="font-sans text-[10px] text-[var(--text-secondary)]">Кэш / Долг</div>
                         <div className="text-sm font-semibold text-[var(--text-primary)]">
                           ${xbrl.fundamentals.cash_b}B / ${xbrl.fundamentals.debt_b}B
                         </div>
                       </div>
                     </div>
 
-                    <div className="rounded-[4px] border border-[var(--accent-amber)]/30 bg-[var(--accent-amber)]/5 p-2.5 text-[11px]">
+                    <div className="rounded-[4px] border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/5 p-2.5 text-[11px]">
                       <div className="font-semibold text-[var(--text-primary)]">
                         10-K / 10-Q Risk Factor Diff ({xbrl.entity_name} · CIK {xbrl.cik}) — {xbrl.risk_diff_10k.risk_delta_score}
                       </div>
-                      <div className="mt-1 text-[var(--text-muted)]">
+                      <div className="mt-1 text-[var(--text-secondary)]">
                         <strong>Прошлый квартал:</strong> {xbrl.risk_diff_10k.previous_quarter_summary}
                       </div>
                       <div className="mt-1 text-[var(--text-primary)]">
@@ -731,14 +731,14 @@ export function OwnershipChunk8Panels({
               </div>
 
               {/* EFTS Card */}
-              <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
                     value={eftsQ}
                     onChange={(e) => setEftsQ(e.target.value)}
                     placeholder="Полнотекстовый поиск SEC EFTS по 8-K, 10-K, 424B5…"
-                    className="h-8 min-w-[200px] flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                    className="h-8 min-w-[200px] flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                   />
                   {(
                     [
@@ -757,8 +757,8 @@ export function OwnershipChunk8Panels({
                       }}
                       className={`h-8 rounded-[4px] border px-2.5 text-[11px] font-medium ${
                         eftsPreset === p && !eftsQ
-                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                          : "border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                          : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       {lbl}
@@ -797,9 +797,9 @@ export function OwnershipChunk8Panels({
 
           {/* 4. US Senate LDA Lobbying */}
           {sub === "lda" && (
-            <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
               {ldaNote && (
-                <div className="rounded-[4px] border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 px-2.5 py-1.5 text-[11px] text-[var(--accent-amber)]">
+                <div className="rounded-[4px] border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-2.5 py-1.5 text-[11px] text-[var(--color-warning)]">
                   {ldaNote}
                 </div>
               )}
@@ -836,18 +836,18 @@ export function OwnershipChunk8Panels({
 
         {/* Right Split-View Dossier */}
         {dossier && (
-          <aside className="min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-4">
+          <aside className="min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-4">
             <div className="mb-2 flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
               <div className="min-w-0">
                 <h4 className="truncate text-xs font-semibold text-[var(--text-primary)]">{dossier.title}</h4>
-                <p className="text-[10.5px] text-[var(--text-muted)]">{dossier.subtitle}</p>
+                <p className="text-[10.5px] text-[var(--text-secondary)]">{dossier.subtitle}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setDossier(null)}
                 aria-label="Закрыть досье"
                 title="Закрыть (Esc)"
-                className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
               >
                 <X className="size-3.5" />
               </button>
@@ -856,12 +856,12 @@ export function OwnershipChunk8Panels({
             <div className="space-y-1.5 text-[11px]">
               {dossier.rows.map((r) => (
                 <div key={r.label} className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)]/50 pb-1">
-                  <span className="text-[var(--text-muted)]">{r.label}</span>
+                  <span className="text-[var(--text-secondary)]">{r.label}</span>
                   <span className="text-right font-mono font-medium text-[var(--text-primary)]">{r.value}</span>
                 </div>
               ))}
               {dossier.note && (
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
                   {dossier.note}
                 </div>
               )}
@@ -872,7 +872,7 @@ export function OwnershipChunk8Panels({
                 <button
                   type="button"
                   onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: dossier.ticker! } })}
-                  className="h-7 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-semibold text-white hover:opacity-90"
+                  className="h-[var(--control-sm)] rounded-[4px] bg-[var(--color-primary)] px-2.5 text-[11px] font-semibold text-white hover:opacity-90"
                 >
                   Открыть {dossier.ticker} →
                 </button>
@@ -882,7 +882,7 @@ export function OwnershipChunk8Panels({
                   href={dossier.externalUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
+                  className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-[11px] font-medium text-[var(--color-primary)] hover:underline"
                 >
                   Первоисточник SEC <ExternalLink className="size-3" />
                 </a>

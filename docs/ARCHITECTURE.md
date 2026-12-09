@@ -1,8 +1,8 @@
 # Мастер-архитектура: Huseynovlar Institutional Multi-Asset Trading & Risk Terminal
 
 > [!NOTE]
-> **Версия 2.5 (Production Overhaul M1–M6)** — полная спецификация персонального институционального торгового, телеметрического и аналитического терминала на домене **`https://terminal.huseynovlar.org`**, доступного **исключительно внутри NetBird VPN**.
-> **Визуальный стандарт:** **Huseynovlar Institutional Terminal UI v1.0 (редакция 1.3)** — локальный `Inter` (`tabular-nums`), палитра Light `#E9EEF5` / Dark `#10151D`, единый импорт `@/design-system`, элементы управления `40/36/32/24 px`, полная локализация **`RU / EN / AZ`**, 100% серверная персистентность настроек и графиков (см. [`TERMINAL_DESIGN_SYSTEM.md`](./TERMINAL_DESIGN_SYSTEM.md)).
+> **Актуальная архитектура (v1.0 rev 1.3 / Stage 3 Verified)** — персональный институциональный терминал мониторинга, аналитики и контроля автоматической торговли на домене **`https://terminal.huseynovlar.org`**, доступный **исключительно внутри NetBird VPN**.
+> **Визуальный стандарт:** **Huseynovlar Institutional Terminal UI v1.0 (редакция 1.3)** — локальный `Inter` (`tabular-nums`), палитра Light `#E9EEF5` / Dark `#10151D`, единый импорт `@/design-system`, элементы управления `40/36/32/24 px`, таблицы `30/24 px`, полная локализация **`RU / EN / AZ`**, Motion System (§31), 100% серверная персистентность настроек и графиков (см. [`TERMINAL_DESIGN_SYSTEM.md`](./TERMINAL_DESIGN_SYSTEM.md) и [`TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`](./TERMINAL_MASTER_DEVELOPMENT_GUIDE.md)).
 
 ---
 
@@ -11,13 +11,13 @@
 ```mermaid
 flowchart LR
     subgraph NetBird["NetBird Private Mesh VPN (Zero Public Access)"]
-        USER["Браузер / Mac / Phone<br/>https://terminal.huseynovlar.org<br/>(FIDO2 Passkey + Caddy DNS-01 TLS)"]
+        USER["Web Browser / Tauri Desktop App (macOS / Windows)<br/>https://terminal.huseynovlar.org<br/>(FIDO2 Passkey + Touch ID + Caddy DNS-01 TLS)"]
     end
 
     subgraph VPS["VPS Server (huseynovlar.org Host)"]
         subgraph MT5C["MT5 Docker Containers (mt5-xau, mt5-ustec)"]
-            EA1["Trading EA (Вкладка графика 1)<br/>+ опционально ExnessPanelHook.mqh"]
-            BR1["ExnessPanelBridge.mq5 (Вкладка графика 2)<br/>Ticks, Bars, Deals, Snapshots, Sibling EAs"]
+            EA1["Trading EA (Chart Tab 1)<br/>+ optional ExnessPanelHook.mqh"]
+            BR1["ExnessPanelBridge.mq5 (Chart Tab 2)<br/>Ticks, Bars, Deals, Snapshots, Sibling EAs"]
             EA1 -.->|"ep_ipc/events_<login>.jsonl (<0.05ms)"| BR1
         end
 
@@ -53,87 +53,66 @@ flowchart LR
 
 ### Сетевые сегменты (`deploy/docker-compose.yml`)
 1. **`panel_internal` (`internal: true`):** изолированная шина для `postgres`, `redis`, `backend`, `worker`, `frontend`.
-2. **`panel_egress` (bridge + `dns: [1.1.1.1, 9.9.9.9]`):** исходящий доступ в интернет для `backend` и `worker` (Yahoo Finance котировки/Treemap, RSS-ленты и Verified Sources, ForexFactory календарь, Google Gemini AI, IP GeoIP). Входящих публичных портов нет.
-3. **`exness_mt5_ingest` (`external: true`, internal):** выделенная сеть для MT5-контейнеров (`mt5-xau`, `mt5-ustec`). Сервис `backend` зарегистрирован в ней под доменным алиасом **`ingest.terminal.local`** (`http://ingest.terminal.local:8000/api/v1/ingest`). Наличие точки в имени хоста обязательно для прохождения валидации диалога *«Разрешить WebRequest»* в MetaTrader 5 (решает `err=4014`).
+2. **`panel_egress` (bridge + `dns: [1.1.1.1, 9.9.9.9]`):** исходящий доступ в интернет для `backend` и `worker`. Входящих публичных портов нет.
+3. **`exness_mt5_ingest` (`external: true`, internal):** выделенная сеть для MT5-контейнеров. Сервис `backend` зарегистрирован под доменным алиасом **`ingest.terminal.local`** (`http://ingest.terminal.local:8000/api/v1/ingest`), что проходит валидацию *«Разрешить WebRequest»* в MT5 (решает `err=4014`).
 4. **`panel_docker_proxy` (`internal: true`):** изолированный канал между `backend` и `tecnativa/docker-socket-proxy` (`CONTAINERS=1`, `POST=1`, `INFO=1`, `NETWORKS=1`).
-5. **`huseynovlar_webhooks` (опциональная общая сеть через `setup-vps-integrations.sh`):** связывает `terminal-backend`/`terminal-worker` с контейнером `huseynovlar-core` из репозитория `server_telegram_bot`.
+5. **`huseynovlar_webhooks`:** опциональная общая сеть с `server_telegram_bot` (`huseynovlar-core`).
 
 ---
 
-## 2. Секреты хоста (`/opt/huseynovlar-terminal/.env`) и Webhook-контракт `server_telegram_bot`
+## 2. Структура монорепозитория и границы подсистем
 
-Внешние интеграционные ключи вынесены из UI в файл хоста **`/opt/huseynovlar-terminal/.env`** (права `0640`), который подключается в `terminal-backend` и `terminal-worker` через `env_file` (`required: false`) и читается загрузчиком `backend/app/core/config.py` (с фолбеком на `.env`):
-
-- `GEMINI_API_KEY` / `GOOGLE_AI_API_KEY` + `GEMINI_DEFAULT_MODEL` (`gemini-3.8-flash`).
-- `TELEGRAM_WEBHOOK_URL=http://huseynovlar-core:8080/internal/webhooks/trading` + `TELEGRAM_WEBHOOK_SECRET`.
-- `IP_GEO_API_URL` (опционально, по умолчанию `http://ip-api.com/json/{ip}`).
-
-> **Почему в панели НЕТ полей `telegram_bot_token` и `telegram_chat_id`:** рассылка в Telegram делегирована выделенному сервису `server_telegram_bot` (`huseynovlar-core`). В `server_telegram_bot/app/common/web.py` путь `/internal/webhooks/trading` внесён в `DEFAULT_AUTH_SKIP_PATHS`, а сам обработчик проверяет заголовок `X-Trading-Webhook-Secret` (совпадающий с `TRADING_WEBHOOK_SECRET`) и отправляет `[TRADING]`-уведомления всем подписанным получателям.
-
-Контракт webhook-запроса:
-```http
-POST http://huseynovlar-core:8080/internal/webhooks/trading
-X-Trading-Webhook-Secret: <TELEGRAM_WEBHOOK_SECRET>
-Content-Type: application/json
-
-{
-  "title": "Trade Alert",
-  "message": "USTEC +$244.00 net profit",
-  "severity": "info | warning | critical",
-  "source": "huseynovlar-terminal",
-  "symbol": "USTEC",
-  "account_login": "253752700"
-}
+```text
+Huseynovlar/huseynovlar-terminal/
+├── frontend/                   # TanStack Start + React 19 + Vite 8 + Nitro SSR + Tailwind v4
+│   ├── public/fonts/inter/     # Локальный шрифт Inter (SIL OFL 1.1)
+│   └── src/
+│       ├── styles/             # tokens.css (SSOT v1.3), motion.css (§31), styles.css, presets/
+│       ├── design-system/      # Единый публичный каталог (@/design-system): tokens, primitives, financial, layout, patterns, examples/
+│       ├── components/         # core/ (DataTable, PageHeader, SegmentedTabs, DropSelect), terminal/ (AssetTerminalView, KLineChartPro), m5/, pro/, ui/ (untouched shadcn)
+│       ├── framework/          # TerminalShellLayout, api-client, use-live-socket, terminal-store, i18n (ru/en/az), sound-engine
+│       ├── stores/             # preferences/ (Theme, Density, UI Scale 90-150%, Motion Mode, Quote Flash), market-quotes-store
+│       ├── services/           # tauriBridge.ts, desktopTransportCoordinator.ts
+│       ├── routes/             # 129 .tsx route-файлов ((main)/_terminal/*, (main)/dashboard/*, auth, pip, popover, download)
+│       └── __tests__/          # 14 автоматизированных test suites (node --experimental-strip-types --test)
+├── apps/desktop/               # Tauri v2 Desktop App (Rust: lib.rs, menu.rs, biometric.rs, secure_store.rs, keep_awake.rs, vpn_check.rs, diagnostics.rs)
+├── backend/                    # FastAPI + Python 3.12 + SQLAlchemy 2 Async + PostgreSQL 16 + Redis 7 + 25 модулей в app/modules/
+├── worker/                     # Async background collector (RSS, ForexFactory, Yahoo Treemap, Alerts -> Redis Pub/Sub)
+├── mql5/                       # ExnessPanelBridge.mq5 + ExnessPanelHook.mqh (Zero-Latency Dual-EA Workflow)
+├── config/                     # YAML seed catalogs (assets, alerts, treemap, news_sources, providers)
+├── deploy/                     # Docker Compose, VPS deploy/backup/hardening scripts
+└── docs/                       # Нормативная и постоянная документация (см. docs/README.md)
 ```
 
 ---
 
-## 3. Архитектура фронтенда: 5-групповая модульная структура и дизайн-система
+## 3. Архитектура фронтенда (`frontend/`)
 
-- **Стек:** TanStack Start + TanStack Router + React 19 + Vite 8 + Nitro SSR + Tailwind v4 + shadcn/ui (`@base-ui/react`) + Zustand + Lightweight Charts v5 + Recharts v3.
-- **Системные дефолты (`users.preferences`):**
-  - `theme_preset: "tangerine"`
-  - `sidebar_variant: "floating"`
-  - `density: "bloomberg"` (единственный режим плотности; переключатель Apple удалён)
-  - `language: "ru"` (поддерживаются `ru`, `en`, `az` с мгновенным реактивным переключением через `useI18n()`)
-  - `timezone: "UTC"`
-- **UX-инварианты:**
-  - 0 нативных `window.confirm` / `window.prompt` / `alert` — только стилизованные shadcn `AlertDialog` / `Dialog`.
-  - Анимированные слева направо shimmer-скелетоны `<Skeleton>` и `<AsyncButton>` со спиннерами на всех асинхронных действиях.
-  - Toast-уведомления справа на все CRUD/Auth/Download операции.
-  - Единый `LiveSocketProvider` (индикатор `WS LIVE • <N>ms` в шапке), синхронизированные `1000ms` часы рядом с профилем, звуковой отклик при включении звука, same-origin `<AssetLogo>` (`/api/v1/assets/logo/{symbol}`).
-  - В `api-client.ts` реализован single-flight перехватчик `401 -> POST /api/v1/auth/refresh -> retry` с мгновенным редиректом на `/auth/v2/login` при протухшей/отозванной сессии.
-
-### 5 навигационных групп (22 выделенных модуля, Full CRUD + Detail View)
-
-| Группа | Маршруты | Назначение |
-|---|---|---|
-| **1. Терминал (Desk)** | `/dashboard/home`, `/charts` (`/$symbol`), `/accounts` (`new`/`$id`/`edit`), `/profiles` (`$id`), `/robots` (`new`/`$id`/`edit`), `/journal` (`/deals/$dealId`), `/treasury` (`new`/`$opId`/`edit`) | Главная панель, графики с серверным сохранением рисунков, счета Exness, роботы + `.mq5`/`.set`, журнал сделок и Exness Vault |
-| **2. Активы и Рынок (Markets)** | `/dashboard/hubs` (`new`/`$code`/`edit`), `/explorer`, `/treemap`, `/analytics`, `/calendar` (`$eventId`) | Хабы активов со сводкой новостей, глобальный поиск + новости в одном окне, 2D Treemap, 8 графиков Risk Lab (с фиксом `USC / 100`), календарь ForexFactory + PnL |
-| **3. Новости и ИИ (Intelligence)** | `/dashboard/news` (`$newsId`), `/news/sources` (`new`/`$id`/`edit`), `/ai` (`$briefingId`) | Динамическая лента новостей, БД-реестр проверенных источников с SSRF-защитой, выделенный Google Gemini Co-Pilot |
-| **4. Инфраструктура (Operations)** | `/dashboard/containers` (`new`/`$id`/`edit`), `/setup`, `/wiki` (`new`/`$slug`/`edit`) | Управление MT5-контейнерами (`mt5-xau`, `mt5-ustec`), мастер подключения MT5 и `/etc` статус/тесты, Markdown Wiki |
-| **5. Система и Доступ (System)** | `/dashboard/users`, `/profile`, `/security`, `/sessions`, `/login-history`, `/audit`, `/preferences`, `/hotkeys` | RBAC-пользователи, профиль, пароль/2FA QR + 10 backup-кодов/Passkeys, сессии, история входов с картой IP, аудит, настройки и макропад `F13–F24` |
+- **Стек:** TanStack Start + TanStack Router + React 19 + TypeScript 6 + Vite 8 + Nitro SSR + Tailwind CSS v4 + `@base-ui/react` (`shadcn base-nova`) + Zustand + KLineChart v10 + Lightweight Charts v5 + Apache ECharts v6 + MapLibre GL v6.
+- **Дизайн-система v1.0 (редакция 1.3):**
+  - Единый источник визуальной истины: `frontend/src/styles/tokens.css` и `import { ... } from "@/design-system"`.
+  - Пресет по умолчанию: `terminal-pro` (Light `#E9EEF5` / Dark `#10151D` / System auto-sync).
+  - Размеры контролов: `40 / 36 / 32 / 24 px`; таблицы: `30 px` (Standard) / `24 px` (Compact, глобальная плотность `[data-table-density="compact"]`).
+  - Layout Engine: `FixedLayout`, `AnalyticsLayout`, `MultiPaneLayout`, `DashboardLayout` с явным `scroll-owner`, нулевой глобальной прокруткой документа и отсутствием пустых нижних полос.
+  - Motion System (MD §31): `tokens.css` (`--motion-*`, `--ease-*`) + `motion.css` + `@/lib/motion` (`Standard`, `Fast`, `Reduced`, `Off` + OS `prefers-reduced-motion`).
+- **Сессия, WS и состояние:**
+  - `api-client.ts`: WS-RPC с HTTP fallback + single-flight `401 -> /auth/refresh -> retry`.
+  - `use-live-socket.ts`: единый `LiveEventBus` с разделением QoS (60fps rAF coalescing для котировок/стакана + lossless FIFO до 2000 для критических событий).
+  - `terminal-store.ts` + `preferences-store.ts`: синхронизация с `/profile/preferences`, `BroadcastChannel`, и Tauri Rust state.
 
 ---
 
-## 4. Бэкенд, БД-реконсиляция, Real-Time WebSocket и безопасность
+## 4. Tauri v2 Multi-Window Desktop Architecture (`apps/desktop/`)
 
-### Безопасность и сессии
-- **Токены и куки:** `access_token_expire_minutes = 120`, `refresh_token_expire_days = 14`. В JWT access-токен зашит `sid` (`UserSession.id`). Обе куки (`ht_access_token`, `ht_refresh_token`) выставляются с `HttpOnly; SameSite=Lax; Path=/`.
-- **Надёжный Logout:** `POST /api/v1/auth/logout` удаляет `UserSession` по `sid` из Bearer/куки И по хешу `ht_refresh_token`, а `get_current_user` валидирует, что `UserSession` не удалена и не истекла.
-- **Подписанные загрузки (`?dl_token=`):** `POST /api/v1/auth/download-token` выдаёт токен на 900 сек (`purpose: "download"`), позволяющий скачивать `bridge.set`, `ExnessPanelBridge.mq5`, `ExnessPanelHook.mqh`, `statement.csv` и `statement.xlsx` даже по прямой ссылке в режиме инкогнито.
-- **Схема БД (`backend/app/db/schema_sync.py`):** при старте под `pg_advisory_xact_lock(884210)` выполняется идемпотентная реконсиляция таблиц и колонок (`ALTER TABLE ... ADD COLUMN IF NOT EXISTS` + `create_all`), обеспечивая безопасное обновление поверх существующего `terminal_pgdata`.
-
-### Redis Pub/Sub Live Hub (`terminal:live`)
-- `worker/main.py` и `backend` публикуют события (`snapshot`, `trade_event`, `bar_update`, `robot_state`, `breaking_news`, `calendar_alert`, `container_event`, `macro_quotes`) в Redis-канал **`terminal:live`**.
-- `LiveWebSocketHub` в `backend/app/core/ws_hub.py` транслирует события всем аутентифицированным клиентам `WS /api/v1/ws/live`, выдавая при подключении мгновенный `welcome` (с `server_time_msc` и сводкой портфеля), каждые 10 сек `heartbeat` и `pong` с эхом `client_ts` для расчёта RTT.
+- **Общая сессия и Lock/Unlock:** единое состояние `DesktopSessionState` в Rust (`lib.rs`), атомарно синхронизируемое между главным окном, откреплёнными окнами терминала, `/pip` и `/popover`. `LockScreenOverlay` поддерживает мгновенную разблокировку (`0ms`), Touch ID (`biometric.rs`), Passkeys и пароль.
+- **Single-Owner Transport (`desktopTransportCoordinator.ts`):** только одно окно-владелец держит открытый WSS-сокет и воспроизводит звуки/OS-уведомления, ретранслируя события без потерь во вторичные окна.
+- **Независимые раскладки:** `useWorkspaceLayout` изолирует состояние панелей и пресетов по ключу `(userId, pageKey, windowId)`.
+- **Интеграция с ОС:** нативное меню (`menu.rs`), macOS Touch Bar, Keep-Awake (`keep_awake.rs`), NetBird VPN pre-flight (`vpn_check.rs`), защищённое хранилище (`secure_store.rs`).
 
 ---
 
-## 5. Интеграция MQL5 (Zero-Latency Dual-EA Workflow)
+## 5. Бэкенд, секреты хоста и MQL5 Dual-EA Workflow
 
-1. **Торговый робот** (например, `NasdaqPulse` или XAU EA) работает на **вкладке графика 1** и **не делает сетевых вызовов**.
-2. **`ExnessPanelBridge.mq5`** запускается на **отдельной вкладке графика 2** того же символа с загруженным `bridge.set` (в котором уже прописаны `ApiBaseUrl=http://ingest.terminal.local:8000/api/v1/ingest` и расшифрованный `AccountApiKey=htk_...`). Мост автоматически обнаруживает соседние советники через `ChartFirst/ChartNext` и отправляет телеметрию в панель за `< 1 мс`.
-3. **Опционально:** добавление `#include <ExnessPanelHook.mqh>` в собственный `.mq5` позволяет передавать расширенную телеметрию (режим стратегии, задержка исполнения, ошибки) через локальный файл `ep_ipc\events_<login>.jsonl` за `< 0.05 мс`.
-
-Подробная пошаговая инструкция по ключам, VPS-скрипту и настройке MT5 находится в [`docs/MT5_AND_KEYS_GUIDE_RU.md`](./MT5_AND_KEYS_GUIDE_RU.md).
+- **Секреты хоста (`/opt/huseynovlar-terminal/.env`, права `0640`):** `GEMINI_API_KEY`, `TELEGRAM_WEBHOOK_URL`, `TELEGRAM_WEBHOOK_SECRET`, `IP_GEO_API_URL`. Уведомления в Telegram делегированы `server_telegram_bot` (`POST /internal/webhooks/trading` с заголовком `X-Trading-Webhook-Secret`).
+- **Схема БД (`backend/app/db/schema_sync.py`):** идемпотентная реконсиляция под `pg_advisory_xact_lock(884210)`.
+- **MQL5 Dual-EA:** торговый робот работает на вкладке графика 1 (0 сетевых вызовов), `ExnessPanelBridge.mq5` — на вкладке 2 (`<1ms` HTTP ingest через `ingest.terminal.local` + опциональный `ExnessPanelHook.mqh` через `ep_ipc` за `<0.05ms`). Подробнее: [`MT5_AND_KEYS_GUIDE_RU.md`](./MT5_AND_KEYS_GUIDE_RU.md) и [`DATA_INTEGRATION.md`](./DATA_INTEGRATION.md).

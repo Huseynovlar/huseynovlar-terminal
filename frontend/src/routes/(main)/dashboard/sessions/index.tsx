@@ -98,7 +98,7 @@ function SessionsListPage() {
         label: "ID",
         defaultWidth: 88,
         render: (s) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             {String(s.id).slice(0, 8)}
           </span>
         ),
@@ -111,12 +111,12 @@ function SessionsListPage() {
         sortable: true,
         render: (s) => (
           <div className="flex items-center gap-2 font-mono text-[11.5px] text-[var(--text-primary)] tabular-nums">
-            <MonitorSmartphone className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
+            <MonitorSmartphone className="size-3.5 shrink-0 text-[var(--color-primary)]" />
             <span>{s.ip_address || "—"}</span>
             {s.is_current ? (
               <span
                 className="rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold"
-                style={{ backgroundColor: "var(--bull-bg)", color: "var(--bull)" }}
+                style={{ backgroundColor: "var(--bg-flash-up)", color: "var(--color-profit)" }}
               >
                 {t.sessions.currentBadge}
               </span>
@@ -143,7 +143,7 @@ function SessionsListPage() {
         sortable: true,
         align: "right",
         render: (s) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             {s.created_at ? formatTerminalDateTime(s.created_at) : "—"}
           </span>
         ),
@@ -156,7 +156,7 @@ function SessionsListPage() {
         sortable: true,
         align: "right",
         render: (s) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             {s.expires_at ? formatTerminalDateTime(s.expires_at) : "—"}
           </span>
         ),
@@ -173,7 +173,7 @@ function SessionsListPage() {
             <Link
               to="/dashboard/sessions/$sessionId"
               params={{ sessionId: s.id }}
-              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
             >
               <Eye className="size-3" />
               <span>{t.common.view}</span>
@@ -181,7 +181,7 @@ function SessionsListPage() {
             <button
               type="button"
               onClick={() => setRevokeTarget(s)}
-              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--bear)] hover:border-[var(--bear)]"
+              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] font-medium text-[var(--color-loss)] hover:border-[var(--color-loss)]"
             >
               <Trash2 className="size-3" />
               <span>{t.sessions.revokeBtn}</span>
@@ -205,7 +205,7 @@ function SessionsListPage() {
           <button
             type="button"
             onClick={() => setRevokeOthersOpen(true)}
-            className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-2.5 text-[11px] font-semibold text-[var(--bear)] hover:opacity-90"
+            className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--color-loss)] bg-[var(--bg-flash-down)] px-2.5 text-[11px] font-semibold text-[var(--color-loss)] hover:opacity-90"
           >
             <LogOut className="size-3.5" />
             <span>{t.sessions.revokeOthers}</span>

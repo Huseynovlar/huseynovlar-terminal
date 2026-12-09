@@ -73,7 +73,7 @@ function MiniSparkline({ points, positive }: { points: number[]; positive: boole
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="inline-block align-middle">
       <polyline
         fill="none"
-        stroke={positive ? "var(--bull)" : "var(--bear)"}
+        stroke={positive ? "var(--color-profit)" : "var(--color-loss)"}
         strokeWidth="1.4"
         points={coords}
       />
@@ -170,7 +170,7 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
         sortField: "category_label",
         accessor: (row) => row.category_label,
         render: (row) => (
-          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
             {row.category_label}
           </span>
         ),
@@ -208,7 +208,7 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
           const pos = (chg ?? 0) >= 0;
           return (
             <div className="inline-flex items-center justify-end gap-2 font-mono text-[11px] tabular-nums">
-              <span className={hasChg ? (pos ? "text-[var(--bull)]" : "text-[var(--bear)]") : "text-[var(--text-muted)]"}>
+              <span className={hasChg ? (pos ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]") : "text-[var(--text-secondary)]"}>
                 {hasChg ? `${pos ? "+" : ""}${Number(chg).toFixed(2)}%` : "—"}
               </span>
               <MiniSparkline points={rw?.sparkline_24h || []} positive={pos} />
@@ -250,7 +250,7 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
         sortField: "dividend_yield_pct",
         accessor: (row) => row.dividend_yield_pct,
         render: (row) => (
-          <span className="font-mono text-[11px] text-[var(--bull)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--color-profit)] tabular-nums">
             {row.dividend_yield_pct > 0 ? `${row.dividend_yield_pct.toFixed(2)}%` : "—"}
           </span>
         ),
@@ -262,14 +262,14 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {/* Secondary 8-Category ETF Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
         <SegmentedTabs
           size="xs"
           value={category}
           onChange={setCategory}
           items={categories.map((c) => ({ id: c.id, label: c.label }))}
         />
-        <span className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+        <span className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
           Фондов в каталоге: {items.length}
         </span>
       </div>
@@ -278,7 +278,7 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
       <div className="flex min-h-0 flex-1 gap-1 overflow-hidden">
         <div className="min-h-0 flex-1 overflow-hidden">
           {loading ? (
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
               <TableSkeleton rows={12} columns={8} />
             </div>
           ) : (
@@ -307,25 +307,25 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
             <div className="flex flex-col gap-3 p-3 text-[11.5px]">
               {/* KPI Summary */}
               <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">AUM</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">AUM</div>
                   <div className="font-semibold text-[var(--text-primary)]">${selected.aum_billions.toFixed(1)}B</div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">Комиссия (TER)</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Комиссия (TER)</div>
                   <div className="font-semibold text-[var(--text-primary)]">{selected.expense_ratio_pct.toFixed(2)}%</div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">Див. дох.</div>
-                  <div className="font-semibold text-[var(--bull)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Див. дох.</div>
+                  <div className="font-semibold text-[var(--color-profit)]">
                     {selected.dividend_yield_pct > 0 ? `${selected.dividend_yield_pct.toFixed(2)}%` : "—"}
                   </div>
                 </div>
               </div>
 
               {/* Sector Breakdown */}
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
-                <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2.5">
+                <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                   Структура по секторам
                 </div>
                 <div className="flex flex-col gap-1.5">
@@ -337,9 +337,9 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
                           {sec.weight_pct.toFixed(1)}%
                         </span>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-panel)]">
+                      <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-surface)]">
                         <div
-                          className="ht-bar-fill h-full bg-[var(--accent-blue)]"
+                          className="ht-bar-fill h-full bg-[var(--color-primary)]"
                           style={{ width: `${Math.min(100, sec.weight_pct)}%` }}
                         />
                       </div>
@@ -349,9 +349,9 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
               </div>
 
               {/* Top-10 Holdings */}
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2.5">
                 <div className="mb-1.5 flex items-center justify-between">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                     Топ-10 позиций (SEC EDGAR N-PORT)
                   </span>
                 </div>
@@ -360,7 +360,7 @@ export function EtfDirectoryPanel({ search }: { search: string }) {
                     <div key={h.ticker} className="flex items-center justify-between py-1 text-[11px]">
                       <div className="min-w-0 pr-2">
                         <span className="font-mono font-semibold text-[var(--text-primary)]">{h.ticker}</span>
-                        <span className="ml-1.5 truncate text-[var(--text-muted)]">{h.name}</span>
+                        <span className="ml-1.5 truncate text-[var(--text-secondary)]">{h.name}</span>
                       </div>
                       <span className="shrink-0 font-mono font-semibold text-[var(--text-primary)] tabular-nums">
                         {h.weight_pct.toFixed(2)}%

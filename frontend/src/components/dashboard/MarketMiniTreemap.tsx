@@ -37,10 +37,10 @@ function tileColor(changePct: number, isDark: boolean): string {
 }
 
 function fngColor(val: number): string {
-  if (val <= 25) return "var(--bear)";
-  if (val <= 45) return "var(--accent-amber)";
+  if (val <= 25) return "var(--color-loss)";
+  if (val <= 45) return "var(--color-warning)";
   if (val <= 55) return "var(--text-secondary)";
-  return "var(--bull)";
+  return "var(--color-profit)";
 }
 
 export function MarketMiniTreemap({
@@ -211,18 +211,18 @@ export function MarketMiniTreemap({
   }, [activeItems, isDark]);
 
   return (
-    <div className="flex h-full min-h-[240px] flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+    <div className="flex h-full min-h-[240px] flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+          <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5">
             <button
               type="button"
               onClick={() => setCategory("us")}
               className={`rounded-[3px] px-2 py-0.5 text-[11px] font-medium transition-colors ${
                 category === "us"
-                  ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               Сектора США
@@ -232,8 +232,8 @@ export function MarketMiniTreemap({
               onClick={() => setCategory("crypto")}
               className={`rounded-[3px] px-2 py-0.5 text-[11px] font-medium transition-colors ${
                 category === "crypto"
-                  ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               Крипто Топ
@@ -245,15 +245,15 @@ export function MarketMiniTreemap({
           {fearGreed && (
             <span
               title={`Crypto Fear & Greed Index (Alternative.me): ${fearGreed.classification}`}
-              className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
+              className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
             >
-              <span className="text-[var(--text-muted)]">F&amp;G</span>
+              <span className="text-[var(--text-secondary)]">F&amp;G</span>
               <span style={{ color: fngColor(fearGreed.value) }}>{fearGreed.value}</span>
             </span>
           )}
           <Link
             to="/dashboard/treemap"
-            className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
+            className="text-[11px] font-medium text-[var(--color-primary)] hover:underline"
           >
             Карта рынка →
           </Link>
@@ -265,7 +265,7 @@ export function MarketMiniTreemap({
         {activeItems.length > 0 ? (
           <div ref={containerRef} className="h-full w-full cursor-pointer" />
         ) : (
-          <div className="flex h-full items-center justify-center text-[11px] text-[var(--text-muted)]">
+          <div className="flex h-full items-center justify-center text-[11px] text-[var(--text-secondary)]">
             Ожидание обновления рыночного кэша...
           </div>
         )}

@@ -520,10 +520,10 @@ function SettingsHubPage() {
               .filter((m): m is SettingsMenuItem => Boolean(m));
             return (
               <div key={grp.label} className="space-y-1">
-                <div className="px-0.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <div className="px-0.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                   {grp.label}
                 </div>
-                <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+                <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                   {grpCards.map((card) => {
                     const Icon = card.icon;
                     const summary = getRowSummary(card.id);
@@ -543,24 +543,24 @@ function SettingsHubPage() {
                             else selectSection(card.id as SettingsSection);
                           }
                         }}
-                        className="ht-pressable group flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-[var(--bg-elevated)]"
+                        className="ht-pressable group flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-[var(--bg-toolbar)]"
                       >
                         <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent-blue)]">
+                          <div className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--color-primary)]">
                             <Icon className="size-3.5" />
                           </div>
                           <div className="min-w-0">
                             <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{card.title}</div>
-                            <p className="truncate text-[11px] text-[var(--text-muted)]">{card.meta}</p>
+                            <p className="truncate text-[11px] text-[var(--text-secondary)]">{card.meta}</p>
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-2.5">
                           {summary ? (
-                            <span className="hidden rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums sm:inline-block">
+                            <span className="hidden rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums sm:inline-block">
                               {summary}
                             </span>
                           ) : null}
-                          <ChevronRight className="size-4 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]" />
+                          <ChevronRight className="size-4 text-[var(--text-secondary)] transition-colors group-hover:text-[var(--text-primary)]" />
                         </div>
                       </div>
                     );
@@ -575,7 +575,7 @@ function SettingsHubPage() {
           {section === "profile" ? <SettingsSecurityPanels /> : null}
 
           {section === "hotkeys" ? (
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
               <HotkeysCustomizerPanel />
             </div>
           ) : null}
@@ -586,9 +586,9 @@ function SettingsHubPage() {
                 <AppearanceSettingsCard />
               </div>
               {/* Ticker Tape & Accessibility */}
-              <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 lg:col-span-6">
+              <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 lg:col-span-6">
                 <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-2">
-                  <Radio className="size-4 text-[var(--accent-blue)]" />
+                  <Radio className="size-4 text-[var(--color-primary)]" />
                   <h3 className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                     Бегущая строка и Интерфейс
                   </h3>
@@ -596,7 +596,7 @@ function SettingsHubPage() {
 
                 <div className="space-y-3 text-[12px]">
                   <div className="space-y-1">
-                    <span className="text-[11px] text-[var(--text-muted)]">Режим бегущей строки</span>
+                    <span className="text-[11px] text-[var(--text-secondary)]">Режим бегущей строки</span>
                     <DropSelect
                       value={tickerCfg.mode}
                       onValueChange={(val) => updateTicker({ mode: val as TickerTapeMode })}
@@ -609,7 +609,7 @@ function SettingsHubPage() {
                   </div>
 
                   <div className="space-y-1">
-                    <span className="text-[11px] text-[var(--text-muted)]">Набор активов</span>
+                    <span className="text-[11px] text-[var(--text-secondary)]">Набор активов</span>
                     <DropSelect
                       value={tickerCfg.preset}
                       onValueChange={(val) => updateTicker({ preset: val as TickerTapePreset })}
@@ -624,13 +624,13 @@ function SettingsHubPage() {
 
                   {tickerCfg.preset === "custom" ? (
                     <div className="space-y-1">
-                      <span className="text-[11px] text-[var(--text-muted)]">Тикеры через запятую</span>
+                      <span className="text-[11px] text-[var(--text-secondary)]">Тикеры через запятую</span>
                       <div className="flex gap-1.5">
                         <input
                           type="text"
                           value={customTickersText}
                           onChange={(e) => setCustomTickersText(e.target.value)}
-                          className="h-8 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                          className="h-8 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                         />
                         <button
                           type="button"
@@ -644,7 +644,7 @@ function SettingsHubPage() {
                               notify.success("Список тикеров обновлён");
                             }
                           }}
-                          className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                          className="ht-pressable h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
                         >
                           Применить
                         </button>
@@ -653,7 +653,7 @@ function SettingsHubPage() {
                   ) : null}
 
                   <div className="space-y-1">
-                    <span className="text-[11px] text-[var(--text-muted)]">Скорость движения</span>
+                    <span className="text-[11px] text-[var(--text-secondary)]">Скорость движения</span>
                     <DropSelect
                       value={tickerCfg.speed}
                       onValueChange={(val) => updateTicker({ speed: val as TickerTapeSpeed })}
@@ -667,7 +667,7 @@ function SettingsHubPage() {
                   </div>
 
                   <div className="space-y-1">
-                    <span className="text-[11px] text-[var(--text-muted)]">Часовой пояс отображения</span>
+                    <span className="text-[11px] text-[var(--text-secondary)]">Часовой пояс отображения</span>
                     <DropSelect
                       value={timezone}
                       onValueChange={(val) => {
@@ -688,12 +688,12 @@ function SettingsHubPage() {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+                  <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2">
                     <div>
                       <div className="text-[12px] font-medium text-[var(--text-primary)]">
                         Нативные уведомления macOS / Системы
                       </div>
-                      <div className="text-[11px] text-[var(--text-muted)]">
+                      <div className="text-[11px] text-[var(--text-secondary)]">
                         Системные пуш-уведомления ОС для алертов, сделок и High-Impact новостей
                       </div>
                     </div>
@@ -701,14 +701,14 @@ function SettingsHubPage() {
                       type="checkbox"
                       checked={nativeNotifEnabled}
                       onChange={(e) => void toggleNativeNotifications(e.target.checked)}
-                      className="size-4 cursor-pointer accent-[var(--accent-blue)]"
+                      className="size-4 cursor-pointer accent-[var(--color-primary)]"
                     />
                   </div>
 
-                  <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+                  <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2">
                     <div>
                       <div className="text-[12px] font-medium text-[var(--text-primary)]">Минимум анимаций</div>
-                      <div className="text-[11px] text-[var(--text-muted)]">
+                      <div className="text-[11px] text-[var(--text-secondary)]">
                         Отключить тиковые вспышки и микро-анимации интерфейса
                       </div>
                     </div>
@@ -716,16 +716,16 @@ function SettingsHubPage() {
                       type="checkbox"
                       checked={reducedMotion}
                       onChange={(e) => toggleReducedMotion(e.target.checked)}
-                      className="size-4 cursor-pointer accent-[var(--accent-blue)]"
+                      className="size-4 cursor-pointer accent-[var(--color-primary)]"
                     />
                   </div>
 
-                  <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+                  <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2">
                     <div>
                       <div className="text-[12px] font-medium text-[var(--text-primary)]">
                         Тактильный отклик трекпада (macOS)
                       </div>
-                      <div className="text-[11px] text-[var(--text-muted)]">
+                      <div className="text-[11px] text-[var(--text-secondary)]">
                         Мягкий отклик при привязке алертов, снимке графика, смене ТФ и воспроизведении баров
                       </div>
                     </div>
@@ -744,20 +744,20 @@ function SettingsHubPage() {
                         void setHapticsEnabled(next);
                         if (next) void triggerHaptic("alignment");
                       }}
-                      className="size-4 cursor-pointer accent-[var(--accent-blue)]"
+                      className="size-4 cursor-pointer accent-[var(--color-primary)]"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Sound & Haptics */}
-              <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 lg:col-span-6">
+              <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 lg:col-span-6">
                 <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
                   <div className="flex items-center gap-2">
                     {soundCfg.muted ? (
-                      <VolumeX className="size-4 text-[var(--text-muted)]" />
+                      <VolumeX className="size-4 text-[var(--text-secondary)]" />
                     ) : (
-                      <Volume2 className="size-4 text-[var(--bull)]" />
+                      <Volume2 className="size-4 text-[var(--color-profit)]" />
                     )}
                     <h3 className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                       Звук и тактильный отклик
@@ -766,7 +766,7 @@ function SettingsHubPage() {
                   <button
                     type="button"
                     onClick={() => soundEngine.toggleMute()}
-                    className="ht-pressable h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
+                    className="ht-pressable h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
                   >
                     {soundCfg.muted ? "Включить звук" : "Выключить звук"}
                   </button>
@@ -774,7 +774,7 @@ function SettingsHubPage() {
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[var(--text-muted)]">Общая громкость</span>
+                    <span className="text-[var(--text-secondary)]">Общая громкость</span>
                     <span className="font-mono font-semibold tabular-nums">{Math.round(soundCfg.volume)}%</span>
                   </div>
                   <input
@@ -783,11 +783,11 @@ function SettingsHubPage() {
                     max={100}
                     value={Math.round(soundCfg.volume)}
                     onChange={(e) => soundEngine.setVolume(Number(e.target.value))}
-                    className="w-full accent-[var(--accent-blue)]"
+                    className="w-full accent-[var(--color-primary)]"
                   />
                 </div>
 
-                <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
                   {SOUND_CATEGORIES.map((cat) => {
                     const enabled = soundCfg.categories[cat.id];
                     return (
@@ -797,17 +797,17 @@ function SettingsHubPage() {
                             type="checkbox"
                             checked={enabled}
                             onChange={(e) => soundEngine.setCategoryEnabled(cat.id, e.target.checked)}
-                            className="mt-0.5 size-3.5 accent-[var(--accent-blue)]"
+                            className="mt-0.5 size-3.5 accent-[var(--color-primary)]"
                           />
                           <div>
                             <div className="text-[12px] font-medium text-[var(--text-primary)]">{cat.label}</div>
-                            <div className="text-[11px] text-[var(--text-muted)]">{cat.desc}</div>
+                            <div className="text-[11px] text-[var(--text-secondary)]">{cat.desc}</div>
                           </div>
                         </label>
                         <button
                           type="button"
                           onClick={() => soundEngine.testCategory(cat.id)}
-                          className="ht-pressable inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          className="ht-pressable inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         >
                           <Play className="size-3" />
                           <span>Тест</span>
@@ -825,10 +825,10 @@ function SettingsHubPage() {
           {section === "market_keys" ? (
             <div className="space-y-3">
               {/* Compact AI-Gateway (FreeLLMAPI) Status Block inside Data Sources */}
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 text-[12px]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-[12px]">
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
                   <div className="flex items-center gap-2">
-                    <Bot className="size-4 text-[var(--accent-blue)]" />
+                    <Bot className="size-4 text-[var(--color-primary)]" />
                     <span className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                       AI-шлюз (FreeLLMAPI)
                     </span>
@@ -837,37 +837,37 @@ function SettingsHubPage() {
                     variant="outline"
                     loading={testingAi}
                     onClick={handleTestAi}
-                    className="h-7 gap-1.5 rounded-[4px] px-2.5 text-[11px]"
+                    className="h-[var(--control-sm)] gap-1.5 rounded-[4px] px-2.5 text-[11px]"
                   >
                     <Play className="size-3" />
                     Проверить соединение
                   </AsyncButton>
                 </div>
-                <div className="grid grid-cols-1 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3 font-mono text-[11px] sm:grid-cols-3">
                   <div>
-                    <div className="text-[10px] text-[var(--text-muted)]">Шлюз (/etc)</div>
+                    <div className="text-[10px] text-[var(--text-secondary)]">Шлюз (/etc)</div>
                     <div className="font-semibold text-[var(--text-primary)]">http://freellmapi:3001/v1</div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-[var(--text-muted)]">Активная модель</div>
+                    <div className="text-[10px] text-[var(--text-secondary)]">Активная модель</div>
                     <div className="font-semibold text-[var(--text-primary)]">{aiCfg.model_name || "auto (FreeLLMAPI)"}</div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-[var(--text-muted)]">Статус</div>
-                    <div className="font-semibold text-[var(--bull)]">Активен (/ws/ai)</div>
+                    <div className="text-[10px] text-[var(--text-secondary)]">Статус</div>
+                    <div className="font-semibold text-[var(--color-profit)]">Активен (/ws/ai)</div>
                   </div>
                 </div>
               </div>
 
               {/* Market Data Sources */}
-              <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+              <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
                   <div>
                     <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                       Источники рыночных и макроданных
                       {!loadingMarketKeys && marketKeys.length > 0 ? ` (${marketKeys.length})` : ""}
                     </div>
-                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                       Ключи хранятся на сервере в `/etc/huseynovlar/config.env`. Статус связи проверяется живыми запросами.
                     </p>
                   </div>
@@ -875,7 +875,7 @@ function SettingsHubPage() {
                     variant="outline"
                     loading={refreshingSources}
                     onClick={handleRefreshMarketSources}
-                    className="h-7 gap-1.5 rounded-[4px] px-2.5 text-[11px]"
+                    className="h-[var(--control-sm)] gap-1.5 rounded-[4px] px-2.5 text-[11px]"
                   >
                     <RefreshCw className="size-3" />
                     Проверить связь
@@ -886,10 +886,10 @@ function SettingsHubPage() {
                 {loadingMarketKeys && marketKeys.length === 0 ? (
                   <div className="space-y-3" aria-hidden="true">
                     {/* Summary strip matching loaded Live Connectivity Summary Strip */}
-                    <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
-                      <div className="h-3 w-24 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                      <div className="h-3 w-24 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                      <div className="h-3 w-32 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                    <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2">
+                      <div className="h-3 w-24 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+                      <div className="h-3 w-24 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+                      <div className="h-3 w-32 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
                     </div>
                     {[
                       { id: "sk-crypto", rows: 3, titleW: "w-52" },
@@ -897,21 +897,21 @@ function SettingsHubPage() {
                       { id: "sk-macro", rows: 4, titleW: "w-56" },
                     ].map((grp) => (
                       <div key={grp.id} className="space-y-1.5">
-                        <div className={`h-3 ${grp.titleW} rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar`} />
-                        <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                        <div className={`h-3 ${grp.titleW} rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar`} />
+                        <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
                           {Array.from({ length: grp.rows }).map((_, idx) => (
                             <div key={idx} className="flex items-center justify-between gap-2 px-3 py-2">
                               <div className="flex min-w-0 items-center gap-2.5">
-                                <div className="size-2 shrink-0 rounded-full bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                                <div className="size-2 shrink-0 rounded-full bg-[var(--bg-toolbar)] ht-shimmer-bar" />
                                 <div className="space-y-1">
                                   <div className="flex items-center gap-1.5">
-                                    <div className="h-3.5 w-32 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
-                                    <div className="h-3.5 w-14 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                                    <div className="h-3.5 w-32 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
+                                    <div className="h-3.5 w-14 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
                                   </div>
-                                  <div className="h-2.5 w-52 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                                  <div className="h-2.5 w-52 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
                                 </div>
                               </div>
-                              <div className="h-5 w-20 shrink-0 rounded-[2px] bg-[var(--bg-elevated)] ht-shimmer-bar" />
+                              <div className="h-5 w-20 shrink-0 rounded-[2px] bg-[var(--bg-toolbar)] ht-shimmer-bar" />
                             </div>
                           ))}
                         </div>
@@ -922,13 +922,13 @@ function SettingsHubPage() {
 
                 {/* Live Connectivity Summary Strip */}
                 {!loadingMarketKeys && marketKeys.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[11px] tabular-nums">
-                    <span className="flex items-center gap-1.5 text-[var(--bull)]">
-                      <span className="inline-block size-2 rounded-full bg-[var(--bull)]" />
+                  <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2 font-mono text-[11px] tabular-nums">
+                    <span className="flex items-center gap-1.5 text-[var(--color-profit)]">
+                      <span className="inline-block size-2 rounded-full bg-[var(--color-profit)]" />
                       Работает: {marketKeys.filter((mk) => mk.connected === true).length}
                     </span>
-                    <span className="flex items-center gap-1.5 text-[var(--bear)]">
-                      <span className="inline-block size-2 rounded-full bg-[var(--bear)]" />
+                    <span className="flex items-center gap-1.5 text-[var(--color-loss)]">
+                      <span className="inline-block size-2 rounded-full bg-[var(--color-loss)]" />
                       Нет связи:{" "}
                       {
                         marketKeys.filter(
@@ -953,8 +953,8 @@ function SettingsHubPage() {
                         Лимит: {marketKeys.filter((mk) => mk.provider_status === "rate_limited").length}
                       </span>
                     ) : null}
-                    <span className="flex items-center gap-1.5 text-[var(--text-muted)]">
-                      <span className="inline-block size-2 rounded-full bg-[var(--text-muted)]" />
+                    <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+                      <span className="inline-block size-2 rounded-full bg-[var(--text-secondary)]" />
                       Не задано / откл.:{" "}
                       {
                         marketKeys.filter(
@@ -976,10 +976,10 @@ function SettingsHubPage() {
                   if (groupItems.length === 0) return null;
                   return (
                     <div key={group.id} className="space-y-1.5">
-                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                         {group.title} ({groupItems.filter((mk) => mk.connected).length}/{groupItems.length})
                       </div>
-                      <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px]">
+                      <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[12px]">
                         {groupItems.map((mk) => {
                           const isConnected = mk.connected === true;
                           const isRateLimited = mk.provider_status === "rate_limited";
@@ -987,20 +987,20 @@ function SettingsHubPage() {
                           const isDisabledOrUnset =
                             mk.provider_status === "unconfigured" || mk.provider_status === "disabled";
                           const dotColor = isConnected
-                            ? "var(--bull)"
+                            ? "var(--color-profit)"
                             : isRateLimited || isWaiting
                               ? "#d97706"
                               : isDisabledOrUnset
-                                ? "var(--text-muted)"
-                                : "var(--bear)";
+                                ? "var(--text-secondary)"
+                                : "var(--color-loss)";
                           const badgeColor = dotColor;
                           const badgeBg = isConnected
-                            ? "var(--bull-bg)"
+                            ? "var(--bg-flash-up)"
                             : isRateLimited || isWaiting
                               ? "rgba(217, 119, 6, 0.14)"
                               : isDisabledOrUnset
-                                ? "var(--bg-elevated)"
-                                : "var(--bear-bg)";
+                                ? "var(--bg-toolbar)"
+                                : "var(--bg-flash-down)";
 
                           return (
                             <div key={mk.id} className="flex items-center justify-between gap-2 px-3 py-2">
@@ -1014,22 +1014,22 @@ function SettingsHubPage() {
                                   <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
                                     <span className="truncate">{mk.label}</span>
                                     {mk.instrument_type ? (
-                                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] uppercase text-[var(--text-secondary)]">
+                                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[9px] uppercase text-[var(--text-secondary)]">
                                         {mk.instrument_type}
                                       </span>
                                     ) : null}
                                     {mk.dom_mode && mk.dom_mode !== "none" ? (
-                                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] uppercase text-[var(--text-muted)]">
+                                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[9px] uppercase text-[var(--text-secondary)]">
                                         DOM {mk.dom_mode}
                                       </span>
                                     ) : null}
                                     {mk.masked ? (
-                                      <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-muted)]">
+                                      <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-secondary)]">
                                         {mk.masked}
                                       </span>
                                     ) : null}
                                   </div>
-                                  <div className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                                  <div className="font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
                                     {mk.source}
                                     {mk.status_reason ? ` · ${mk.status_reason}` : ""}
                                     {typeof mk.latency_ms === "number" ? ` · ${mk.latency_ms} ms` : ""}
@@ -1063,13 +1063,13 @@ function SettingsHubPage() {
           ) : null}
 
           {section === "telegram" ? (
-            <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 text-[12px]">
-              <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5">
+            <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-[12px]">
+              <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2.5">
                 <div>
                   <div className="text-[12px] font-semibold text-[var(--text-primary)]">
                     Нативные уведомления macOS / Системы
                   </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
+                  <div className="text-[11px] text-[var(--text-secondary)]">
                     Показывать системные уведомления macOS / Windows при срабатывании алертов и High-Impact новостей
                   </div>
                 </div>
@@ -1077,7 +1077,7 @@ function SettingsHubPage() {
                   type="checkbox"
                   checked={nativeNotifEnabled}
                   onChange={(e) => void toggleNativeNotifications(e.target.checked)}
-                  className="size-4 cursor-pointer accent-[var(--accent-blue)]"
+                  className="size-4 cursor-pointer accent-[var(--color-primary)]"
                 />
               </div>
 
@@ -1090,14 +1090,14 @@ function SettingsHubPage() {
                 ].map((item) => (
                   <label
                     key={item.key}
-                    className="flex cursor-pointer items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2"
+                    className="flex cursor-pointer items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2"
                   >
                     <span>{item.label}</span>
                     <input
                       type="checkbox"
                       checked={tgCfg[item.key]}
                       onChange={(e) => setTgCfg((prev) => ({ ...prev, [item.key]: e.target.checked }))}
-                      className="size-4 accent-[var(--accent-blue)]"
+                      className="size-4 accent-[var(--color-primary)]"
                     />
                   </label>
                 ))}

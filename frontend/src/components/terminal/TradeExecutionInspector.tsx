@@ -133,7 +133,7 @@ export function TradeExecutionInspector({
   const signedDelta = isLong ? rawDelta : -rawDelta;
   const deltaPct = hasBothPrices ? (signedDelta / trade.entry_price) * 100 : 0;
   const deltaSign = signedDelta >= 0 ? "+" : "";
-  const deltaColor = signedDelta >= 0 ? "var(--bull)" : "var(--bear)";
+  const deltaColor = signedDelta >= 0 ? "var(--color-profit)" : "var(--color-loss)";
 
   const openLocal = formatLocalDateTime(trade.open_time_utc);
   const openUtc = formatTerminalDateTime(trade.open_time_utc);
@@ -179,7 +179,7 @@ export function TradeExecutionInspector({
           <button
             type="button"
             onClick={handleOpenChart}
-            className="ht-pressable inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 py-1.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+            className="ht-pressable inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 py-1.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
           >
             <span>Показать на графике</span>
             <ArrowUpRight className="size-3.5 shrink-0" />
@@ -189,29 +189,29 @@ export function TradeExecutionInspector({
     >
       <div className="space-y-3 text-xs">
         {/* Net PnL + Price Movement Summary */}
-        <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono tabular-nums">
+        <div className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 font-mono tabular-nums">
           <div>
-            <div className="font-sans text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="font-sans text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
               Чистый PnL (USD)
             </div>
             <div
               className="mt-0.5 text-[16px] font-semibold leading-tight"
-              style={{ color: trade.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+              style={{ color: trade.net_pnl_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
             >
               {mask(formatSignedUsd(trade.net_pnl_usd))}
             </div>
             {uscNet ? (
-              <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">{mask(uscNet)}</div>
+              <div className="mt-0.5 text-[10px] text-[var(--text-secondary)]">{mask(uscNet)}</div>
             ) : null}
           </div>
 
           <div className="text-right">
-            <div className="font-sans text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="font-sans text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
               Результат движения
             </div>
             <div
               className="mt-0.5 inline-flex items-center justify-end gap-1 text-[13px] font-semibold leading-tight"
-              style={{ color: hasBothPrices ? deltaColor : "var(--text-muted)" }}
+              style={{ color: hasBothPrices ? deltaColor : "var(--text-secondary)" }}
             >
               {hasBothPrices ? (
                 <>
@@ -225,7 +225,7 @@ export function TradeExecutionInspector({
                 "—"
               )}
             </div>
-            <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] text-[var(--text-muted)]">
+            <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] text-[var(--text-secondary)]">
               {hasBothPrices ? (
                 <span style={{ color: deltaColor }}>
                   ({deltaSign}
@@ -241,8 +241,8 @@ export function TradeExecutionInspector({
         </div>
 
         {/* Structured Entry & Exit Block */}
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-          <div className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+          <div className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
             <span>Точка входа и выхода</span>
             <span className="font-mono text-[var(--text-secondary)] tabular-nums">
               {formatTradeDuration(trade.duration_sec)}
@@ -251,8 +251,8 @@ export function TradeExecutionInspector({
 
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
             {/* Entry */}
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-              <div className="text-[10px] font-medium text-[var(--text-muted)]">Точка входа</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+              <div className="text-[10px] font-medium text-[var(--text-secondary)]">Точка входа</div>
               <div className="mt-0.5 font-mono text-[13px] font-semibold text-[var(--text-primary)] tabular-nums">
                 {formatTradePrice(trade.entry_price)}
               </div>
@@ -262,16 +262,16 @@ export function TradeExecutionInspector({
               >
                 {openLocal}
               </div>
-              <div className="font-mono text-[9.5px] text-[var(--text-muted)] tabular-nums">
+              <div className="font-mono text-[9.5px] text-[var(--text-secondary)] tabular-nums">
                 UTC: {openUtc}
               </div>
             </div>
 
-            <ArrowRight className="size-3.5 shrink-0 text-[var(--text-muted)]" />
+            <ArrowRight className="size-3.5 shrink-0 text-[var(--text-secondary)]" />
 
             {/* Exit */}
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2">
-              <div className="text-[10px] font-medium text-[var(--text-muted)]">Точка выхода</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+              <div className="text-[10px] font-medium text-[var(--text-secondary)]">Точка выхода</div>
               <div className="mt-0.5 font-mono text-[13px] font-semibold text-[var(--text-primary)] tabular-nums">
                 {formatTradePrice(trade.exit_price)}
               </div>
@@ -281,7 +281,7 @@ export function TradeExecutionInspector({
               >
                 {closeLocal}
               </div>
-              <div className="font-mono text-[9.5px] text-[var(--text-muted)] tabular-nums">
+              <div className="font-mono text-[9.5px] text-[var(--text-secondary)] tabular-nums">
                 UTC: {closeUtc}
               </div>
             </div>
@@ -289,25 +289,25 @@ export function TradeExecutionInspector({
         </div>
 
         {/* Execution Parameters */}
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-          <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+          <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
             Параметры исполнения
           </div>
           <div className="space-y-1.5 text-[11px]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--text-muted)]">Направление / Объём</span>
+              <span className="text-[var(--text-secondary)]">Направление / Объём</span>
               <span className="font-mono font-semibold tabular-nums">
-                <span style={{ color: isLong ? "var(--bull)" : "var(--bear)" }}>{dirLabel}</span>
+                <span style={{ color: isLong ? "var(--color-profit)" : "var(--color-loss)" }}>{dirLabel}</span>
                 <span className="text-[var(--text-primary)]"> · {Number(trade.volume_lots || 0).toFixed(2)} лот</span>
               </span>
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--text-muted)]">Счёт</span>
+              <span className="text-[var(--text-secondary)]">Счёт</span>
               <span className="text-right font-sans font-medium text-[var(--text-primary)]">
                 {accountLabel}
                 {trade.account_login ? (
-                  <span className="ml-1 font-mono text-[10px] text-[var(--text-muted)]">
+                  <span className="ml-1 font-mono text-[10px] text-[var(--text-secondary)]">
                     #{trade.account_login}
                   </span>
                 ) : null}
@@ -315,12 +315,12 @@ export function TradeExecutionInspector({
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--text-muted)]">Робот / Magic</span>
+              <span className="text-[var(--text-secondary)]">Робот / Magic</span>
               <span className="font-sans text-[var(--text-primary)]">
                 {trade.magic_number > 0 ? (
                   <>
                     {trade.robot_name}{" "}
-                    <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                    <span className="font-mono text-[10px] text-[var(--text-secondary)]">
                       (#{trade.magic_number})
                     </span>
                   </>
@@ -333,18 +333,18 @@ export function TradeExecutionInspector({
             <div className="my-1 border-t border-[var(--border-subtle)]" />
 
             <div className="flex items-center justify-between gap-2 font-mono tabular-nums">
-              <span className="font-sans text-[var(--text-muted)]">Брутто PnL</span>
+              <span className="font-sans text-[var(--text-secondary)]">Брутто PnL</span>
               <span className="text-[var(--text-secondary)]">
                 {mask(formatSignedUsd(trade.gross_pnl_usd))}
-                {uscGross ? <span className="ml-1 text-[9.5px] text-[var(--text-muted)]">({mask(uscGross)})</span> : null}
+                {uscGross ? <span className="ml-1 text-[9.5px] text-[var(--text-secondary)]">({mask(uscGross)})</span> : null}
               </span>
             </div>
 
             <div className="flex items-center justify-between gap-2 font-mono tabular-nums">
-              <span className="font-sans text-[var(--text-muted)]">Комиссия / Своп</span>
+              <span className="font-sans text-[var(--text-secondary)]">Комиссия / Своп</span>
               <span className="text-[var(--text-secondary)]">
                 {mask(formatSignedUsd(trade.commission_usd))} / {mask(formatSignedUsd(trade.swap_usd))}
-                <span className="ml-1 text-[9.5px] text-[var(--text-muted)]">
+                <span className="ml-1 text-[9.5px] text-[var(--text-secondary)]">
                   (итого {mask(formatSignedUsd(commSwap))})
                 </span>
               </span>
@@ -352,8 +352,8 @@ export function TradeExecutionInspector({
 
             {typeof trade.r_multiple === "number" && trade.r_multiple !== 0 ? (
               <div className="flex items-center justify-between gap-2 font-mono tabular-nums">
-                <span className="font-sans text-[var(--text-muted)]">R-Multiple</span>
-                <span style={{ color: trade.r_multiple >= 0 ? "var(--bull)" : "var(--bear)" }}>
+                <span className="font-sans text-[var(--text-secondary)]">R-Multiple</span>
+                <span style={{ color: trade.r_multiple >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
                   {trade.r_multiple >= 0 ? "+" : ""}
                   {trade.r_multiple.toFixed(2)}R
                 </span>

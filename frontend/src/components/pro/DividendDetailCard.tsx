@@ -158,7 +158,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
 
   if (!data || data.applicable === false) {
     return (
-      <div className="flex items-center justify-between gap-2 rounded-[4px] bg-[var(--bg-panel)] px-3 py-4 text-[11.5px] text-[var(--text-muted)]">
+      <div className="flex items-center justify-between gap-2 rounded-[4px] bg-[var(--bg-surface)] px-3 py-4 text-[11.5px] text-[var(--text-secondary)]">
         <span>{data?.message || "Дивиденды применимы только к акциям и ETF"}</span>
         {onClose ? (
           <button
@@ -166,7 +166,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
             onClick={onClose}
             aria-label="Закрыть карточку дивидендов"
             title="Закрыть (Esc)"
-            className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
           >
             <X className="size-3.5" />
           </button>
@@ -177,10 +177,10 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
 
   const scoreTone =
     data.safety_score >= 80
-      ? "text-[var(--bull)] border-[var(--bull)]/40 bg-[var(--bull-bg)]"
+      ? "text-[var(--color-profit)] border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)]"
       : data.safety_score >= 60
-        ? "text-[var(--accent-amber)] border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)]"
-        : "text-[var(--bear)] border-[var(--bear)]/40 bg-[var(--bear-bg)]";
+        ? "text-[var(--color-warning)] border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)]"
+        : "text-[var(--color-loss)] border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)]";
 
   return (
     <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
@@ -188,7 +188,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-[13px] font-bold text-[var(--text-primary)]">{data.symbol}</span>
           <span className="text-[12px] text-[var(--text-secondary)]">{data.name}</span>
-          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
             {data.frequency_label}
           </span>
           <span className={`inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${scoreTone}`}>
@@ -206,13 +206,13 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
                   search: { symbol: data.symbol, tab: "calc", q: "", preset: "", sort: "yield_pct", dir: "desc", env: "all" },
                 })
               }
-              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              className="ht-pressable inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
             >
               <span>Дивидендный терминал</span>
               <ExternalLink className="size-3" />
             </button>
           ) : (
-            <span className="font-mono text-[10.5px] text-[var(--text-muted)]">{data.yield_valuation_signal}</span>
+            <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">{data.yield_valuation_signal}</span>
           )}
           {onClose ? (
             <button
@@ -220,7 +220,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
               onClick={onClose}
               aria-label="Закрыть карточку дивидендов"
               title="Закрыть (Esc)"
-              className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              className="ht-pressable inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
             >
               <X className="size-3.5" />
             </button>
@@ -229,7 +229,7 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
       </div>
 
       {data.cut_risk ? (
-        <div className="flex items-center gap-2 rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bear-bg)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--bear)]">
+        <div className="flex items-center gap-2 rounded-[4px] border border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--color-loss)]">
           <AlertTriangle className="size-3.5 shrink-0" />
           <span>Dividend Cut Risk: {data.safety_breakdown.cut_risk_reason} (FCF Payout {data.fcf_payout_pct.toFixed(1)}%)</span>
         </div>
@@ -237,39 +237,39 @@ export function DividendDetailCard({ symbol, compact = false, env = "all", onClo
 
       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-8">
         {[
-          { label: "Yield %", val: `${data.yield_pct.toFixed(2)}%`, cls: "text-[var(--bull)]" },
+          { label: "Yield %", val: `${data.yield_pct.toFixed(2)}%`, cls: "text-[var(--color-profit)]" },
           { label: "Годовая выплата", val: formatUsd(data.annual_div_usd), cls: "text-[var(--text-primary)]" },
           { label: "За период", val: formatUsd(data.period_div_usd), cls: "text-[var(--text-primary)]" },
           { label: "EPS Payout", val: `${data.eps_payout_pct.toFixed(1)}%`, cls: "text-[var(--text-primary)]" },
           {
             label: "FCF Payout",
             val: `${data.fcf_payout_pct.toFixed(1)}%`,
-            cls: data.fcf_payout_pct > 90 ? "text-[var(--bear)]" : "text-[var(--text-primary)]",
+            cls: data.fcf_payout_pct > 90 ? "text-[var(--color-loss)]" : "text-[var(--text-primary)]",
           },
-          { label: "Рост 5Y CAGR", val: `${data.cagr_5y_pct >= 0 ? "+" : ""}${data.cagr_5y_pct.toFixed(1)}%`, cls: data.cagr_5y_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]" },
+          { label: "Рост 5Y CAGR", val: `${data.cagr_5y_pct >= 0 ? "+" : ""}${data.cagr_5y_pct.toFixed(1)}%`, cls: data.cagr_5y_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]" },
           { label: "Streak", val: `${data.streak_years} лет`, cls: "text-[var(--text-primary)]" },
           { label: "Net Debt/EBITDA", val: `${data.net_debt_ebitda.toFixed(2)}x`, cls: "text-[var(--text-primary)]" },
         ].map((kpi) => (
-          <div key={kpi.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-2 py-1.5">
-            <div className="text-[10px] text-[var(--text-muted)]">{kpi.label}</div>
+          <div key={kpi.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)]/60 px-2 py-1.5">
+            <div className="text-[10px] text-[var(--text-secondary)]">{kpi.label}</div>
             <div className={`font-mono text-[12px] font-semibold tabular-nums ${kpi.cls}`}>{kpi.val}</div>
           </div>
         ))}
       </div>
 
       <div className={`grid grid-cols-1 gap-2 ${compact ? "lg:grid-cols-1" : "lg:grid-cols-2"}`}>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-2.5">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)]/40 p-2.5">
           <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
             <span>История выплат (15 лет, $/акцию)</span>
-            <span className="font-mono text-[10px] text-[var(--text-muted)]">Ex-Date: {data.ex_date} · Pay: {data.pay_date}</span>
+            <span className="font-mono text-[10px] text-[var(--text-secondary)]">Ex-Date: {data.ex_date} · Pay: {data.pay_date}</span>
           </div>
           <EChartBox option={historyOption} height={compact ? 170 : 210} />
         </div>
         {!compact ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-2.5">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)]/40 p-2.5">
             <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
               <span>Dividend Yield vs Цена (историческая недооценка)</span>
-              <span className="font-mono text-[10px] text-[var(--text-muted)]">Средний Yield: {data.avg_historical_yield_pct.toFixed(2)}%</span>
+              <span className="font-mono text-[10px] text-[var(--text-secondary)]">Средний Yield: {data.avg_historical_yield_pct.toFixed(2)}%</span>
             </div>
             <EChartBox option={yieldVsPriceOption} height={210} />
           </div>

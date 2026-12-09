@@ -1,62 +1,80 @@
-# Huseynovlar Institutional Terminal UI — Component Catalog (Stage 1, v1.3)
+# Huseynovlar Institutional Terminal UI — Component Catalog (v1.0, rev 1.3)
 
 **Canonical Import Path:** `import { ... } from "@/design-system";`  
-**Normative Specification:** [docs/TERMINAL_DESIGN_SYSTEM.md](./TERMINAL_DESIGN_SYSTEM.md) (v1.0, **редакция 1.3**)
+**Normative Specification:** [`docs/TERMINAL_DESIGN_SYSTEM.md`](./TERMINAL_DESIGN_SYSTEM.md) (**v1.0, rev 1.3**)  
+**Verified Reference Templates:** `frontend/src/design-system/examples/ReferenceTemplates.tsx` (8 compilable templates)
 
-> **v1.3 Normative Override:** Прежние размеры элементов управления `36 / 32 / 28 / 24 px` заменены на **`40 / 36 / 32 / 24 px`** (`--control-lg: 40px`, `--control-md: 36px`, `--control-sm: 32px`, `--control-xs: 24px`). Topbar (`44px`), PageHeader (`44px`), PageToolbar (`40px`), Sidebar (`216/48px`, row `32px`), таблицы (`30/24px`) и шрифты остаются без изменений.
+> **v1.3 Normative Scale:** Control & input heights are strictly **`40 / 36 / 32 / 24 px`** (`--control-lg: 40px`, `--control-md: 36px`, `--control-sm: 32px`, `--control-xs: 24px`). Topbar (`44px`), PageHeader (`44px`), PageToolbar (`40px`), Sidebar (`216/48px`, row `32px`), and Table rows (`30px` standard / `24px` compact) remain unchanged.
 
 ---
 
-## 1. Tokens & Theme System
-- **CSS Single Source of Truth:** `frontend/src/styles/tokens.css` (imported first in `frontend/src/styles/styles.css`).
-- **Typed JS/TS Tokens:** `LIGHT_PALETTE`, `DARK_PALETTE`, `GEOMETRY_TOKENS`, `MOTION_DURATION_MS`, `MOTION_EASING`, `MOTION_GEOMETRY`, `contrastRatio` from `@/design-system`.
-- **Fonts:** Local variable `Inter` (`/fonts/inter/font.css`, SIL OFL 1.1) for UI & financial numbers (`.financial-number` / `tabular-nums lining-nums`); `IBM Plex Mono` for technical logs/code only.
+## 1. Tokens & Theme System (`frontend/src/styles/tokens.css`)
+- **Typed Exports (`@/design-system`):** `LIGHT_PALETTE`, `DARK_PALETTE`, `GEOMETRY_TOKENS`, `MOTION_DURATION_MS`, `MOTION_EASING`, `MOTION_GEOMETRY`, `contrastRatio`, `hexToRgb`, `relativeLuminance`.
+- **Fonts:** Local variable `Inter` (`/fonts/inter/font.css`, SIL OFL 1.1) for UI & `.financial-number` (`tabular-nums lining-nums`); `IBM Plex Mono` for technical logs/code only.
 - **Themes:** Light (`#E9EEF5` workspace / `#FFFFFF` surface / `#F1F4F8` toolbar / `#C9D4E2` border), Dark (`#10151D` / `#171E28` / `#202936` / `#303C4C`), System (auto-syncs OS + Tauri + cross-window).
 
-## 2. Motion Foundation (MD §31.1–31.3)
+---
+
+## 2. Motion Foundation (MD §31 — [`docs/MOTION_SYSTEM.md`](./MOTION_SYSTEM.md))
 - **CSS Variables:** `--motion-instant` (0ms), `--motion-micro` (80ms), `--motion-fast` (120ms), `--motion-standard` (160ms), `--motion-panel` (200ms), `--motion-workspace` (240ms), `--motion-price-flash` (300ms); `--ease-standard`, `--ease-enter`, `--ease-exit`, `--ease-layout`.
-- **JS Helpers:** `resolveEffectiveMotionMode`, `getMotionDurationMs`, `applyMotionModeToDom`, `useEffectiveMotionMode`, `useAnimatedPresence`, `getEChartsAnimationOption`.
-- **Rules:** System `prefers-reduced-motion: reduce` overrides `standard`/`fast` to `reduced`; `off` stays `off`. Zero geometry scale on buttons; zero count-up on financial numbers; 0ms on Lock Screen, critical errors, and splitter/chart drag.
+- **JS Helpers (`@/design-system`):** `resolveEffectiveMotionMode`, `getMotionDurationMs`, `applyMotionModeToDom`, `useEffectiveMotionMode`, `useAnimatedPresence`, `getEChartsAnimationOption`.
+
+---
 
 ## 3. UI Primitives (v1.3: 40 / 36 / 32 / 24 px)
-| Component | Key Props | Spec Reference |
+
+| Component | Exact Key Props | Spec Reference |
 |---|---|---|
-| `TerminalButton` | `variant` (`primary\|secondary\|ghost\|destructive\|trading-buy\|trading-sell`), `size` (`lg` 40 / `md` 36 / `sm` 32 / `xs` 24), `loading`, `leftIcon`, `rightIcon` | MD v1.3 §5 (radius 4px) |
-| `IconButton` | `label` (required a11y + tooltip), `icon`, `size` (40/36/32/24 square), `variant`, `active`, `loading` | MD v1.3 §4, §5 |
-| `TerminalInput`, `TerminalNumberInput`, `TerminalSearchInput` | `size` (`lg` 40 / `md` 36 / `sm` 32 / `xs` 24 — matches button height in same row), `invalid`, `suffix` | MD v1.3 §5 |
-| `TerminalCheckbox`, `TerminalSwitch`, `FormField` | 14×14 checkbox (`indeterminate`), 30×16 switch, label + inline error | MD §5 |
-| `PageTabs` | `items`, `value`, `onChange` — Variant A (`control-track` + `surface` active, fits 40px PageToolbar) | MD §6 |
-| `SegmentedControl` | `items`, `value`, `onChange`, `size` (`sm` 32px / `xs` 24px), `equalWidth` — Variant B (primary blue active) | MD v1.3 §6 |
-| `Panel`, `PanelHeader`, `PanelFooter`, `ScrollArea` | `docked` (0px internal radius), 32px header with Focus/Close actions, explicit `scroll-owner` | MD §3, §10, §12 |
-| `StatusIndicator`, `DataSourceStatus` | 6px dot (no pulse), all 11 MD §16 freshness states + source/timestamp | MD §15, §16 |
-| `EmptyState`, `ErrorState`, `StaleState`, `LoadingState` | Local non-blocking states; preserves last known values on stale | MD §15 |
+| `TerminalButton` | `variant` (`primary\|secondary\|ghost\|destructive\|trading-buy\|trading-sell`), `size` (`lg` 40 / `md` 36 / `sm` 32 / `xs` 24), `loading`, `leftIcon`, `rightIcon` | MD v1.3 §5 |
+| `IconButton` | `label` (required a11y + tooltip), `icon`, `size` (`lg\|md\|sm\|xs`), `variant`, `active`, `loading` | MD v1.3 §4, §5 |
+| `TerminalInput`, `TerminalNumberInput`, `TerminalSearchInput` | `size` (`lg` 40 / `md` 36 / `sm` 32 / `xs` 24), `invalid`, `suffix` (`NumberInput`), `value` + `onChange(string)` (`SearchInput`) | MD v1.3 §5 |
+| `TerminalCheckbox`, `TerminalSwitch`, `FormField` | 14×14 checkbox (`indeterminate`), 30×16 switch (`checked`, `onChange`), `FormField` (`label`, `htmlFor`, `error`, `hint`) | MD §5 |
+| `PageTabs` | `items: ReadonlyArray<TabOption>` (`{ id, label, icon?, badge?, disabled? }`), `value`, `onChange` — Variant A (`30px` inside `40px` PageToolbar) | MD §6 |
+| `SegmentedControl` | `items: ReadonlyArray<TabOption>`, `value`, `onChange`, `size` (`sm` 32px / `xs` 24px), `equalWidth` — Variant B | MD v1.3 §6 |
+| `Panel`, `PanelHeader`, `PanelFooter`, `ScrollArea` | `Panel` (`docked`, `padded`, `scrollable`); `PanelHeader` (`title`, `icon`, `meta`, `actions`, `focused`, `onToggleFocus`, `onClose`); `ScrollArea` (`axis`) | MD §3, §10, §12 |
+| `StatusIndicator`, `DataSourceStatus` | 6px dot (zero pulse), 11 MD §16 states (`LIVE`, `DELAYED`, `SNAPSHOT`, `LATEST_RELEASE`, `HISTORICAL`, `DERIVED`, `ESTIMATED`, `STALE`, `UNAVAILABLE`, `MARKET_CLOSED`, `NO_DATA`) | MD §15, §16 |
+| `isLiveDataFresh`, `resolveLiveFreshnessState` | Pure freshness helpers (`DEFAULT_LIVE_FRESHNESS_MS = 30_000`): requires BOTH `connected === true` AND recent `lastUpdatedAt` for `LIVE` | MD §16 |
+| `EmptyState`, `ErrorState`, `StaleState`, `LoadingState` | `StaleState` (`updatedAt`, `onRefresh`, `message`); preserves last known values without fake zeros | MD §15 |
+
+---
 
 ## 4. Financial Components & Formatters
-- **Formatters:** `formatFinancialCurrency`, `formatSignedPnL`, `formatPrice`, `formatPercent`, `formatLots`, `formatVolume`, `formatLatency`, `formatTerminalDate`, `formatTerminalTime`, `MISSING_VALUE` (`"—"`). Missing data NEVER renders as `0.00`.
-- **Display:** `FinancialNumber`, `PriceDisplay` (optional 300ms quote flash), `PnLDisplay` (sign + color).
-- **KPIs:** `MetricGrid` (Variant B — single surface, internal dividers, 11px label, 20px value), `MetricStrip` (Variant C — compact horizontal Topbar/workspace strip).
 
-## 5. Layout Engine & Workspace Manager (Zero Empty Bottom Strips)
-- **Layouts:** `FixedLayout`, `AnalyticsLayout`, `MultiPaneLayout`, `DashboardLayout` — stretch full viewport height down to bottom edge with zero decorative footer/bottom gaps.
-- **StatusBar:** Optional compact functional `StatusBar` (`26px`, within 24–28px standard); returns `null` if empty. Never render non-functional bottom strips.
-- **Controls:** `Splitter` (1px line / 6px hit area, 0ms drag, commit-on-end, double-click reset, keyboard arrows), `WorkspaceToolbar` (40px height with 32px Compact controls: Single/Split/Multi, Focus/Restore, Panel visibility toggles, Named Presets).
-- **State Hook:** `useWorkspaceLayout({ userId, pageKey, windowId }, defaultPanels, defaultMode)` — scoped versioned storage, transient Focus (non-first panel supported without mutating presets), zero auto-added panels on ultrawide.
+- **Formatters:** `formatFinancialCurrency`, `formatSignedPnL`, `formatPrice`, `formatPercent`, `formatLots`, `formatVolume`, `formatLatency`, `formatTerminalDate`, `formatTerminalTime`, `MISSING_VALUE` (`"—"`).
+- **Display:** `FinancialNumber`, `PriceDisplay` (`value`, `precision`, `flash`), `PnLDisplay` (`value`, `currency`).
+- **KPIs:** `MetricGrid` (Variant B — `items`, `columns`), `MetricStrip` (Variant C — compact Topbar/workspace strip).
+
+---
+
+## 5. Layout Engine & Workspace Manager
+
+- **Layouts:** `FixedLayout` (`header`, `kpi`, `toolbar`, `inspector`, `children`), `AnalyticsLayout` (`header`, `tabs`, `filters`, `children`), `MultiPaneLayout` (`header`, `toolbar`, `docked`, `children`), `DashboardLayout` (`header`, `toolbar`, `children`).
+- **StatusBar:** `StatusBar` (`left`, `right` — 26px; returns `null` when empty).
+- **Splitter:** `Splitter` (`orientation`, `value`, `min`, `max`, `defaultSize`, `reverse`, `onResize`, `onCommit`, `onReset`).
+- **WorkspaceToolbar:** `WorkspaceToolbar` (`mode`, `onModeChange`, `panels`, `onTogglePanel`, `focusedPanelId`, `onExitFocus`, `presets`, `activePresetId`, `onSelectPreset`, `onSavePreset`, `onResetLayout`).
+- **State Hook:** `useWorkspaceLayout(scope, defaultPanels, defaultMode)` → `{ state, setMode, togglePanel, commitPanelSize, resetPanelSize, focusPanel, savePreset, selectPreset, deletePreset, resetLayout }`.
+
+---
 
 ## 6. CRUD, Modal & Inspector Patterns
+
 - `useUnsavedChangesGuard(isDirty)` — protects against accidental discard.
-- `RecordModal` — widths `sm` (360) / `md` (480) / `lg` (640) / `xl` (800), 44px header, 56px footer, 16px padding, 6px radius, max 85vh, body-only scroll, Cancel before Primary/Destructive.
-- `RecordInspector` — right docked 360px default (min 280px, max 50vw), resizable via `Splitter`, independent scroll, sticky header.
-- `RecordEditor` — complex multi-section configuration shell with unsaved badge & save/cancel header.
+- `RecordModal` (`open`, `onClose`, `title`, `width: sm|md|lg|xl`, `isDirty`, `submitting`, `serverError`, `onSubmit`).
+- `RecordInspector` (`open`, `onClose`, `title`, right-docked 360px resizable via `Splitter`).
+- `RecordEditor` (`title`, `isDirty`, `onCancel`, `onSave`, `children`).
 
-## 7. Stage 2 Normalized Shell Templates & Legacy Compatibility Adapters
+---
 
-### Migrated Shell Templates (Stage 2)
-- `TerminalPageShell` (`frontend/src/framework/templates/TerminalPageShell.tsx`): backed by `AnalyticsLayout` (default) or `FixedLayout` (`layout="fixed"`) + `PageHeader` Variant A (`toolbar`, `kpi`, `inspector` slots; deprecated `subtitle` ignored per [UI_COPY_STANDARD.md](./UI_COPY_STANDARD.md)).
-- `SettingsPageShell` (`frontend/src/components/core/SettingsPageShell.tsx`): backed by `AnalyticsLayout` / `FixedLayout` + `PageHeader` A.
-- `TerminalWorkspaceShell` (`frontend/src/framework/templates/TerminalWorkspaceShell.tsx`): edge-to-edge full-viewport `MultiPaneLayout` supporting independent left Watchlist pane, right DOM/Tick Tape pane, Bottom Dock, drag-resize handles, and transient Focus Mode without unmounting `mainPane` (`KLineChartPro`).
-- `SegmentedTabs` & `DropSelect` (`@/components/core`): normalized onto Variant A (`--bg-control`/`--bg-surface`/`--border-active`), v1.3 `32px` Compact heights, normative `--motion-*` tokens, and zero button scale-on-press.
+## 7. Shared Core Components & Chart Adapters (Re-exported from `@/design-system`)
 
-### Legacy Compatibility Adapters (Removal Plan in Stage 3)
-The following legacy aliases remain in `tokens.css` / `motion.css` / `styles.css` so any remaining legacy CSS references stay 100% functional until final Stage 3 audit cleanup:
-- CSS vars: `--bg-canvas`, `--bg-panel`, `--bg-elevated`, `--bg-input`, `--border-strong`, `--text-muted`, `--bull`, `--bull-bg`, `--bear`, `--bear-bg`, `--accent-amber`, `--accent-blue`, `--dur-*`, `--ease-pro`.
-- Components: `AnimatedNumber` (immediate tabular display without count-up), `TerminalModal`, `SplitViewInspector` (normalized onto v1.3 tokens & `useAnimatedPresence`).
+- **Core:** `DataTable` (MD §7 `30px` standard / `24px` compact, virtualized for 10k+ rows, `32px` toolbar controls), `PageHeader` (Variant A, 44px), `SegmentedTabs`, `DropSelect`, `ConfirmDialog`, `ContextMenu`, `FreshnessBadge`, `LastUpdatedMeta`, `LivePriceCell`, `TerminalModal`, `SplitViewInspector`, `AssetIcon`, `UserAvatar`, `TableSkeleton`, `TerminalSkeleton`.
+- **Shell Templates:** `TerminalPageShell`, `SettingsPageShell`, `TerminalWorkspaceShell`.
+- **Chart Adapters:** `getChartPalette`, `getEChartsBaseTheme`, `getKLineChartThemeStyles`, `getResolvedThemeMode`.
+
+---
+
+## 8. Stage 3 Legacy CSS Alias Cleanup Status
+
+- **Deleted (0 consumers anywhere):** `--bg-input`, `--bull-bg`, `--bear-bg`, `--dur-press`, `--dur-fast`, `--dur-normal`, `--dur-drawer`, `--dur-exit`, `--dur-flash`.
+- **Feature Code Consumers:** **0** remaining across all routes, framework, and feature components (enforced by `stage3-audit-and-governance.test.ts`).
+- **Shadcn `components/ui/` Compatibility Bridge Only (forbidden in feature code):** `--bg-canvas`, `--bg-panel`, `--bg-elevated`, `--border-strong`, `--text-muted`, `--bull`, `--bear`, `--accent-amber`, `--accent-blue`, `--ease-pro` remain mapped in `tokens.css` solely for untouched shadcn wrappers in `frontend/src/components/ui/`.

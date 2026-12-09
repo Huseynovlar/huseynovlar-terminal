@@ -1,0 +1,80 @@
+# Huseynovlar Terminal — Page, Tab & Window Registry
+
+Authoritative registry of all production routes, secondary Tauri windows, error/auth shells, layout archetypes, scroll owners, RBAC scope, and implementation paths in `frontend/src/routes/`.
+
+**Audit Date:** 2026-12-08 (Stage 3 Verified — 129 `.tsx` route files, 100% covered)  
+**Detailed Stage Coverage & Mutating Actions Delta:** [`docs/ROUTE_COVERAGE_REGISTRY.md`](./ROUTE_COVERAGE_REGISTRY.md)
+
+---
+
+## 1. Document Shells, Auth, Lock & Secondary Windows
+
+| ID | Route / Entry | Implementation Path | Layout Kind | Scroll Owner | Access |
+|---|---|---|---|---|---|
+| `SHELL-ROOT` | Root Document | `frontend/src/routes/__root.tsx` | Document Shell | None (`overflow: hidden`) | Public |
+| `SHELL-MAIN` | Authenticated AppShell | `frontend/src/framework/TerminalShellLayout.tsx` | AppShell (Sidebar 216/48, Topbar 44) | Inner page `scroll-owner` | Authenticated |
+| `SHELL-AUTH-LOGIN` | `/auth/v2/login` | `frontend/src/routes/(main)/auth/v2/login/route.tsx`, `AuthShowcasePanel.tsx` | Auth Shell | Form container | Public |
+| `SHELL-LOCK` | Lock Screen (`Cmd/Ctrl+Shift+L`) | `frontend/src/framework/components/LockScreenOverlay.tsx` | Fullscreen Overlay (0ms unlock) | None | Authenticated (Locked) |
+| `SHELL-UNAUTH` | `/unauthorized` | `frontend/src/routes/(main)/unauthorized.tsx` | Standalone Shell | None | Public |
+| `SHELL-EXTERNAL` | `/` | `frontend/src/routes/(external)/index.tsx` | Redirect | None | Public |
+| `SHELL-DOWNLOAD` | `/download` | `frontend/src/routes/download.tsx` | Standalone | Page | Public |
+| `WIN-PIP` | `/pip` | `frontend/src/routes/pip.tsx` | Secondary Tauri Window | Internal | Authenticated |
+| `WIN-POPOVER` | `/popover` | `frontend/src/routes/popover.tsx` | macOS Tray Popover | Internal | Authenticated |
+| `ERR-NOTFOUND` | 404 | `frontend/src/routes/-components/not-found.tsx` | Error View | None | Any |
+| `ERR-ROOT` | Root Error Boundary | `frontend/src/routes/-components/root-error.tsx` | Error View | Diagnostic `<pre>` | Any |
+
+---
+
+## 2. Primary Terminal Routes (`/(main)/_terminal/*`)
+
+| ID | Route | Implementation Path | Layout Kind | Scroll Owner | Permissions |
+|---|---|---|---|---|---|
+| `PG-DASHBOARD` | `/dashboard` | `frontend/src/routes/(main)/dashboard/index.tsx`, `home/index.tsx` | `DashboardLayout` | Widget grid `ScrollArea` | All Authenticated |
+| `PG-PORTFOLIO` | `/portfolio` | `frontend/src/routes/(main)/_terminal/portfolio.index.tsx` → `dashboard/hubs/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + `DataTable` | All Authenticated |
+| `PG-PORTFOLIO-CODE` | `/portfolio/$code` | `frontend/src/routes/(main)/_terminal/portfolio.$code.tsx` (`AssetTerminalView.tsx`) | `MultiPaneLayout` (`TerminalWorkspaceShell`) | Independent Watchlist / DOM / Tape / Dock | All Authenticated |
+| `PG-ACCOUNTS` | `/accounts` | `frontend/src/routes/(main)/_terminal/accounts.tsx` → `dashboard/accounts/index.tsx` | `FixedLayout` | `DataTable` + Inspector | View: All / Mutate: Operator+ |
+| `PG-ROBOTS` | `/robots` | `frontend/src/routes/(main)/_terminal/robots.tsx` → `dashboard/robots/index.tsx` | `FixedLayout` | `DataTable` + Inspector | View: All / Kill Switch: Operator+ (2FA) |
+| `PG-JOURNAL` | `/journal` | `frontend/src/routes/(main)/_terminal/journal.tsx` → `dashboard/journal/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + `DataTable` | All Authenticated |
+| `PG-TREASURY` | `/treasury` | `frontend/src/routes/(main)/_terminal/treasury.tsx` → `dashboard/treasury/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + `DataTable` | View: All / Mutate: Operator+ |
+| `PG-ANALYTICS` | `/analytics` | `frontend/src/routes/(main)/_terminal/analytics.tsx` → `dashboard/analytics/route.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
+| `PG-DIVIDENDS` | `/dividends` | `frontend/src/routes/(main)/_terminal/dividends.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
+| `PG-BRIEFS` | `/briefs` | `frontend/src/routes/(main)/_terminal/briefs.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
+| `PG-ALERTS` | `/alerts` | `frontend/src/routes/(main)/_terminal/alerts.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + `DataTable` | All Authenticated |
+| `PG-CALCULATORS` | `/calculators` | `frontend/src/routes/(main)/_terminal/calculators.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
+| `PG-CONSOLE` | `/console` | `frontend/src/routes/(main)/_terminal/console.tsx` | `FixedLayout` | Output `scroll-owner` | All Authenticated |
+| `PG-RES-MARKETS` | `/research/markets` | `frontend/src/routes/(main)/_terminal/research.markets.tsx` | `AnalyticsLayout` | Table + Inspector | All Authenticated |
+| `PG-RES-LISTS` | `/research/lists` | `frontend/src/routes/(main)/_terminal/research.lists.tsx` | `AnalyticsLayout` | Table + Inspector | All Authenticated |
+| `PG-MARKETS` | `/markets` | `frontend/src/routes/(main)/_terminal/markets.index.tsx` → `dashboard/tickers/index.tsx` | `AnalyticsLayout` | Table rows | All Authenticated |
+| `PG-ASSET-TERM` | `/markets/$symbol`, `/asset/$symbol`, `/assets/$symbol` | `AssetTerminalView.tsx`, `KLineChartPro.tsx`, `OrderBookAndTicks.tsx` | `MultiPaneLayout` (`TerminalWorkspaceShell`) | Independent Watchlist / DOM / Tape / Dock | All Authenticated |
+| `PG-MULTICHART` | `/multichart` | `frontend/src/routes/(main)/_terminal/multichart.tsx` → `dashboard/multichart/index.tsx` | `MultiPaneLayout` | Chart panes | All Authenticated |
+| `PG-HEATMAP` | `/heatmap` | `frontend/src/routes/(main)/_terminal/heatmap.tsx` → `dashboard/treemap/route.tsx` | `FixedLayout` | Treemap canvas fills viewport | All Authenticated |
+| `PG-STAT-ARB` | `/stat-arb` | `frontend/src/routes/(main)/_terminal/stat-arb.tsx` → `dashboard/stat-arb/index.tsx` | `AnalyticsLayout` | Linked panes | All Authenticated |
+| `PG-DIVERSIF` | `/diversification` | `frontend/src/routes/(main)/_terminal/diversification.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
+| `PG-OPTIONS` | `/options` | `frontend/src/routes/(main)/_terminal/options.tsx` | `AnalyticsLayout` | Chain rows / Surface | All Authenticated |
+| `PG-SEASONALITY` | `/seasonality` | `frontend/src/routes/(main)/_terminal/seasonality.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
+| `PG-ONCHAIN` | `/onchain` | `frontend/src/routes/(main)/_terminal/onchain.tsx` → `dashboard/derivatives/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
+| `PG-VALUATION` | `/valuation` | `frontend/src/routes/(main)/_terminal/valuation.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
+| `PG-COMMODITIES` | `/commodities` | `frontend/src/routes/(main)/_terminal/commodities.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
+| `PG-MACRO` | `/macro` | `frontend/src/routes/(main)/_terminal/macro.tsx` → `dashboard/macro/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
+| `PG-OWNERSHIP` | `/ownership` | `frontend/src/routes/(main)/_terminal/ownership.tsx` → `dashboard/ownership/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` | All Authenticated |
+| `PG-BMAP` | `/bmap` | `frontend/src/routes/(main)/_terminal/bmap.tsx` → `dashboard/global-map/index.tsx` | `MultiPaneLayout` | MapLibre canvas + Inspector | All Authenticated |
+| `PG-CALENDARS` | `/calendars` | `frontend/src/routes/(main)/_terminal/calendars.tsx` → `dashboard/calendar/index.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + `DataTable` | All Authenticated |
+| `PG-NEWS` | `/news` | `frontend/src/routes/(main)/_terminal/news.tsx` → `dashboard/news/index.tsx` | `FixedLayout` | List + Article Inspector | All Authenticated |
+| `PG-INFRA` | `/infrastructure` | `frontend/src/routes/(main)/_terminal/infrastructure.tsx` → `dashboard/infrastructure/route.tsx` | `AnalyticsLayout` | Inner `ScrollArea` + logs | Operator / Admin |
+| `PG-SETTINGS` | `/settings`, `/settings/errors`, `/settings/about` | `frontend/src/routes/(main)/_terminal/settings.*.tsx`, `dashboard/settings/index.tsx` | `AnalyticsLayout` (`SettingsPageShell`) | Inner `ScrollArea` | All Authenticated |
+
+---
+
+## 3. Direct, Role-Specific & Sub-Entity Routes (`/(main)/dashboard/*`)
+
+| Route Group | Paths | Implementation Directory | Access |
+|---|---|---|---|
+| **Accounts Sub-Routes** | `/dashboard/accounts/new`, `/$accountId`, `/$accountId/edit` | `frontend/src/routes/(main)/dashboard/accounts/` | Operator / Admin |
+| **Robots Sub-Routes** | `/dashboard/robots/new`, `/$robotId`, `/$robotId/edit` | `frontend/src/routes/(main)/dashboard/robots/` | Operator / Admin |
+| **Containers Ops** | `/dashboard/containers`, `/new`, `/$containerId`, `/edit` | `frontend/src/routes/(main)/dashboard/containers/` | Operator / Admin |
+| **Treasury Sub-Routes** | `/dashboard/treasury/new`, `/$opId`, `/$opId/edit` | `frontend/src/routes/(main)/dashboard/treasury/` | Operator / Admin |
+| **Users & Roles (RBAC)** | `/dashboard/users/*`, `/dashboard/roles` | `frontend/src/routes/(main)/dashboard/users/`, `roles/` | Admin |
+| **Profile, Security & Audit** | `/dashboard/profile`, `/profiles/*`, `/security`, `/sessions/*`, `/login-history/*`, `/audit/*` | `frontend/src/routes/(main)/dashboard/` | Self / Admin (Audit) |
+| **Preferences, Hotkeys & Setup** | `/dashboard/preferences`, `/hotkeys`, `/setup` | `frontend/src/routes/(main)/dashboard/` | Authenticated / Operator |
+| **Wiki & News Sources** | `/dashboard/wiki/*`, `/dashboard/news/sources/*`, `/dashboard/news/$newsId` | `frontend/src/routes/(main)/dashboard/wiki/`, `news/` | Authenticated / Operator |
+| **Hubs & Misc Redirects** | `/dashboard/hubs/*`, `/calendar/$eventId`, `/tickers/$symbol`, `/explorer`, `/chat`, `/crypto`, `/finance`, `/academy`, `/default`, `/$` | `frontend/src/routes/(main)/dashboard/` | Authenticated |

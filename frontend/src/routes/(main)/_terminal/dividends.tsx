@@ -442,7 +442,7 @@ function DividendsPage() {
             <span className="font-mono text-[12px] font-bold text-[var(--text-primary)]">{r.symbol}</span>
             <span className="truncate text-[11px] text-[var(--text-secondary)]">{r.name}</span>
             {r.in_portfolio ? (
-              <span className="rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] px-1 font-mono text-[9px] text-[var(--accent-blue)]">
+              <span className="rounded-[2px] border border-[var(--color-primary)]/40 bg-[var(--bg-toolbar)] px-1 font-mono text-[9px] text-[var(--color-primary)]">
                 Портфель
               </span>
             ) : null}
@@ -466,7 +466,7 @@ function DividendsPage() {
         sortable: true,
         sortField: "yield_pct",
         render: (r) => (
-          <span className="font-mono font-semibold text-[var(--bull)] tabular-nums">{r.yield_pct.toFixed(2)}%</span>
+          <span className="font-mono font-semibold text-[var(--color-profit)] tabular-nums">{r.yield_pct.toFixed(2)}%</span>
         ),
       },
       {
@@ -493,7 +493,7 @@ function DividendsPage() {
         sortable: true,
         sortField: "frequency",
         render: (r) => (
-          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-secondary)]">
+          <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-secondary)]">
             {r.frequency_label}
           </span>
         ),
@@ -515,7 +515,7 @@ function DividendsPage() {
         sortable: true,
         sortField: "fcf_payout_pct",
         render: (r) => (
-          <span className={`font-mono tabular-nums ${r.fcf_payout_pct > 90 ? "font-semibold text-[var(--bear)]" : ""}`}>
+          <span className={`font-mono tabular-nums ${r.fcf_payout_pct > 90 ? "font-semibold text-[var(--color-loss)]" : ""}`}>
             {r.fcf_payout_pct.toFixed(1)}%
           </span>
         ),
@@ -528,7 +528,7 @@ function DividendsPage() {
         sortable: true,
         sortField: "cagr_5y_pct",
         render: (r) => (
-          <span className={`font-mono tabular-nums ${r.cagr_5y_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+          <span className={`font-mono tabular-nums ${r.cagr_5y_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
             {r.cagr_5y_pct >= 0 ? "+" : ""}
             {r.cagr_5y_pct.toFixed(1)}%
           </span>
@@ -554,10 +554,10 @@ function DividendsPage() {
           <span
             className={`inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums ${
               r.safety_score >= 80
-                ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+                ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
                 : r.safety_score >= 60
-                  ? "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                  : "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+                  ? "border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)] text-[var(--color-warning)]"
+                  : "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
             }`}
           >
             {r.cut_risk ? <AlertTriangle className="size-3" /> : <ShieldCheck className="size-3" />}
@@ -632,10 +632,10 @@ function DividendsPage() {
               type="button"
               disabled={pdfBusy}
               onClick={() => void handleDownloadPdf()}
-              className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-55"
+              className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] disabled:opacity-55"
               title="Скачать многостраничный дивидендный план PDF (⌘P)"
             >
-              <Download className="size-3.5 text-[var(--accent-blue)]" />
+              <Download className="size-3.5 text-[var(--color-primary)]" />
               <span>PDF план (⌘P)</span>
             </button>
           </div>
@@ -643,7 +643,7 @@ function DividendsPage() {
       />
 
       {/* Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-1">
           {[
             { id: "screener" as const, label: "Скринер «Кто сколько платит»", icon: TrendingUp },
@@ -658,10 +658,10 @@ function DividendsPage() {
                 key={t.id}
                 type="button"
                 onClick={() => updateSearch({ tab: t.id })}
-                className={`ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11.5px] font-medium ${
+                className={`ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border px-2.5 text-[11.5px] font-medium ${
                   active
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                    : "border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                    : "border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Icon className="size-3.5" />
@@ -671,10 +671,10 @@ function DividendsPage() {
           })}
         </div>
         {screener ? (
-          <div className="flex items-center gap-3 font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+          <div className="flex items-center gap-3 font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
             <span>Monthly: <b className="text-[var(--text-primary)]">{screener.summary.monthly_count}</b></span>
-            <span>Ex-Date ≤7д: <b className="text-[var(--accent-amber)]">{screener.summary.upcoming_7d_count}</b></span>
-            <span>Cut Risk: <b className="text-[var(--bear)]">{screener.summary.cut_risk_count}</b></span>
+            <span>Ex-Date ≤7д: <b className="text-[var(--color-warning)]">{screener.summary.upcoming_7d_count}</b></span>
+            <span>Cut Risk: <b className="text-[var(--color-loss)]">{screener.summary.cut_risk_count}</b></span>
           </div>
         ) : null}
       </div>
@@ -683,7 +683,7 @@ function DividendsPage() {
       {activeTab === "screener" ? (
         <div className="space-y-2">
           {/* Presets & Filters */}
-          <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+          <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
             <div className="flex flex-wrap items-center gap-1">
               {PRESETS.map((p) => (
                 <button
@@ -692,8 +692,8 @@ function DividendsPage() {
                   onClick={() => updateSearch({ preset: p.id })}
                   className={`ht-pressable h-6 rounded-[4px] border px-2 text-[11px] font-medium ${
                     search.preset === p.id
-                      ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {p.label}
@@ -712,12 +712,12 @@ function DividendsPage() {
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <div className="relative min-w-[200px] flex-1">
-                      <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                      <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
                       <input
                         value={search.q}
                         onChange={(e) => updateSearch({ q: e.target.value })}
                         placeholder="Поиск тикера, компании, сектора…"
-                        className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                        className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-7 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                       />
                     </div>
 
@@ -727,7 +727,7 @@ function DividendsPage() {
                       value={minYield}
                       onChange={(e) => setMinYield(e.target.value)}
                       placeholder="Доходность от %"
-                      className="h-7 w-32 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                      className="h-[var(--control-sm)] w-32 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                     />
 
                     <div className="w-40">
@@ -743,12 +743,12 @@ function DividendsPage() {
                       />
                     </div>
 
-                    <label className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] text-[var(--text-secondary)]">
+                    <label className="inline-flex h-[var(--control-sm)] cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] text-[var(--text-secondary)]">
                       <input
                         type="checkbox"
                         checked={portfolioOnly}
                         onChange={(e) => setPortfolioOnly(e.target.checked)}
-                        className="accent-[var(--accent-blue)]"
+                        className="accent-[var(--color-primary)]"
                       />
                       <span className="truncate">Мой портфель</span>
                     </label>
@@ -756,10 +756,10 @@ function DividendsPage() {
                     <button
                       type="button"
                       onClick={() => setFiltersOpen((o) => !o)}
-                      className={`ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
+                      className={`ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
                         filtersOpen || rareFilterCount > 0
-                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       <Filter className="size-3" />
@@ -769,7 +769,7 @@ function DividendsPage() {
 
                   <div className="ht-accordion" data-open={filtersOpen ? "true" : "false"}>
                     <div className="ht-accordion-inner">
-                      <div className="grid grid-cols-2 gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 sm:grid-cols-3 lg:grid-cols-6">
+                      <div className="grid grid-cols-2 gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 sm:grid-cols-3 lg:grid-cols-6">
                         <DropSelect
                           value={assetType}
                           onValueChange={setAssetType}
@@ -806,7 +806,7 @@ function DividendsPage() {
                           value={maxPayout}
                           onChange={(e) => setMaxPayout(e.target.value)}
                           placeholder="Макс. FCF Pay %"
-                          className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                          className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                         />
 
                         <input
@@ -815,7 +815,7 @@ function DividendsPage() {
                           value={minStreak}
                           onChange={(e) => setMinStreak(e.target.value)}
                           placeholder="Мин. лет роста"
-                          className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                          className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                         />
 
                         <button
@@ -828,7 +828,7 @@ function DividendsPage() {
                             setMaxPayout("");
                             setMinStreak("");
                           }}
-                          className="ht-pressable h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                          className="ht-pressable h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
                         >
                           Сбросить фильтры
                         </button>
@@ -841,7 +841,7 @@ function DividendsPage() {
           </div>
 
           {portfolioOnly && !loadingScreener && (screener?.items ?? []).length === 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2.5 text-[11.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-[11.5px]">
               <span className="text-[var(--text-secondary)]">
                 В вашем портфеле пока нет дивидендных акций или ETF. Подключите брокерский счёт или добавьте активы в портфель.
               </span>
@@ -849,14 +849,14 @@ function DividendsPage() {
                 <button
                   type="button"
                   onClick={() => void navigate({ to: "/accounts" as never })}
-                  className="ht-pressable h-7 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                  className="ht-pressable h-[var(--control-sm)] rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
                 >
                   + Подключить счёт
                 </button>
                 <button
                   type="button"
                   onClick={() => void navigate({ to: "/portfolio" as never })}
-                  className="ht-pressable h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                  className="ht-pressable h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                 >
                   + Добавить акции
                 </button>
@@ -892,8 +892,8 @@ function DividendsPage() {
             maxHeight={430}
             rowClassName={(row) =>
               row.symbol === search.symbol
-                ? "group cursor-pointer bg-[var(--bg-elevated)]/80 hover:bg-[var(--bg-elevated)]"
-                : "group cursor-pointer hover:bg-[var(--bg-elevated)]"
+                ? "group cursor-pointer bg-[var(--bg-toolbar)]/80 hover:bg-[var(--bg-toolbar)]"
+                : "group cursor-pointer hover:bg-[var(--bg-toolbar)]"
             }
             onRowClick={(row) => {
               updateSearch({ symbol: row.symbol });
@@ -923,7 +923,7 @@ function DividendsPage() {
       {/* TAB 2: LIVE AUTO-CALC (MODE A) */}
       {activeTab === "calc" ? (
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-          <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-4">
+          <div className="space-y-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-4">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
               <span className="text-[12px] font-semibold text-[var(--text-primary)]">Режим А — «Сколько я получу?»</span>
               <button
@@ -933,14 +933,14 @@ function DividendsPage() {
                   setCalcSymbols(pSyms.length > 0 ? pSyms : ["SCHD", "O", "KO", "JNJ", "JEPI"]);
                   notify.info("Портфель подставлен", "Расчёт обновлён мгновенно");
                 }}
-                className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                className="ht-pressable rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--color-primary)] hover:border-[var(--color-primary)]"
               >
                 Мой портфель
               </button>
             </div>
 
             <div>
-              <div className="mb-1 text-[10.5px] text-[var(--text-muted)]">Выбранные тикеры (клик для переключения)</div>
+              <div className="mb-1 text-[10.5px] text-[var(--text-secondary)]">Выбранные тикеры (клик для переключения)</div>
               <div className="flex flex-wrap gap-1">
                 {["SCHD", "O", "JEPI", "JEPQ", "KO", "JNJ", "PG", "MAIN", "VYM", "ABBV"].map((sym) => {
                   const on = calcSymbols.includes(sym);
@@ -955,8 +955,8 @@ function DividendsPage() {
                       }
                       className={`ht-pressable rounded-[2px] border px-1.5 py-0.5 font-mono text-[10.5px] ${
                         on
-                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                          ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                       }`}
                     >
                       {sym}
@@ -968,27 +968,27 @@ function DividendsPage() {
 
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-0.5">
-                <span className="text-[10.5px] text-[var(--text-muted)]">Сумма инвестиции ($)</span>
+                <span className="text-[10.5px] text-[var(--text-secondary)]">Сумма инвестиции ($)</span>
                 <input
                   type="number"
                   value={calcInvestment}
                   onChange={(e) => setCalcInvestment(Math.max(100, Number(e.target.value) || 0))}
-                  className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)] tabular-nums"
+                  className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)] tabular-nums"
                 />
               </label>
               <label className="space-y-0.5">
-                <span className="text-[10.5px] text-[var(--text-muted)]">Пополнение ($/мес)</span>
+                <span className="text-[10.5px] text-[var(--text-secondary)]">Пополнение ($/мес)</span>
                 <input
                   type="number"
                   value={calcMonthlyAdd}
                   onChange={(e) => setCalcMonthlyAdd(Math.max(0, Number(e.target.value) || 0))}
-                  className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)] tabular-nums"
+                  className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)] tabular-nums"
                 />
               </label>
             </div>
 
             <div className="space-y-1">
-              <div className="flex items-center justify-between text-[10.5px] text-[var(--text-muted)]">
+              <div className="flex items-center justify-between text-[10.5px] text-[var(--text-secondary)]">
                 <span>Налог на дивиденды (Withholding Tax)</span>
                 <span className="font-mono font-semibold text-[var(--text-primary)]">{calcTaxPct}%</span>
               </div>
@@ -1000,8 +1000,8 @@ function DividendsPage() {
                     onClick={() => setCalcTaxPct(t)}
                     className={`ht-pressable h-6 flex-1 rounded-[4px] border font-mono text-[10.5px] ${
                       calcTaxPct === t
-                        ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                        ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                     }`}
                   >
                     {t}%
@@ -1013,14 +1013,14 @@ function DividendsPage() {
                   max={50}
                   value={calcTaxPct}
                   onChange={(e) => setCalcTaxPct(Math.max(0, Math.min(50, Number(e.target.value) || 0)))}
-                  className="h-6 w-14 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 font-mono text-[11px] text-[var(--text-primary)]"
+                  className="h-6 w-14 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 font-mono text-[11px] text-[var(--text-primary)]"
                 />
               </div>
             </div>
 
             <div className="space-y-2">
               <label className="block space-y-0.5">
-                <div className="flex justify-between text-[10.5px] text-[var(--text-muted)]">
+                <div className="flex justify-between text-[10.5px] text-[var(--text-secondary)]">
                   <span>Рост дивидендов (CAGR %/год)</span>
                   <span className="font-mono text-[var(--text-primary)]">{calcDivGrowthPct.toFixed(1)}%</span>
                 </div>
@@ -1031,11 +1031,11 @@ function DividendsPage() {
                   step={0.5}
                   value={calcDivGrowthPct}
                   onChange={(e) => setCalcDivGrowthPct(Number(e.target.value))}
-                  className="w-full accent-[var(--accent-blue)]"
+                  className="w-full accent-[var(--color-primary)]"
                 />
               </label>
               <label className="block space-y-0.5">
-                <div className="flex justify-between text-[10.5px] text-[var(--text-muted)]">
+                <div className="flex justify-between text-[10.5px] text-[var(--text-secondary)]">
                   <span>Рост цены акции (%/год)</span>
                   <span className="font-mono text-[var(--text-primary)]">{calcPriceGrowthPct.toFixed(1)}%</span>
                 </div>
@@ -1046,11 +1046,11 @@ function DividendsPage() {
                   step={0.5}
                   value={calcPriceGrowthPct}
                   onChange={(e) => setCalcPriceGrowthPct(Number(e.target.value))}
-                  className="w-full accent-[var(--accent-blue)]"
+                  className="w-full accent-[var(--color-primary)]"
                 />
               </label>
               <label className="block space-y-0.5">
-                <div className="flex justify-between text-[10.5px] text-[var(--text-muted)]">
+                <div className="flex justify-between text-[10.5px] text-[var(--text-secondary)]">
                   <span>Горизонт инвестирования</span>
                   <span className="font-mono text-[var(--text-primary)]">{calcYears} лет</span>
                 </div>
@@ -1061,18 +1061,18 @@ function DividendsPage() {
                   step={1}
                   value={calcYears}
                   onChange={(e) => setCalcYears(Number(e.target.value))}
-                  className="w-full accent-[var(--accent-blue)]"
+                  className="w-full accent-[var(--color-primary)]"
                 />
               </label>
             </div>
 
-            <label className="flex cursor-pointer items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
+            <label className="flex cursor-pointer items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 py-2">
               <span className="text-[11.5px] font-medium text-[var(--text-primary)]">DRIP (Реинвестировать дивиденды)</span>
               <input
                 type="checkbox"
                 checked={calcDrip}
                 onChange={(e) => setCalcDrip(e.target.checked)}
-                className="size-4 accent-[var(--bull)]"
+                className="size-4 accent-[var(--color-profit)]"
               />
             </label>
           </div>
@@ -1085,35 +1085,35 @@ function DividendsPage() {
                 { label: "В квартал (чистыми)", val: formatUsd(liveCalc.quarterlyNetNow), sub: `Yield: ${liveCalc.blendedYieldPct.toFixed(2)}%` },
                 { label: "В год (чистыми)", val: formatUsd(liveCalc.annualNetNow), sub: `До налога: ${formatUsd(liveCalc.annualGrossNow)}` },
               ].map((k) => (
-                <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                  <div className="text-[10.5px] text-[var(--text-muted)]">{k.label}</div>
-                  <div className="mt-0.5 font-mono text-[15px] font-bold text-[var(--bull)] tabular-nums">{k.val}</div>
-                  <div className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">{k.sub}</div>
+                <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                  <div className="text-[10.5px] text-[var(--text-secondary)]">{k.label}</div>
+                  <div className="mt-0.5 font-mono text-[15px] font-bold text-[var(--color-profit)] tabular-nums">{k.val}</div>
+                  <div className="font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">{k.sub}</div>
                 </div>
               ))}
             </div>
 
             <div className="grid grid-cols-3 gap-1.5">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10.5px] text-[var(--text-muted)]">Итоговый капитал ({calcYears} лет)</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10.5px] text-[var(--text-secondary)]">Итоговый капитал ({calcYears} лет)</div>
                 <div className="font-mono text-[15px] font-bold text-[var(--text-primary)] tabular-nums">{formatUsd(liveCalc.finalCap)}</div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10.5px] text-[var(--text-muted)]">Yield on Cost (YoC)</div>
-                <div className="font-mono text-[15px] font-bold text-[var(--accent-blue)] tabular-nums">{liveCalc.yocPct.toFixed(2)}%</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10.5px] text-[var(--text-secondary)]">Yield on Cost (YoC)</div>
+                <div className="font-mono text-[15px] font-bold text-[var(--color-primary)] tabular-nums">{liveCalc.yocPct.toFixed(2)}%</div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10.5px] text-[var(--text-muted)]">Эффект DRIP за {calcYears} лет</div>
-                <div className="font-mono text-[15px] font-bold text-[var(--bull)] tabular-nums">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10.5px] text-[var(--text-secondary)]">Эффект DRIP за {calcYears} лет</div>
+                <div className="font-mono text-[15px] font-bold text-[var(--color-profit)] tabular-nums">
                   +{formatUsd(Math.max(0, liveCalc.finalCap - liveCalc.finalNoDripCap))}
                 </div>
               </div>
             </div>
 
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
               <div className="mb-1 flex items-center justify-between text-[11.5px] font-semibold text-[var(--text-primary)]">
                 <span>Сравнение роста капитала: DRIP Вкл vs DRIP Выкл ($)</span>
-                <span className="font-mono text-[10.5px] text-[var(--text-muted)]">Корзина: {calcSymbols.join(", ")}</span>
+                <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">Корзина: {calcSymbols.join(", ")}</span>
               </div>
               <EChartBox option={liveCalc.chartOption} height={270} />
             </div>
@@ -1124,30 +1124,30 @@ function DividendsPage() {
       {/* TAB 3: REVERSE GOAL PLANNER (MODE B) */}
       {activeTab === "goal" ? (
         <div className="space-y-2">
-          <div className="grid grid-cols-1 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 md:grid-cols-4">
             <label className="space-y-1">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Целевой доход ($ / мес чистыми)</span>
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Целевой доход ($ / мес чистыми)</span>
               <input
                 type="number"
                 step={100}
                 value={goalMonthlyNet}
                 onChange={(e) => setGoalMonthlyNet(Math.max(50, Number(e.target.value) || 0))}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[13px] font-semibold text-[var(--text-primary)] tabular-nums"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-[13px] font-semibold text-[var(--text-primary)] tabular-nums"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Налог на дивиденды (%)</span>
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Налог на дивиденды (%)</span>
               <input
                 type="number"
                 min={0}
                 max={50}
                 value={goalTaxPct}
                 onChange={(e) => setGoalTaxPct(Math.max(0, Math.min(50, Number(e.target.value) || 0)))}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[13px] text-[var(--text-primary)] tabular-nums"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-[13px] text-[var(--text-primary)] tabular-nums"
               />
             </label>
             <div className="space-y-1 md:col-span-2">
-              <span className="text-[10.5px] text-[var(--text-muted)]">Профиль риска корзины (равномерные выплаты 12/12 мес.)</span>
+              <span className="text-[10.5px] text-[var(--text-secondary)]">Профиль риска корзины (равномерные выплаты 12/12 мес.)</span>
               <div className="flex gap-1.5">
                 {[
                   { id: "conservative" as const, label: "Консервативный Aristocrats" },
@@ -1160,8 +1160,8 @@ function DividendsPage() {
                     onClick={() => setGoalProfile(p.id)}
                     className={`ht-pressable h-8 flex-1 rounded-[4px] border px-2 text-[11px] font-medium ${
                       goalProfile === p.id
-                        ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                        ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                     }`}
                   >
                     {p.label}
@@ -1176,26 +1176,26 @@ function DividendsPage() {
           ) : (
             <div className="space-y-2">
               <div className="grid grid-cols-2 gap-1.5 lg:grid-cols-4">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                  <div className="text-[10.5px] text-[var(--text-muted)]">Требуемый капитал (корзина)</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                  <div className="text-[10.5px] text-[var(--text-secondary)]">Требуемый капитал (корзина)</div>
                   <div className="font-mono text-[16px] font-bold text-[var(--text-primary)] tabular-nums">
                     {formatUsd(goalData.required_capital_usd)}
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                  <div className="text-[10.5px] text-[var(--text-muted)]">Средняя доходность корзины</div>
-                  <div className="font-mono text-[16px] font-bold text-[var(--bull)] tabular-nums">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                  <div className="text-[10.5px] text-[var(--text-secondary)]">Средняя доходность корзины</div>
+                  <div className="font-mono text-[16px] font-bold text-[var(--color-profit)] tabular-nums">
                     {goalData.blended_yield_pct.toFixed(2)}%
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                  <div className="text-[10.5px] text-[var(--text-muted)]">Покрытие месяцев выплат</div>
-                  <div className="font-mono text-[16px] font-bold text-[var(--accent-blue)] tabular-nums">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                  <div className="text-[10.5px] text-[var(--text-secondary)]">Покрытие месяцев выплат</div>
+                  <div className="font-mono text-[16px] font-bold text-[var(--color-primary)] tabular-nums">
                     {goalData.covered_months} / 12 месяцев
                   </div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                  <div className="text-[10.5px] text-[var(--text-muted)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                  <div className="text-[10.5px] text-[var(--text-secondary)]">
                     Если только {goalData.single_ticker?.symbol ?? search.symbol}
                   </div>
                   <div className="font-mono text-[14px] font-semibold text-[var(--text-primary)] tabular-nums">
@@ -1205,7 +1205,7 @@ function DividendsPage() {
               </div>
 
               <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
                   <div className="mb-1 text-[11.5px] font-semibold text-[var(--text-primary)]">
                     Распределение чистых выплат по месяцам ($/мес)
                   </div>
@@ -1227,7 +1227,7 @@ function DividendsPage() {
                   />
                 </div>
 
-                <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
+                <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-7">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-[11.5px] font-semibold text-[var(--text-primary)]">
                       Готовая диверсифицированная корзина ({goalData.basket.length} бумаг)
@@ -1239,7 +1239,7 @@ function DividendsPage() {
                         setCalcInvestment(Math.round(goalData.required_capital_usd));
                         updateSearch({ tab: "calc" });
                       }}
-                      className="ht-pressable rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 py-1 text-[11px] font-medium text-white"
+                      className="ht-pressable rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 py-1 text-[11px] font-medium text-white"
                     >
                       Перенести в DRIP калькулятор
                     </button>
@@ -1303,7 +1303,7 @@ function DividendsPage() {
                         numeric: true,
                         sortable: true,
                         sortValue: (b) => b.yield_pct,
-                        render: (b) => <span className="font-mono text-[var(--bull)] tabular-nums">{b.yield_pct.toFixed(2)}%</span>,
+                        render: (b) => <span className="font-mono text-[var(--color-profit)] tabular-nums">{b.yield_pct.toFixed(2)}%</span>,
                       },
                       {
                         id: "annual_net_usd",
@@ -1336,10 +1336,10 @@ function DividendsPage() {
       {activeTab === "calendar" ? (
         <div className="space-y-2">
           {/* Calendar Source Switcher */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-[var(--text-muted)]">Источник календаря:</span>
-              <div className="inline-flex flex-wrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+              <span className="text-[11px] font-medium text-[var(--text-secondary)]">Источник календаря:</span>
+              <div className="inline-flex flex-wrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5">
                 {(
                   [
                     { id: "portfolio", label: "Мой портфель" },
@@ -1354,7 +1354,7 @@ function DividendsPage() {
                     onClick={() => setCalendarSource(src.id)}
                     className={`ht-pressable rounded-[3px] px-2.5 py-1 text-[11px] font-medium transition-colors ${
                       calendarSource === src.id
-                        ? "bg-[var(--accent-blue)] text-white"
+                        ? "bg-[var(--color-primary)] text-white"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -1366,7 +1366,7 @@ function DividendsPage() {
 
             {calendarSource === "selected" ? (
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-[var(--text-muted)]">Тикер:</span>
+                <span className="text-[11px] text-[var(--text-secondary)]">Тикер:</span>
                 <div className="w-40">
                   <DropSelect
                     value={search.symbol || "SCHD"}
@@ -1393,12 +1393,12 @@ function DividendsPage() {
             <TerminalSkeleton className="h-72 w-full" />
           ) : (
             <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-6">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-6">
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
                   <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                     Помесячный календарь выплат (Янв–Дек, $)
                   </span>
-                  <span className="font-mono text-[11px] text-[var(--bull)] tabular-nums">
+                  <span className="font-mono text-[11px] text-[var(--color-profit)] tabular-nums">
                     Чистыми/год: {formatUsd(calendarData.total_annual_net_usd)} (ср. {formatUsd(calendarData.avg_monthly_net_usd)}/мес)
                   </span>
                 </div>
@@ -1428,12 +1428,12 @@ function DividendsPage() {
                 />
               </div>
 
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-6">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-6">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                     Ближайшие выплаты (Ex-Date / Pay-Date)
                   </span>
-                  <span className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                  <span className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
                     {calendarData.upcoming.length} бумаг
                   </span>
                 </div>
@@ -1455,7 +1455,7 @@ function DividendsPage() {
                         <div className="flex items-center gap-1.5">
                           <AssetIcon symbol={u.symbol} size={15} />
                           <span className="font-mono font-bold text-[var(--text-primary)]">{u.symbol}</span>
-                          <span className="max-w-[120px] truncate text-[10.5px] text-[var(--text-muted)]">{u.name}</span>
+                          <span className="max-w-[120px] truncate text-[10.5px] text-[var(--text-secondary)]">{u.name}</span>
                         </div>
                       ),
                     },
@@ -1468,7 +1468,7 @@ function DividendsPage() {
                         <span className="font-mono tabular-nums">
                           <span>{u.ex_date}</span>
                           {u.days_to_ex >= 0 && u.days_to_ex <= 14 ? (
-                            <span className="ml-1 rounded-[2px] bg-[var(--accent-blue)]/15 px-1 text-[9.5px] text-[var(--accent-blue)]">
+                            <span className="ml-1 rounded-[2px] bg-[var(--color-primary)]/15 px-1 text-[9.5px] text-[var(--color-primary)]">
                               {u.days_to_ex}д
                             </span>
                           ) : null}
@@ -1480,7 +1480,7 @@ function DividendsPage() {
                       header: "Pay-Date",
                       sortable: true,
                       sortValue: (u) => u.pay_date,
-                      render: (u) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{u.pay_date}</span>,
+                      render: (u) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{u.pay_date}</span>,
                     },
                     {
                       id: "period_div_usd",
@@ -1512,7 +1512,7 @@ function DividendsPage() {
                       sortable: true,
                       sortValue: (u) => u.est_payout_net_usd,
                       render: (u) => (
-                        <span className="font-mono font-semibold text-[var(--bull)] tabular-nums">
+                        <span className="font-mono font-semibold text-[var(--color-profit)] tabular-nums">
                           {formatUsd(u.est_payout_net_usd)}
                         </span>
                       ),

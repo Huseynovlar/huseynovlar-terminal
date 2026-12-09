@@ -356,14 +356,14 @@ function ProfilesListPage() {
                         <Link
                           to="/dashboard/profiles/$profileId"
                           params={{ profileId: p.id }}
-                          className="inline-flex h-7 items-center rounded-md border border-input px-2 hover:bg-accent"
+                          className="inline-flex h-[var(--control-xs)] items-center rounded-md border border-input px-2 hover:bg-accent"
                         >
                           <Eye className="size-3.5" />
                         </Link>
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-7 px-2 text-destructive"
+                          className="h-[var(--control-xs)] px-2 text-destructive"
                           onClick={() => setDeleteTarget(p)}
                         >
                           <Trash2 className="size-3.5" />

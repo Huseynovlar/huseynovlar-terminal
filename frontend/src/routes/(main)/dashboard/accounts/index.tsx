@@ -694,7 +694,7 @@ function AccountsAndBrokersPage() {
       />
 
       {/* Page Tabs: Accounts vs Execution Quality vs Stop Out Stress Test */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
@@ -702,10 +702,10 @@ function AccountsAndBrokersPage() {
               setPageTab("accounts");
               syncUrlParam("tab", "");
             }}
-            className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+            className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
               pageTab === "accounts"
-                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
             }`}
           >
             Торговые счета ({accounts.length})
@@ -716,10 +716,10 @@ function AccountsAndBrokersPage() {
               setPageTab("execution");
               syncUrlParam("tab", "execution");
             }}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
               pageTab === "execution"
-                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Activity className="size-3.5" />
@@ -731,10 +731,10 @@ function AccountsAndBrokersPage() {
               setPageTab("stop_out");
               syncUrlParam("tab", "stop_out");
             }}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
               pageTab === "stop_out"
-                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
             }`}
           >
             Стресс-тест маржи / Stop Out
@@ -766,7 +766,7 @@ function AccountsAndBrokersPage() {
                 syncUrlParam("q", e.target.value);
               }}
               placeholder="Поиск по логину, серверу, имени..."
-              className="h-8 w-[220px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+              className="h-8 w-[220px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--color-primary)] focus:outline-none"
             />
           </div>
         ) : null}
@@ -783,37 +783,37 @@ function AccountsAndBrokersPage() {
             <KpiGridSkeleton count={5} />
           ) : (
             <div className="grid grid-cols-2 gap-1 md:grid-cols-5">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Суммарный баланс</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Суммарный баланс</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
                   {fmtUsd(totals.balance)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Суммарное эквити</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Суммарное эквити</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
                   {fmtUsd(totals.equity)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Плавающий PnL</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Плавающий PnL</div>
                 <div
                   className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
-                    totals.floating >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                    totals.floating >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                   }`}
                 >
                   {fmtSignedUsd(totals.floating)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Открытых позиций</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Открытых позиций</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
                   {totals.openPos}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Мосты MT5 онлайн</div>
-                <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--bull)] tabular-nums">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Мосты MT5 онлайн</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--color-profit)] tabular-nums">
                   {totals.online} / {activeAccounts.length}
                 </div>
               </div>
@@ -830,13 +830,13 @@ function AccountsAndBrokersPage() {
             emptyText={showArchivedAccounts ? "Архив счетов пуст" : "Нет счетов по выбранному фильтру"}
             searchable={false}
             toolbarLeft={
-              <div className="inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+              <div className="inline-flex h-[var(--control-sm)] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
                 <button
                   type="button"
                   onClick={() => setShowArchivedAccounts(false)}
                   className={`h-6 rounded-[3px] px-2.5 font-medium transition-colors ${
                     !showArchivedAccounts
-                      ? "bg-[var(--accent-blue)] text-white"
+                      ? "bg-[var(--color-primary)] text-white"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -847,7 +847,7 @@ function AccountsAndBrokersPage() {
                   onClick={() => setShowArchivedAccounts(true)}
                   className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2.5 font-medium transition-colors ${
                     showArchivedAccounts
-                      ? "bg-[var(--accent-blue)] text-white"
+                      ? "bg-[var(--color-primary)] text-white"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -857,7 +857,7 @@ function AccountsAndBrokersPage() {
               </div>
             }
             onRowClick={(acc) => setSelectedId(selectedId === acc.id ? null : acc.id)}
-            rowClassName={(acc) => (selectedId === acc.id ? "bg-[var(--bg-elevated)]" : "")}
+            rowClassName={(acc) => (selectedId === acc.id ? "bg-[var(--bg-toolbar)]" : "")}
             columns={[
               {
                 id: "display_label",
@@ -868,7 +868,7 @@ function AccountsAndBrokersPage() {
                   const isSel = selectedId === acc.id;
                   return (
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[var(--text-muted)]">
+                      <span className="text-[var(--text-secondary)]">
                         {isSel ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                       </span>
                       <div>
@@ -881,12 +881,12 @@ function AccountsAndBrokersPage() {
                             {acc.display_label || formatAccountWithBroker(acc)}
                           </span>
                           {acc.is_demo ? (
-                            <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 py-0.5 text-[9px] font-semibold text-[var(--accent-amber)]">
+                            <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1 py-0.5 text-[9px] font-semibold text-[var(--color-warning)]">
                               DEMO
                             </span>
                           ) : null}
                         </div>
-                        <div className="text-[11px] text-[var(--text-muted)]">{acc.name}</div>
+                        <div className="text-[11px] text-[var(--text-secondary)]">{acc.name}</div>
                       </div>
                     </div>
                   );
@@ -900,7 +900,7 @@ function AccountsAndBrokersPage() {
                 render: (acc) => (
                   <div className="text-[var(--text-secondary)]">
                     <div className="font-mono text-[11px]">{acc.mt5_server}</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">
+                    <div className="text-[10px] text-[var(--text-secondary)]">
                       {acc.account_type} · {acc.currency} · 1:{acc.leverage}
                     </div>
                   </div>
@@ -944,12 +944,12 @@ function AccountsAndBrokersPage() {
                       title={tooltip}
                       className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
                         acc.terminal_connected
-                          ? "bg-[var(--bull-bg)] text-[var(--bull)]"
-                          : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                          ? "bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+                          : "bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                       }`}
                     >
                       <span
-                        className={`size-1.5 rounded-full ${acc.terminal_connected ? "bg-[var(--bull)]" : "bg-[var(--text-muted)]"}`}
+                        className={`size-1.5 rounded-full ${acc.terminal_connected ? "bg-[var(--color-profit)]" : "bg-[var(--text-secondary)]"}`}
                       />
                       {label}
                     </span>
@@ -968,7 +968,7 @@ function AccountsAndBrokersPage() {
                     acc.has_balance ??
                     Boolean(acc.last_heartbeat_at || acc.last_seen_at || acc.last_balance_usd !== 0 || acc.last_equity_usd !== 0);
                   if (!hasBal) {
-                    return <span className="font-mono text-[var(--text-muted)] tabular-nums">—</span>;
+                    return <span className="font-mono text-[var(--text-secondary)] tabular-nums">—</span>;
                   }
                   const updIso = acc.balance_updated_at || acc.last_heartbeat_at || acc.last_seen_at;
                   const fmtDdMmHhMm = (iso?: string | null) => {
@@ -982,7 +982,7 @@ function AccountsAndBrokersPage() {
                     <div className="flex flex-col items-end leading-tight tabular-nums">
                       <span className="font-mono text-[var(--text-primary)]">{fmtUsd(acc.last_balance_usd)}</span>
                       {stamp ? (
-                        <span className="text-[9px] text-[var(--text-muted)]">Офлайн · на {stamp}</span>
+                        <span className="text-[9px] text-[var(--text-secondary)]">Офлайн · на {stamp}</span>
                       ) : null}
                     </div>
                   );
@@ -1016,7 +1016,7 @@ function AccountsAndBrokersPage() {
                 render: (acc) => (
                   <span
                     className={`font-mono font-semibold tabular-nums ${
-                      acc.last_floating_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                      acc.last_floating_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                     }`}
                   >
                     {fmtSignedUsd(acc.last_floating_pnl_usd)}
@@ -1105,7 +1105,7 @@ function AccountsAndBrokersPage() {
                             accountTitle,
                           )
                         }
-                        className="inline-flex size-7 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                        className="inline-flex size-7 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                       >
                         <MoreHorizontal className="size-3.5" />
                       </button>
@@ -1121,14 +1121,14 @@ function AccountsAndBrokersPage() {
 
           {/* Inline Split-Panel Details on the SAME page */}
           {selectedId ? (
-            <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3">
+            <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
                     {detail?.display_label ?? "Детали счёта"}
                   </span>
                   {detail ? (
-                    <span className="text-xs text-[var(--text-muted)]">
+                    <span className="text-xs text-[var(--text-secondary)]">
                       {detail.name} · {detail.mt5_server} · Маржа: {fmtUsd(detail.margin_usd)} · Свободно:{" "}
                       {fmtUsd(detail.free_margin_usd)}
                     </span>
@@ -1140,21 +1140,21 @@ function AccountsAndBrokersPage() {
                       <button
                         type="button"
                         onClick={() => setTwoFaAction({ kind: "reveal", account: detail })}
-                        className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                        className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
                       >
                         <KeyRound className="size-3" /> Показать ключ
                       </button>
                       <button
                         type="button"
                         onClick={() => setTwoFaAction({ kind: "download_set", account: detail })}
-                        className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                        className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
                       >
                         <Download className="size-3" /> Скачать .set (UTF-16LE)
                       </button>
                       <button
                         type="button"
                         onClick={() => setTwoFaAction({ kind: "rotate", account: detail })}
-                        className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--accent-amber)] hover:border-[var(--border-strong)]"
+                        className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] font-medium text-[var(--color-warning)] hover:border-[var(--border-active)]"
                       >
                         <RefreshCw className="size-3" /> Перевыпустить ключ
                       </button>
@@ -1163,7 +1163,7 @@ function AccountsAndBrokersPage() {
                   <button
                     type="button"
                     onClick={() => setSelectedId(null)}
-                    className="rounded-[4px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    className="rounded-[4px] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                   >
                     <X className="size-4" />
                   </button>
@@ -1176,15 +1176,15 @@ function AccountsAndBrokersPage() {
                   {detail.symbol_breakdown.map((sb) => (
                     <div
                       key={sb.symbol}
-                      className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px]"
+                      className="flex items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1 text-[11px]"
                     >
                       <span className="font-mono font-semibold text-[var(--text-primary)]">{sb.symbol}</span>
-                      <span className="font-mono text-[var(--text-muted)] tabular-nums">
+                      <span className="font-mono text-[var(--text-secondary)] tabular-nums">
                         {sb.open_positions} поз. ({sb.open_lots.toFixed(2)} л.)
                       </span>
                       <span
                         className={`font-mono font-medium tabular-nums ${
-                          sb.floating_pnl_usd + sb.realized_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                          sb.floating_pnl_usd + sb.realized_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                         }`}
                       >
                         {fmtSignedUsd(sb.floating_pnl_usd + sb.realized_pnl_usd)}
@@ -1210,10 +1210,10 @@ function AccountsAndBrokersPage() {
                     key={t.id}
                     type="button"
                     onClick={() => setDetailTab(t.id)}
-                    className={`h-7 rounded-[4px] px-2.5 text-xs font-medium ${
+                    className={`h-[var(--control-sm)] rounded-[4px] px-2.5 text-xs font-medium ${
                       detailTab === t.id
-                        ? "bg-[var(--accent-blue)] text-white"
-                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+                        ? "bg-[var(--color-primary)] text-white"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]"
                     }`}
                   >
                     {t.label}
@@ -1226,7 +1226,7 @@ function AccountsAndBrokersPage() {
               ) : detail && detailTab === "open" ? (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-xs">
-                    <thead className="bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
+                    <thead className="bg-[var(--bg-toolbar)] text-[10px] uppercase text-[var(--text-secondary)]">
                       <tr>
                         <th className="px-2.5 py-1.5 text-left">Тикет</th>
                         <th className="px-2.5 py-1.5 text-left">Символ</th>
@@ -1241,19 +1241,19 @@ function AccountsAndBrokersPage() {
                     <tbody className="divide-y divide-[var(--border-subtle)] font-mono tabular-nums">
                       {detail.open_positions.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="px-3 py-4 text-center font-sans text-[var(--text-muted)]">
+                          <td colSpan={8} className="px-3 py-4 text-center font-sans text-[var(--text-secondary)]">
                             Нет открытых позиций
                           </td>
                         </tr>
                       ) : (
                         detail.open_positions.map((p) => (
                           <tr key={p.position_ticket}>
-                            <td className="px-2.5 py-1.5 text-[var(--text-muted)]">#{p.position_ticket}</td>
+                            <td className="px-2.5 py-1.5 text-[var(--text-secondary)]">#{p.position_ticket}</td>
                             <td className="px-2.5 py-1.5 font-semibold text-[var(--text-primary)]">{p.symbol}</td>
                             <td className="px-2.5 py-1.5">
                               <span
                                 className={`rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold ${
-                                  p.side === "BUY" ? "bg-[var(--bull-bg)] text-[var(--bull)]" : "bg-[var(--bear-bg)] text-[var(--bear)]"
+                                  p.side === "BUY" ? "bg-[var(--bg-flash-up)] text-[var(--color-profit)]" : "bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
                                 }`}
                               >
                                 {p.side}
@@ -1263,16 +1263,16 @@ function AccountsAndBrokersPage() {
                             <td className="px-2.5 py-1.5 text-right">
                               {p.open_price} → {p.current_price}
                             </td>
-                            <td className="px-2.5 py-1.5 text-right text-[var(--text-muted)]">
+                            <td className="px-2.5 py-1.5 text-right text-[var(--text-secondary)]">
                               {p.sl || "—"} / {p.tp || "—"}
                             </td>
                             <td className="px-2.5 py-1.5 text-right">
-                              <span className="text-[var(--bear)]">{fmtSignedUsd(p.mae_usd)}</span> /{" "}
-                              <span className="text-[var(--bull)]">{fmtSignedUsd(p.mfe_usd)}</span>
+                              <span className="text-[var(--color-loss)]">{fmtSignedUsd(p.mae_usd)}</span> /{" "}
+                              <span className="text-[var(--color-profit)]">{fmtSignedUsd(p.mfe_usd)}</span>
                             </td>
                             <td
                               className={`px-2.5 py-1.5 text-right font-semibold ${
-                                p.profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                                p.profit_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                               }`}
                             >
                               {fmtSignedUsd(p.profit_usd)}
@@ -1287,7 +1287,7 @@ function AccountsAndBrokersPage() {
                 <div className="flex flex-col gap-2 lg:flex-row">
                   <div className="max-h-[340px] flex-1 overflow-auto">
                     <table className="w-full border-collapse text-xs">
-                      <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
+                      <thead className="sticky top-0 bg-[var(--bg-toolbar)] text-[10px] uppercase text-[var(--text-secondary)]">
                         <tr>
                           <th className="px-2.5 py-1.5 text-left">Время (UTC)</th>
                           <th className="px-2.5 py-1.5 text-left">Символ</th>
@@ -1302,7 +1302,7 @@ function AccountsAndBrokersPage() {
                       <tbody className="divide-y divide-[var(--border-subtle)] font-mono tabular-nums">
                         {detail.closed_deals.length === 0 ? (
                           <tr>
-                            <td colSpan={8} className="px-3 py-4 text-center font-sans text-[var(--text-muted)]">
+                            <td colSpan={8} className="px-3 py-4 text-center font-sans text-[var(--text-secondary)]">
                               История закрытых сделок пуста
                             </td>
                           </tr>
@@ -1354,28 +1354,28 @@ function AccountsAndBrokersPage() {
                               <tr
                                 key={d.id}
                                 onClick={() => setSelectedTrade(isSelected ? null : fallbackTrade)}
-                                className={`cursor-pointer transition-colors hover:bg-[var(--bg-elevated)] ${
-                                  isSelected ? "bg-[var(--bg-elevated)]" : ""
+                                className={`cursor-pointer transition-colors hover:bg-[var(--bg-toolbar)] ${
+                                  isSelected ? "bg-[var(--bg-toolbar)]" : ""
                                 }`}
                               >
-                                <td className="px-2.5 py-1.5 text-[var(--text-muted)]">
+                                <td className="px-2.5 py-1.5 text-[var(--text-secondary)]">
                                   {new Date(d.time_msc).toISOString().slice(0, 19).replace("T", " ")}
                                 </td>
                                 <td className="px-2.5 py-1.5 font-semibold text-[var(--text-primary)]">{d.symbol}</td>
                                 <td className="px-2.5 py-1.5">{d.side}</td>
                                 <td className="px-2.5 py-1.5 text-right">{d.volume.toFixed(2)}</td>
                                 <td className="px-2.5 py-1.5 text-right">{d.price}</td>
-                                <td className="px-2.5 py-1.5 text-right text-[var(--text-muted)]">
+                                <td className="px-2.5 py-1.5 text-right text-[var(--text-secondary)]">
                                   {fmtSignedUsd(d.commission_usd + d.swap_usd)}
                                 </td>
                                 <td
                                   className={`px-2.5 py-1.5 text-right font-semibold ${
-                                    d.net_profit_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                                    d.net_profit_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                                   }`}
                                 >
                                   {fmtSignedUsd(d.net_profit_usd)}
                                 </td>
-                                <td className="px-2.5 py-1.5 text-right text-[var(--text-muted)]">
+                                <td className="px-2.5 py-1.5 text-right text-[var(--text-secondary)]">
                                   {d.magic_number > 0 ? `#${d.magic_number}` : "Ручная"}
                                 </td>
                               </tr>
@@ -1394,7 +1394,7 @@ function AccountsAndBrokersPage() {
               ) : detail && detailTab === "robots" ? (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-xs">
-                    <thead className="bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
+                    <thead className="bg-[var(--bg-toolbar)] text-[10px] uppercase text-[var(--text-secondary)]">
                       <tr>
                         <th className="px-2.5 py-1.5 text-left">Робот</th>
                         <th className="px-2.5 py-1.5 text-right">Magic</th>
@@ -1406,7 +1406,7 @@ function AccountsAndBrokersPage() {
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       {detail.robots.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="px-3 py-4 text-center text-[var(--text-muted)]">
+                          <td colSpan={5} className="px-3 py-4 text-center text-[var(--text-secondary)]">
                             К этому счёту не привязаны торговые роботы
                           </td>
                         </tr>
@@ -1419,7 +1419,7 @@ function AccountsAndBrokersPage() {
                               {r.symbol || "—"} {r.timeframe ? `· ${r.timeframe}` : ""}
                             </td>
                             <td className="px-2.5 py-1.5">
-                              <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-semibold">
+                              <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[10px] font-semibold">
                                 {localizeRobotStatus(r.live_status)}
                               </span>
                             </td>
@@ -1446,36 +1446,36 @@ function AccountsAndBrokersPage() {
         size="lg"
       >
         <div className="flex flex-col gap-3">
-          <div className="grid grid-cols-1 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 md:grid-cols-12">
+          <div className="grid grid-cols-1 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2.5 md:grid-cols-12">
             <input
               type="text"
               placeholder="Название (напр. IC Markets, Exness, FTMO)"
               value={brokerForm.name}
               onChange={(e) => setBrokerForm((f) => ({ ...f, name: e.target.value }))}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] md:col-span-4"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] md:col-span-4"
             />
             <input
               type="text"
               placeholder="Короткий тег (ICM)"
               value={brokerForm.short_tag}
               onChange={(e) => setBrokerForm((f) => ({ ...f, short_tag: e.target.value.toUpperCase() }))}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)] md:col-span-2"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)] md:col-span-2"
             />
             <div className="flex items-center gap-1.5 md:col-span-2">
               <input
                 type="color"
                 value={brokerForm.color}
                 onChange={(e) => setBrokerForm((f) => ({ ...f, color: e.target.value }))}
-                className="h-8 w-10 cursor-pointer rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-0.5"
+                className="h-8 w-10 cursor-pointer rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
               />
-              <span className="font-mono text-[11px] text-[var(--text-muted)]">{brokerForm.color}</span>
+              <span className="font-mono text-[11px] text-[var(--text-secondary)]">{brokerForm.color}</span>
             </div>
             <input
               type="text"
               placeholder="Заметка"
               value={brokerForm.notes}
               onChange={(e) => setBrokerForm((f) => ({ ...f, notes: e.target.value }))}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] md:col-span-4"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] md:col-span-4"
             />
             <div className="flex items-center justify-end gap-2 md:col-span-12">
               {editingBroker ? (
@@ -1485,7 +1485,7 @@ function AccountsAndBrokersPage() {
                     setEditingBroker(null);
                     setBrokerForm({ name: "", short_tag: "", color: "#3B82F6", notes: "" });
                   }}
-                  className="h-7 rounded-[4px] border border-[var(--border-subtle)] px-2.5 text-xs text-[var(--text-secondary)]"
+                  className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] px-2.5 text-xs text-[var(--text-secondary)]"
                 >
                   Отмена
                 </button>
@@ -1494,7 +1494,7 @@ function AccountsAndBrokersPage() {
                 type="button"
                 disabled={savingBroker}
                 onClick={() => void handleSaveBroker()}
-                className="h-7 rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white disabled:opacity-50"
+                className="h-[var(--control-sm)] rounded-[4px] bg-[var(--color-primary)] px-3 text-xs font-medium text-white disabled:opacity-50"
               >
                 {editingBroker ? "Сохранить брокера" : "Добавить брокера"}
               </button>
@@ -1503,7 +1503,7 @@ function AccountsAndBrokersPage() {
 
           <div className="max-h-[300px] overflow-auto rounded-[4px] border border-[var(--border-subtle)]">
             <table className="w-full border-collapse text-xs">
-              <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] uppercase text-[var(--text-muted)]">
+              <thead className="sticky top-0 bg-[var(--bg-toolbar)] text-[10px] uppercase text-[var(--text-secondary)]">
                 <tr>
                   <th className="px-2.5 py-2 text-left">Брокер</th>
                   <th className="px-2.5 py-2 text-left">Тег</th>
@@ -1522,7 +1522,7 @@ function AccountsAndBrokersPage() {
                       </div>
                     </td>
                     <td className="px-2.5 py-2 font-mono text-[11px] text-[var(--text-secondary)]">{b.short_tag}</td>
-                    <td className="px-2.5 py-2 text-[var(--text-muted)]">{b.notes || "—"}</td>
+                    <td className="px-2.5 py-2 text-[var(--text-secondary)]">{b.notes || "—"}</td>
                     <td className="px-2.5 py-2 text-right font-mono tabular-nums">{b.accounts_count}</td>
                     <td className="px-2.5 py-2 text-right">
                       <div className="inline-flex items-center gap-1">
@@ -1537,14 +1537,14 @@ function AccountsAndBrokersPage() {
                               notes: b.notes || "",
                             });
                           }}
-                          className="rounded-[4px] border border-[var(--border-subtle)] p-1 hover:bg-[var(--bg-elevated)]"
+                          className="rounded-[4px] border border-[var(--border-subtle)] p-1 hover:bg-[var(--bg-toolbar)]"
                         >
                           <Pencil className="size-3" />
                         </button>
                         <button
                           type="button"
                           onClick={() => setDeleteBrokerTarget(b)}
-                          className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                          className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--color-loss)] hover:bg-[var(--bg-flash-down)]"
                         >
                           <Trash2 className="size-3" />
                         </button>
@@ -1582,7 +1582,7 @@ function AccountsAndBrokersPage() {
               value={accForm.name}
               onChange={(e) => setAccForm((f) => ({ ...f, name: e.target.value }))}
               placeholder="Напр. Gold Pro USD"
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)]"
             />
           </div>
           <div>
@@ -1593,7 +1593,7 @@ function AccountsAndBrokersPage() {
               value={accForm.mt5_login}
               onChange={(e) => setAccForm((f) => ({ ...f, mt5_login: e.target.value }))}
               placeholder="253752700"
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
             />
           </div>
           <div>
@@ -1603,7 +1603,7 @@ function AccountsAndBrokersPage() {
               value={accForm.mt5_server}
               onChange={(e) => setAccForm((f) => ({ ...f, mt5_server: e.target.value }))}
               placeholder="ICMarketsSC-MT5"
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
             />
           </div>
           <div>
@@ -1665,7 +1665,7 @@ function AccountsAndBrokersPage() {
               type="button"
               disabled={savingAccount}
               onClick={() => void handleSaveAccount()}
-              className="h-8 rounded-[4px] bg-[var(--accent-blue)] px-3.5 text-xs font-medium text-white disabled:opacity-50"
+              className="h-8 rounded-[4px] bg-[var(--color-primary)] px-3.5 text-xs font-medium text-white disabled:opacity-50"
             >
               {editingAccount ? "Сохранить" : "Создать счёт"}
             </button>
@@ -1684,12 +1684,12 @@ function AccountsAndBrokersPage() {
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="size-4 text-[var(--bull)]" />
+                <ShieldCheck className="size-4 text-[var(--color-profit)]" />
                 Окно закроется автоматически через{" "}
                 <strong className="font-mono text-[var(--text-primary)]">{revealedKey.secondsLeft}s</strong>
               </span>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 font-mono text-xs break-all text-[var(--text-primary)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 font-mono text-xs break-all text-[var(--text-primary)]">
               {revealedKey.api_key}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1700,9 +1700,9 @@ function AccountsAndBrokersPage() {
                   setCopiedKey(true);
                   setTimeout(() => setCopiedKey(false), 1200);
                 }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-xs font-medium text-[var(--text-primary)]"
               >
-                {copiedKey ? <Check className="ht-copy-morph size-3.5 text-[var(--bull)]" /> : <Copy className="size-3.5" />}
+                {copiedKey ? <Check className="ht-copy-morph size-3.5 text-[var(--color-profit)]" /> : <Copy className="size-3.5" />}
                 {copiedKey ? "Скопировано" : "Копировать ключ"}
               </button>
               <button
@@ -1711,7 +1711,7 @@ function AccountsAndBrokersPage() {
                   const acc = accounts.find((a) => a.id === revealedKey.account_id);
                   if (acc) setTwoFaAction({ kind: "download_set", account: acc });
                 }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--color-primary)] px-3 text-xs font-medium text-white"
               >
                 <Download className="size-3.5" />
                 Скачать готовый .set для MT5

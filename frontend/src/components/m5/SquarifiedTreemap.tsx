@@ -202,7 +202,7 @@ export function SquarifiedTreemap({ fullPage = true }: { fullPage?: boolean }) {
                   key={u.id}
                   size="sm"
                   variant={universe === u.id ? "secondary" : "ghost"}
-                  className="h-7 px-2.5 text-xs"
+                  className="h-[var(--control-sm)] px-2.5 text-xs"
                   onClick={() => updateFilters({ universe: u.id, sector: "" })}
                 >
                   {u.label}
@@ -216,7 +216,7 @@ export function SquarifiedTreemap({ fullPage = true }: { fullPage?: boolean }) {
                   key={p}
                   size="sm"
                   variant={period === p ? "secondary" : "ghost"}
-                  className="h-7 px-2 font-mono text-xs"
+                  className="h-[var(--control-sm)] px-2 font-mono text-xs"
                   onClick={() => updateFilters({ period: p })}
                 >
                   {p}

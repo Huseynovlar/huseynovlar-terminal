@@ -366,15 +366,15 @@ function SecurityPage() {
 
       {/* Native Desktop Touch ID / Windows Hello (Tauri v2 only) */}
       {inDesktop ? (
-        <section className="min-w-0 w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+        <section className="min-w-0 w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
             <div className="flex min-w-0 items-center gap-2">
-              <Laptop className="size-4 shrink-0 text-[var(--accent-blue)]" />
+              <Laptop className="size-4 shrink-0 text-[var(--color-primary)]" />
               <div className="min-w-0">
                 <h2 className="text-[13px] font-semibold text-[var(--text-primary)]">
                   Нативный Touch ID / Windows Hello (Tauri Keychain)
                 </h2>
-                <p className="text-[11px] text-[var(--text-muted)]">
+                <p className="text-[11px] text-[var(--text-secondary)]">
                   Аппаратный ключ Ed25519 в системном хранилище для мгновенного входа, Lock Screen (⌘⇧L) и подтверждения 2FA
                 </p>
               </div>
@@ -382,8 +382,8 @@ function SecurityPage() {
             <span
               className={`shrink-0 whitespace-nowrap rounded-[2px] border px-2 py-0.5 font-mono text-[10.5px] font-semibold ${
                 bioConnected
-                  ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                  ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
               }`}
             >
               {bioConnected ? "Подключён" : "Не подключён"}
@@ -391,14 +391,14 @@ function SecurityPage() {
           </div>
 
           {bioConnected ? (
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2.5">
               <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--text-primary)]">
-                  <Fingerprint className="size-4 shrink-0 text-[var(--bull)]" />
+                  <Fingerprint className="size-4 shrink-0 text-[var(--color-profit)]" />
                   <span>Биометрия активна на этом устройстве</span>
                 </div>
                 {bioDeviceId ? (
-                  <div className="truncate font-mono text-[10.5px] text-[var(--text-muted)]">
+                  <div className="truncate font-mono text-[10.5px] text-[var(--text-secondary)]">
                     Устройство: {bioDeviceId}
                   </div>
                 ) : null}
@@ -434,10 +434,10 @@ function SecurityPage() {
 
       <div className="grid min-w-0 w-full grid-cols-1 gap-3 lg:grid-cols-2">
         {/* Password Change */}
-        <section className="min-w-0 w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+        <section className="min-w-0 w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
             <h2 className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
-              <KeyRound className="size-4 shrink-0 text-[var(--accent-blue)]" />
+              <KeyRound className="size-4 shrink-0 text-[var(--color-primary)]" />
               <span className="truncate">{t.security.passwordSection}</span>
             </h2>
           </div>
@@ -475,7 +475,7 @@ function SecurityPage() {
                 required
               />
             </div>
-            <p className="font-mono text-[11px] text-[var(--text-muted)]">8+ · A-Z · a-z · 0-9 · !@#</p>
+            <p className="font-mono text-[11px] text-[var(--text-secondary)]">8+ · A-Z · a-z · 0-9 · !@#</p>
             <div className="flex items-center gap-2">
               <Checkbox
                 id="sec-revoke-others"
@@ -493,10 +493,10 @@ function SecurityPage() {
         </section>
 
         {/* 2FA TOTP */}
-        <section className="min-w-0 w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+        <section className="min-w-0 w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
             <h2 className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
-              <QrCode className="size-4 shrink-0 text-[var(--accent-blue)]" />
+              <QrCode className="size-4 shrink-0 text-[var(--color-primary)]" />
               <span className="truncate">{t.security.totpSection}</span>
             </h2>
             <Badge variant={totpEnabled ? "default" : "secondary"} className="shrink-0 whitespace-nowrap">
@@ -521,7 +521,7 @@ function SecurityPage() {
                   />
                 ) : null}
                 <div className="flex min-w-0 items-center gap-2">
-                  <code className="min-w-0 flex-1 truncate rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-xs">
+                  <code className="min-w-0 flex-1 truncate rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 font-mono text-xs">
                     {totpSetup.secret}
                   </code>
                   <Button
@@ -554,11 +554,11 @@ function SecurityPage() {
             ) : null}
 
             {backupCodes.length > 0 ? (
-              <div className="space-y-2 rounded-[4px] border border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] p-3">
-                <div className="text-xs font-semibold text-[var(--accent-amber)]">{t.security.backupCodesTitle}</div>
+              <div className="space-y-2 rounded-[4px] border border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)] p-3">
+                <div className="text-xs font-semibold text-[var(--color-warning)]">{t.security.backupCodesTitle}</div>
                 <div className="grid grid-cols-2 gap-1.5 font-mono text-xs">
                   {backupCodes.map((code) => (
-                    <div key={code} className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-center">
+                    <div key={code} className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 text-center">
                       {code}
                     </div>
                   ))}
@@ -579,7 +579,7 @@ function SecurityPage() {
 
             {totpEnabled ? (
               <form onSubmit={(e) => void handleDisable2fa(e)} className="min-w-0 space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
-                <div className="text-[11px] text-[var(--text-muted)]">
+                <div className="text-[11px] text-[var(--text-secondary)]">
                   Введите текущий пароль — после нажатия откроется окно подтверждения 2FA.
                 </div>
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -610,13 +610,13 @@ function SecurityPage() {
 
       {/* WebAuthn / FIDO2 Passkeys — strictly Web only (hidden in Tauri Desktop where native Touch ID is used) */}
       {!inDesktop ? (
-        <section className="min-w-0 w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+        <section className="min-w-0 w-full space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="border-b border-[var(--border-subtle)] pb-2">
             <h2 className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
-              <Fingerprint className="size-4 shrink-0 text-[var(--bull)]" />
+              <Fingerprint className="size-4 shrink-0 text-[var(--color-profit)]" />
               <span>{t.security.passkeysSection}</span>
             </h2>
-            <p className="text-[11px] text-[var(--text-muted)]">WebAuthn / FIDO2 · Аппаратные ключи YubiKey · Браузерный Passkey</p>
+            <p className="text-[11px] text-[var(--text-secondary)]">WebAuthn / FIDO2 · Аппаратные ключи YubiKey · Браузерный Passkey</p>
           </div>
 
           <form onSubmit={(e) => void handleRegisterPasskey(e)} className="flex min-w-0 flex-wrap items-center gap-2">
@@ -634,13 +634,13 @@ function SecurityPage() {
 
           <div className="min-w-0 divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)]">
             {passkeys.length === 0 ? (
-              <div className="py-5 text-center text-xs text-[var(--text-muted)]">{t.common.noData}</div>
+              <div className="py-5 text-center text-xs text-[var(--text-secondary)]">{t.common.noData}</div>
             ) : (
               passkeys.map((pk) => (
                 <div key={pk.id} className="flex min-w-0 items-center justify-between gap-3 px-3 py-2.5 text-xs">
                   <div className="min-w-0 space-y-0.5">
                     <div className="truncate font-semibold text-[var(--text-primary)]">{pk.device_name}</div>
-                    <div className="flex flex-wrap gap-3 font-mono text-[11px] text-[var(--text-muted)]">
+                    <div className="flex flex-wrap gap-3 font-mono text-[11px] text-[var(--text-secondary)]">
                       <span>
                         {t.security.signCount}: {pk.sign_count ?? 0}
                       </span>
@@ -654,7 +654,7 @@ function SecurityPage() {
                   <Button
                     size="xs"
                     variant="ghost"
-                    className="shrink-0 text-[var(--bear)] hover:text-[var(--bear)]"
+                    className="shrink-0 text-[var(--color-loss)] hover:text-[var(--color-loss)]"
                     onClick={() => void handleDeletePasskey(pk)}
                   >
                     <Trash2 className="size-3.5" />

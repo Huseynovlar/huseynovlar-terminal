@@ -211,19 +211,19 @@ export function SyncedEquityDrawdownCharts({
   }, [equityCurve, drawdownCurve, mode, isDark]);
 
   return (
-    <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
           Кривая доходности и просадка · Внутренние переводы исключены
         </span>
-        <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+        <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
           <button
             type="button"
             onClick={() => setMode("pnl")}
             className={`rounded-[3px] px-2 py-0.5 font-medium ${
               mode === "pnl"
-                ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                : "text-[var(--text-muted)]"
+                ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                : "text-[var(--text-secondary)]"
             }`}
           >
             Net PnL ($)
@@ -233,8 +233,8 @@ export function SyncedEquityDrawdownCharts({
             onClick={() => setMode("twr")}
             className={`rounded-[3px] px-2 py-0.5 font-medium ${
               mode === "twr"
-                ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                : "text-[var(--text-muted)]"
+                ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                : "text-[var(--text-secondary)]"
             }`}
           >
             ROI / TWR (%)
@@ -244,7 +244,7 @@ export function SyncedEquityDrawdownCharts({
 
       <div ref={eqElRef} className="h-[220px] w-full" />
       <div className="border-t border-[var(--border-subtle)] pt-1.5">
-        <div className="mb-0.5 text-[10px] font-medium uppercase text-[var(--text-muted)]">
+        <div className="mb-0.5 text-[10px] font-medium uppercase text-[var(--text-secondary)]">
           Underwater Drawdown (%)
         </div>
         <div ref={ddElRef} className="h-[115px] w-full" />
@@ -370,15 +370,15 @@ export function PnlCalendarHeatmap({
   };
 
   return (
-    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
             Календарная тепловая карта PnL (клик → Журнал)
           </span>
           <span
-            className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums"
-            style={{ color: monthNetPnl > 0 ? "var(--bull)" : monthNetPnl < 0 ? "var(--bear)" : "var(--text-muted)" }}
+            className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums"
+            style={{ color: monthNetPnl > 0 ? "var(--color-profit)" : monthNetPnl < 0 ? "var(--color-loss)" : "var(--text-secondary)" }}
           >
             {formatSignedUsd(monthNetPnl)} · {monthTrades} сд.
           </span>
@@ -389,7 +389,7 @@ export function PnlCalendarHeatmap({
             type="button"
             onClick={() => shiftMonth(-1)}
             aria-label="Предыдущий месяц"
-            className="ht-pressable inline-flex h-6 w-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className="ht-pressable inline-flex h-6 w-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             ‹
           </button>
@@ -400,7 +400,7 @@ export function PnlCalendarHeatmap({
             type="button"
             onClick={() => shiftMonth(1)}
             aria-label="Следующий месяц"
-            className="ht-pressable inline-flex h-6 w-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className="ht-pressable inline-flex h-6 w-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             ›
           </button>
@@ -412,7 +412,7 @@ export function PnlCalendarHeatmap({
         {WEEKDAYS_RU.map((wd) => (
           <div
             key={wd}
-            className="text-center font-sans text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+            className="text-center font-sans text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
           >
             {wd}
           </div>
@@ -437,14 +437,14 @@ export function PnlCalendarHeatmap({
               title={tooltip}
               onClick={() => onSelectDate?.(cell.dateStr)}
               style={getCellStyle(pt)}
-              className="group flex h-[52px] flex-col justify-between rounded-[4px] border p-1.5 text-left transition-colors hover:border-[var(--accent-blue)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-blue)]"
+              className="group flex h-[52px] flex-col justify-between rounded-[4px] border p-1.5 text-left transition-colors hover:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
             >
               <div className="flex w-full items-center justify-between">
-                <span className="font-mono text-[10px] font-medium text-[var(--text-muted)] tabular-nums">
+                <span className="font-mono text-[10px] font-medium text-[var(--text-secondary)] tabular-nums">
                   {cell.day}
                 </span>
                 {hasActivity ? (
-                  <span className="font-mono text-[9px] text-[var(--text-muted)] tabular-nums">
+                  <span className="font-mono text-[9px] text-[var(--text-secondary)] tabular-nums">
                     {pt!.trades} сд.
                   </span>
                 ) : null}
@@ -452,12 +452,12 @@ export function PnlCalendarHeatmap({
               {hasActivity ? (
                 <div
                   className="truncate font-mono text-[11px] font-semibold tabular-nums"
-                  style={{ color: pt!.net_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)" }}
+                  style={{ color: pt!.net_pnl_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                 >
                   {formatSignedUsd(pt!.net_pnl_usd)}
                 </div>
               ) : (
-                <div className="font-mono text-[10px] text-[var(--text-muted)]/40">—</div>
+                <div className="font-mono text-[10px] text-[var(--text-secondary)]/40">—</div>
               )}
             </button>
           );
@@ -568,13 +568,13 @@ export function HourlyWeekdayCharts({
 
   return (
     <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
         <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
           Атрибуция по часам дня (UTC · $)
         </div>
         <div ref={hElRef} className="h-[175px] w-full" />
       </div>
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
         <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
           Атрибуция по дням недели (UTC · $)
         </div>
@@ -777,13 +777,13 @@ export function RMultipleAndRollingCharts({
 
   return (
     <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
         <div className="mb-1 flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
             Распределение R-Multiple (-3R … +5R)
           </span>
           {rDist && (
-            <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+            <span className="font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
               {hasTrades
                 ? `1R = $${rDist.unit_r_usd.toFixed(2)} · Avg: ${rDist.avg_r > 0 ? "+" : ""}${rDist.avg_r.toFixed(2)}R`
                 : "0 сделок · Avg: —"}
@@ -793,19 +793,19 @@ export function RMultipleAndRollingCharts({
         <div ref={rElRef} className="h-[195px] w-full" />
       </div>
 
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
         <div className="mb-1 flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
             Rolling Sharpe &amp; Winrate (окно 30 сделок)
           </span>
-          <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+          <span className="font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
             {hasEnoughRolling ? `${totalTrades} сделок` : `${totalTrades} / ${rollingNeeded} сделок`}
           </span>
         </div>
         <div className="relative h-[195px] w-full">
           <div ref={sElRef} className="h-full w-full" />
           {!hasEnoughRolling && rolling.length === 0 ? (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--bg-panel)]/90 font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--bg-surface)]/90 font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
               Недостаточно сделок для скользящего окна ({totalTrades} / {rollingNeeded} сделок)
             </div>
           ) : null}
@@ -915,17 +915,17 @@ export function BrokerRobotAttributionChart({
   }, [brokers, robots, mode, isDark]);
 
   return (
-    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
           Атрибуция прибыли по Брокерам и Роботам ($ · PF)
         </span>
-        <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10.5px]">
+        <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[10.5px]">
           <button
             type="button"
             onClick={() => setMode("robots")}
             className={`rounded-[2px] px-2 py-0.5 font-semibold ${
-              mode === "robots" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"
+              mode === "robots" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)]"
             }`}
           >
             По роботам ({robots.length})
@@ -934,7 +934,7 @@ export function BrokerRobotAttributionChart({
             type="button"
             onClick={() => setMode("brokers")}
             className={`rounded-[2px] px-2 py-0.5 font-semibold ${
-              mode === "brokers" ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-muted)]"
+              mode === "brokers" ? "bg-[var(--color-primary)] text-white" : "text-[var(--text-secondary)]"
             }`}
           >
             По брокерам ({brokers.length})

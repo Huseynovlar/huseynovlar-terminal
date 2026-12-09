@@ -320,8 +320,8 @@ function ProQuantHubPage() {
               <span
                 className="inline-block rounded-[2px] px-1 py-0.5 font-mono text-[10.5px] tabular-nums"
                 style={{
-                  color: num >= 0 ? "var(--bull)" : "var(--bear)",
-                  backgroundColor: num >= 0 ? "var(--bull-bg)" : "var(--bear-bg)",
+                  color: num >= 0 ? "var(--color-profit)" : "var(--color-loss)",
+                  backgroundColor: num >= 0 ? "var(--bg-flash-up)" : "var(--bg-flash-down)",
                 }}
               >
                 {num >= 0 ? "+" : ""}
@@ -339,7 +339,7 @@ function ProQuantHubPage() {
         sortable: true,
         accessor: (row) => safeNum(row.ytd_pct),
         render: (row) => (
-          <span className={`font-mono font-semibold tabular-nums ${safeNum(row.ytd_pct) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+          <span className={`font-mono font-semibold tabular-nums ${safeNum(row.ytd_pct) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
             {safeNum(row.ytd_pct) >= 0 ? "+" : ""}
             {safeNum(row.ytd_pct).toFixed(1)}%
           </span>
@@ -363,7 +363,7 @@ function ProQuantHubPage() {
         render: (row) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={String(row?.base ?? "USD")} size="xs" />
-            <span className="font-mono font-semibold text-[var(--accent-blue)]">{row?.base ?? "—"}</span>
+            <span className="font-mono font-semibold text-[var(--color-primary)]">{row?.base ?? "—"}</span>
           </div>
         ),
       },
@@ -388,10 +388,10 @@ function ProQuantHubPage() {
                 }}
                 className={`font-mono text-[10.5px] tabular-nums ${
                   isDiag
-                    ? "text-[var(--text-muted)]"
+                    ? "text-[var(--text-secondary)]"
                     : safeNum(cell?.change_pct) >= 0
-                      ? "cursor-pointer text-[var(--bull)] hover:underline"
-                      : "cursor-pointer text-[var(--bear)] hover:underline"
+                      ? "cursor-pointer text-[var(--color-profit)] hover:underline"
+                      : "cursor-pointer text-[var(--color-loss)] hover:underline"
                 }`}
               >
                 {isDiag ? "—" : cell?.rate ?? "—"}
@@ -414,7 +414,7 @@ function ProQuantHubPage() {
         render: (i) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={String(i?.symbol ?? "")} size="xs" />
-            <span className="font-mono font-semibold text-[var(--accent-blue)]">{i?.symbol ?? "—"}</span>
+            <span className="font-mono font-semibold text-[var(--color-primary)]">{i?.symbol ?? "—"}</span>
           </div>
         ),
       },
@@ -428,13 +428,13 @@ function ProQuantHubPage() {
         sortable: true,
         accessor: (i) => safeNum(i?.change_pct),
         render: (i) => (
-          <span className={`font-mono tabular-nums ${safeNum(i?.change_pct) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+          <span className={`font-mono tabular-nums ${safeNum(i?.change_pct) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
             {safeNum(i?.change_pct) >= 0 ? "+" : ""}
             {safeNum(i?.change_pct).toFixed(2)}%
           </span>
         ),
       },
-      { id: "ytd_pct", header: "YTD %", numeric: true, align: "right", sortable: true, accessor: (i) => safeNum(i?.ytd_pct), render: (i) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{safeNum(i?.ytd_pct).toFixed(1)}%</span> },
+      { id: "ytd_pct", header: "YTD %", numeric: true, align: "right", sortable: true, accessor: (i) => safeNum(i?.ytd_pct), render: (i) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{safeNum(i?.ytd_pct).toFixed(1)}%</span> },
     ],
     [],
   );
@@ -449,7 +449,7 @@ function ProQuantHubPage() {
         render: (c) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={String(c?.symbol ?? "")} size="xs" />
-            <span className="font-mono font-semibold text-[var(--accent-amber)]">{c?.symbol ?? "—"}</span>
+            <span className="font-mono font-semibold text-[var(--color-warning)]">{c?.symbol ?? "—"}</span>
           </div>
         ),
       },
@@ -463,7 +463,7 @@ function ProQuantHubPage() {
         sortable: true,
         accessor: (c) => safeNum(c?.change_pct),
         render: (c) => (
-          <span className={`font-mono tabular-nums ${safeNum(c?.change_pct) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+          <span className={`font-mono tabular-nums ${safeNum(c?.change_pct) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
             {safeNum(c?.change_pct) >= 0 ? "+" : ""}
             {safeNum(c?.change_pct).toFixed(2)}%
           </span>
@@ -483,7 +483,7 @@ function ProQuantHubPage() {
         render: (p) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={String(p?.symbol ?? "")} size="xs" />
-            <span className="font-mono font-semibold text-[var(--accent-blue)]">{p?.symbol ?? "—"}</span>
+            <span className="font-mono font-semibold text-[var(--color-primary)]">{p?.symbol ?? "—"}</span>
           </div>
         ),
       },
@@ -492,7 +492,7 @@ function ProQuantHubPage() {
       { id: "ev_ebitda", header: "EV/EBITDA", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.ev_ebitda), render: (p) => <span className="font-mono tabular-nums">{p?.ev_ebitda ?? "—"}</span> },
       { id: "roe_pct", header: "ROE %", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.roe_pct), render: (p) => <span className="font-mono tabular-nums">{p?.roe_pct != null ? `${p.roe_pct}%` : "—"}</span> },
       { id: "debt_equity", header: "Debt/Eq", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.debt_equity), render: (p) => <span className="font-mono tabular-nums">{p?.debt_equity ?? "—"}</span> },
-      { id: "revenue_growth_pct", header: "Rev Growth", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.revenue_growth_pct), render: (p) => <span className="font-mono text-[var(--bull)] tabular-nums">+{safeNum(p?.revenue_growth_pct)}%</span> },
+      { id: "revenue_growth_pct", header: "Rev Growth", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.revenue_growth_pct), render: (p) => <span className="font-mono text-[var(--color-profit)] tabular-nums">+{safeNum(p?.revenue_growth_pct)}%</span> },
       { id: "fcf_margin_pct", header: "FCF Margin", numeric: true, align: "right", sortable: true, accessor: (p) => safeNum(p?.fcf_margin_pct), render: (p) => <span className="font-mono tabular-nums">{p?.fcf_margin_pct != null ? `${p.fcf_margin_pct}%` : "—"}</span> },
     ],
     [],
@@ -508,7 +508,7 @@ function ProQuantHubPage() {
         render: (p) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={String(p?.pair ?? "")} size="xs" />
-            <span className="font-mono font-semibold text-[var(--accent-blue)]">{p?.pair ?? "—"}</span>
+            <span className="font-mono font-semibold text-[var(--color-primary)]">{p?.pair ?? "—"}</span>
           </div>
         ),
       },
@@ -524,7 +524,7 @@ function ProQuantHubPage() {
         render: (p) => {
           const diff = safeNum(p?.differential_pct);
           return (
-            <span className={`font-mono font-semibold tabular-nums ${diff >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+            <span className={`font-mono font-semibold tabular-nums ${diff >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
               {diff >= 0 ? "+" : ""}
               {diff.toFixed(2)}%
             </span>
@@ -547,7 +547,7 @@ function ProQuantHubPage() {
         render: (row) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={String(row?.symbol ?? "")} size="xs" />
-            <span className="font-mono font-semibold text-[var(--accent-blue)]">{row?.symbol ?? "—"}</span>
+            <span className="font-mono font-semibold text-[var(--color-primary)]">{row?.symbol ?? "—"}</span>
           </div>
         ),
       },
@@ -576,7 +576,7 @@ function ProQuantHubPage() {
         sortable: true,
         accessor: (s) => safeNum(s?.net_pnl_usd),
         render: (s) => (
-          <span className={`font-mono tabular-nums ${safeNum(s?.net_pnl_usd) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+          <span className={`font-mono tabular-nums ${safeNum(s?.net_pnl_usd) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
             {formatUsd(safeNum(s?.net_pnl_usd))}
           </span>
         ),
@@ -615,8 +615,8 @@ function ProQuantHubPage() {
 
       {/* Persistent Control Bar OUTSIDE loading state so <input> NEVER unmounts or loses focus */}
       {(tab === "seasonality" || tab === "farv" || tab === "levels") ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
-          <span className="text-[11px] text-[var(--text-muted)]">Тикер:</span>
+        <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+          <span className="text-[11px] text-[var(--text-secondary)]">Тикер:</span>
           <input
             type="text"
             value={symbolInput}
@@ -625,14 +625,14 @@ function ProQuantHubPage() {
               if (e.key === "Enter" && symbolInput.trim()) setAppliedSymbol(symbolInput.trim().toUpperCase());
             }}
             placeholder="XAUUSD"
-            className="h-8 w-36 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+            className="h-8 w-36 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
           />
           <button
             type="button"
             onClick={() => {
               if (symbolInput.trim()) setAppliedSymbol(symbolInput.trim().toUpperCase());
             }}
-            className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+            className="ht-pressable h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
           >
             Применить
           </button>
@@ -645,7 +645,7 @@ function ProQuantHubPage() {
                   setSymbolInput(sym);
                   setAppliedSymbol(sym);
                 }}
-                className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[10.5px] text-[var(--text-secondary)] hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]"
+                className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 font-mono text-[10.5px] text-[var(--text-secondary)] hover:border-[var(--color-primary)] hover:text-[var(--text-primary)]"
               >
                 {sym}
               </button>
@@ -655,8 +655,8 @@ function ProQuantHubPage() {
       ) : null}
 
       {tab === "comp" ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
-          <span className="text-[11px] text-[var(--text-muted)]">Тикеры (до 5):</span>
+        <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+          <span className="text-[11px] text-[var(--text-secondary)]">Тикеры (до 5):</span>
           <input
             type="text"
             value={compInput}
@@ -665,14 +665,14 @@ function ProQuantHubPage() {
               if (e.key === "Enter" && compInput.trim()) setAppliedComp(compInput.trim().toUpperCase());
             }}
             placeholder="XAUUSD,SPY,BTCUSD"
-            className="h-8 w-72 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+            className="h-8 w-72 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
           />
           <button
             type="button"
             onClick={() => {
               if (compInput.trim()) setAppliedComp(compInput.trim().toUpperCase());
             }}
-            className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+            className="ht-pressable h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
           >
             Сравнить
           </button>
@@ -680,8 +680,8 @@ function ProQuantHubPage() {
       ) : null}
 
       {tab === "formula" ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
-          <span className="text-[11px] text-[var(--text-muted)]">Формула:</span>
+        <div className="flex flex-wrap items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+          <span className="text-[11px] text-[var(--text-secondary)]">Формула:</span>
           <input
             type="text"
             value={formulaInput}
@@ -690,14 +690,14 @@ function ProQuantHubPage() {
               if (e.key === "Enter" && formulaInput.trim()) setAppliedFormula(formulaInput.trim().toUpperCase());
             }}
             placeholder="XAUUSD/XAGUSD"
-            className="h-8 w-64 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+            className="h-8 w-64 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
           />
           <button
             type="button"
             onClick={() => {
               if (formulaInput.trim()) setAppliedFormula(formulaInput.trim().toUpperCase());
             }}
-            className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+            className="ht-pressable h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
           >
             Построить
           </button>
@@ -709,7 +709,7 @@ function ProQuantHubPage() {
                 setFormulaInput(preset);
                 setAppliedFormula(preset);
               }}
-              className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[10.5px] text-[var(--text-secondary)] hover:border-[var(--accent-blue)]"
+              className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 font-mono text-[10.5px] text-[var(--text-secondary)] hover:border-[var(--color-primary)]"
             >
               {preset}
             </button>
@@ -718,7 +718,7 @@ function ProQuantHubPage() {
       ) : null}
 
       {tab === "screener" ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[11px]">
           <label className="flex items-center gap-1.5">
             <span>RSI ≥</span>
             <input
@@ -729,7 +729,7 @@ function ProQuantHubPage() {
                 if (e.key === "Enter") setAppliedRsiMin(scrRsiMin.trim());
               }}
               placeholder="50"
-              className="h-7 w-16 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              className="h-[var(--control-sm)] w-16 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
             />
           </label>
           <label className="inline-flex cursor-pointer items-center gap-1.5">
@@ -746,7 +746,7 @@ function ProQuantHubPage() {
               value={presetName}
               onChange={(e) => setPresetName(e.target.value)}
               placeholder="Название пресета…"
-              className="h-7 w-40 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              className="h-[var(--control-sm)] w-40 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
             />
             <button
               type="button"
@@ -764,7 +764,7 @@ function ProQuantHubPage() {
                   setPresetName("");
                 });
               }}
-              className="ht-pressable h-7 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+              className="ht-pressable h-[var(--control-sm)] rounded-[4px] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
             >
               Сохранить пресет
             </button>
@@ -787,7 +787,7 @@ function ProQuantHubPage() {
             enableExport
             exportFilename={`huseynovlar-seasonality-${appliedSymbol}.csv`}
             toolbarLeft={
-              <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+              <span className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
                 Матрица сезонности {appliedSymbol} ({d.years ?? 10} лет)
               </span>
             }
@@ -795,8 +795,8 @@ function ProQuantHubPage() {
           />
           {Array.isArray(d?.session_edge) && d.session_edge.length > 0 ? (
             <div className="space-y-3">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
                   Session Edge (24ч UTC · Средняя доходность в bps)
                 </div>
                 <EChartBox
@@ -837,7 +837,7 @@ function ProQuantHubPage() {
                 enableExport
                 exportFilename={`huseynovlar-session-edge-${appliedSymbol}.csv`}
                 toolbarLeft={
-                  <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                  <span className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
                     Session Edge — Почасовая статистика 24ч UTC ({appliedSymbol})
                   </span>
                 }
@@ -860,7 +860,7 @@ function ProQuantHubPage() {
                     label: "Сессия",
                     sortable: true,
                     render: (h) => (
-                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-secondary)]">
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-secondary)]">
                         {h?.session ?? "—"}
                       </span>
                     ),
@@ -881,7 +881,7 @@ function ProQuantHubPage() {
                       return (
                         <span
                           className="font-mono font-semibold tabular-nums"
-                          style={{ color: v >= 0 ? "var(--bull)" : "var(--bear)" }}
+                          style={{ color: v >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                         >
                           {v >= 0 ? "+" : ""}
                           {v.toFixed(2)} bps
@@ -902,7 +902,7 @@ function ProQuantHubPage() {
                       return (
                         <span
                           className="font-mono tabular-nums"
-                          style={{ color: wr >= 50 ? "var(--bull)" : "var(--bear)" }}
+                          style={{ color: wr >= 50 ? "var(--color-profit)" : "var(--color-loss)" }}
                         >
                           {wr.toFixed(1)}%
                         </span>
@@ -933,8 +933,8 @@ function ProQuantHubPage() {
 
       {/* 2. COMP */}
       {!loading && tab === "comp" && d ? (
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-          <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+          <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
             Нормализованное сравнение доходности (% от базы 0%)
           </div>
           <EChartBox
@@ -957,10 +957,10 @@ function ProQuantHubPage() {
 
       {/* 3. FORMULA CHART */}
       {!loading && tab === "formula" && d ? (
-        <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+        <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           <div className="flex items-center justify-between font-mono text-[12px] tabular-nums">
             <span className="font-semibold text-[var(--text-primary)]">{d?.expression ?? appliedFormula}</span>
-            <span className={safeNum(d?.change_pct) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+            <span className={safeNum(d?.change_pct) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}>
               {d?.last_value ?? "—"} ({safeNum(d?.change_pct) >= 0 ? "+" : ""}{safeNum(d?.change_pct).toFixed(2)}%)
             </span>
           </div>
@@ -998,8 +998,8 @@ function ProQuantHubPage() {
                 key={tf}
                 type="button"
                 onClick={() => setFxcTf(tf)}
-                className={`h-7 rounded-[4px] border px-2.5 font-mono text-[11px] ${
-                  fxcTf === tf ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white" : "border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+                className={`h-[var(--control-sm)] rounded-[4px] border px-2.5 font-mono text-[11px] ${
+                  fxcTf === tf ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white" : "border-[var(--border-subtle)] bg-[var(--bg-surface)]"
                 }`}
               >
                 {tf}
@@ -1007,8 +1007,8 @@ function ProQuantHubPage() {
             ))}
           </div>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-4">
-              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">Индекс силы валют + XAU</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-4">
+              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-secondary)]">Индекс силы валют + XAU</div>
               <div className="space-y-2">
                 {(Array.isArray(d?.strength) ? d.strength : []).map((s: any, idx: number) => {
                   const strVal = safeNum(s?.strength);
@@ -1017,11 +1017,11 @@ function ProQuantHubPage() {
                     <div key={s?.currency ?? idx} className="space-y-0.5 font-mono text-[11px] tabular-nums">
                       <div className="flex justify-between">
                         <span className="font-semibold">{s?.currency ?? "—"}</span>
-                        <span className={chgVal >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+                        <span className={chgVal >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}>
                           {strVal.toFixed(1)} ({chgVal >= 0 ? "+" : ""}{chgVal.toFixed(2)}%)
                         </span>
                       </div>
-                      <div className="h-1.5 w-full rounded-[2px] bg-[var(--bg-canvas)]">
+                      <div className="h-1.5 w-full rounded-[2px] bg-[var(--bg-workspace)]">
                         <div
                           className="ht-bar-fill h-full rounded-[2px]"
                           style={{ width: `${Math.min(100, Math.max(0, strVal))}%`, backgroundColor: strVal >= 50 ? "#10B981" : "#F43F5E" }}
@@ -1041,7 +1041,7 @@ function ProQuantHubPage() {
                 searchable
                 searchPlaceholder="Поиск валюты…"
                 toolbarLeft={
-                  <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                  <span className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
                     Матрица кросс-курсов 9×9
                   </span>
                 }
@@ -1057,15 +1057,15 @@ function ProQuantHubPage() {
 
       {/* 5. RRG */}
       {!loading && tab === "rrg" && d ? (
-        <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+        <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           <div className="flex items-center gap-2">
             {(["sp500", "crypto"] as const).map((u) => (
               <button
                 key={u}
                 type="button"
                 onClick={() => setRrgUniverse(u)}
-                className={`h-7 rounded-[4px] border px-2.5 text-[11px] font-medium ${
-                  rrgUniverse === u ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white" : "border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+                className={`h-[var(--control-sm)] rounded-[4px] border px-2.5 text-[11px] font-medium ${
+                  rrgUniverse === u ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white" : "border-[var(--border-subtle)] bg-[var(--bg-workspace)]"
                 }`}
               >
                 {u === "sp500" ? "Сектора S&P 500 (vs SPY)" : "Топ Крипта (vs BTC)"}
@@ -1093,14 +1093,14 @@ function ProQuantHubPage() {
       {!loading && tab === "wei" && d ? (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="text-[10px] uppercase text-[var(--text-muted)]">Gold / Silver Ratio</div>
-              <div className="mt-1 font-mono text-[20px] font-bold text-[var(--accent-amber)] tabular-nums">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="text-[10px] uppercase text-[var(--text-secondary)]">Gold / Silver Ratio</div>
+              <div className="mt-1 font-mono text-[20px] font-bold text-[var(--color-warning)] tabular-nums">
                 {d?.spreads?.gold_silver_ratio != null ? `${d.spreads.gold_silver_ratio}×` : "—"}
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="text-[10px] uppercase text-[var(--text-muted)]">Brent – WTI Spread ($)</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="text-[10px] uppercase text-[var(--text-secondary)]">Brent – WTI Spread ($)</div>
               <div className="mt-1 font-mono text-[20px] font-bold text-[var(--text-primary)] tabular-nums">
                 {formatUsd(safeNum(d?.spreads?.brent_wti_spread_usd))}
               </div>
@@ -1115,7 +1115,7 @@ function ProQuantHubPage() {
               searchable
               searchPlaceholder="Поиск индекса…"
               toolbarLeft={
-                <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                <span className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
                   Мировые индексы (WEI)
                 </span>
               }
@@ -1136,7 +1136,7 @@ function ProQuantHubPage() {
               searchable
               searchPlaceholder="Поиск сырья…"
               toolbarLeft={
-                <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                <span className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
                   Сырьевая доска (GLCO)
                 </span>
               }
@@ -1149,8 +1149,8 @@ function ProQuantHubPage() {
       {/* 7. FA / RV */}
       {!loading && tab === "farv" && d ? (
         <div className="space-y-3">
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-            <div className="mb-2 text-[11px] text-[var(--text-muted)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+            <div className="mb-2 text-[11px] text-[var(--text-secondary)]">
               {d?.source ?? "SEC XBRL"} — Квартальная выручка/EPS (10Q) и Сравнение конкурентов (RV)
             </div>
             <EChartBox
@@ -1189,8 +1189,8 @@ function ProQuantHubPage() {
                 key={a}
                 type="button"
                 onClick={() => setGexAsset(a)}
-                className={`h-7 rounded-[4px] border px-3 font-mono text-[11px] font-semibold ${
-                  gexAsset === a ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white" : "border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+                className={`h-[var(--control-sm)] rounded-[4px] border px-3 font-mono text-[11px] font-semibold ${
+                  gexAsset === a ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white" : "border-[var(--border-subtle)] bg-[var(--bg-surface)]"
                 }`}
               >
                 {a} Options & GEX (Deribit)
@@ -1199,7 +1199,7 @@ function ProQuantHubPage() {
             <button
               type="button"
               onClick={() => openMarket(`${gexAsset}USD`)}
-              className="ml-auto h-7 rounded-[4px] border border-[var(--accent-blue)] px-2.5 text-[11px] text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+              className="ml-auto h-[var(--control-sm)] rounded-[4px] border border-[var(--color-primary)] px-2.5 text-[11px] text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
             >
               Открыть {gexAsset}USD со слоем GEX →
             </button>
@@ -1212,15 +1212,15 @@ function ProQuantHubPage() {
               { label: "Put Wall", val: formatUsd(safeNum(d?.put_wall_usd)) },
               { label: "Max Pain / 25D Skew", val: `${formatUsd(safeNum(d?.max_pain_usd))} · ${safeNum(d?.skew_25d)}%` },
             ].map((k) => (
-              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">{k.label}</div>
+              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">{k.label}</div>
                 <div className="mt-0.5 font-mono text-[14px] font-bold text-[var(--text-primary)] tabular-nums">{k.val}</div>
               </div>
             ))}
           </div>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
-              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">Gamma Exposure (Net GEX $M по страйкам)</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-7">
+              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-secondary)]">Gamma Exposure (Net GEX $M по страйкам)</div>
               <EChartBox
                 height={260}
                 option={{
@@ -1238,8 +1238,8 @@ function ProQuantHubPage() {
                 }}
               />
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
-              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">Term Structure IV (7D..180D)</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
+              <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-secondary)]">Term Structure IV (7D..180D)</div>
               <EChartBox
                 height={260}
                 option={{
@@ -1262,7 +1262,7 @@ function ProQuantHubPage() {
 
       {/* 9. MARKET LEVELS */}
       {!loading && tab === "levels" && d ? (
-        <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+        <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           <div className="font-mono text-[12px] text-[var(--text-secondary)]">
             RSI(14): {d?.rsi_14 ?? "—"} · Divergence: {d?.rsi_divergence ?? "—"} · Squeeze: {d?.volatility_squeeze ? "ACTIVE" : "OFF"} (BB {d?.bb_width_pct ?? 0}%)
           </div>
@@ -1277,8 +1277,8 @@ function ProQuantHubPage() {
               ["VPVR POC", `${d?.vpvr_poc ?? "—"}`],
               ["VPVR VAH / VAL", `${d?.vpvr_vah ?? "—"} / ${d?.vpvr_val ?? "—"}`],
             ].map(([lbl, val]) => (
-              <div key={lbl} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">{lbl}</div>
+              <div key={lbl} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">{lbl}</div>
                 <div className="mt-0.5 font-mono text-[13px] font-semibold text-[var(--text-primary)] tabular-nums">{val}</div>
               </div>
             ))}
@@ -1298,7 +1298,7 @@ function ProQuantHubPage() {
           enableExport
           exportFilename="huseynovlar-fx-carry.csv"
           toolbarLeft={
-            <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+            <span className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
               Матрица Керри-трейда (Rate A − Rate B · {d?.source ?? "Central Banks"})
             </span>
           }
@@ -1337,8 +1337,8 @@ function ProQuantHubPage() {
               { label: "Risk of Ruin (DD Limit)", val: `${kellyCalc.ror.toFixed(2)}%` },
               { label: "Стоимость ошибок", val: formatUsd(safeNum(riskBundle.playbook?.total_mistake_cost_usd)) },
             ].map((k) => (
-              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                <div className="text-[10px] uppercase text-[var(--text-muted)]">{k.label}</div>
+              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="text-[10px] uppercase text-[var(--text-secondary)]">{k.label}</div>
                 <div className="mt-0.5 font-mono text-[14px] font-bold text-[var(--text-primary)] tabular-nums">{k.val}</div>
               </div>
             ))}
@@ -1346,13 +1346,13 @@ function ProQuantHubPage() {
 
           {/* Interactive Kelly & Risk of Ruin Calculator + Growth Curve */}
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
-              <div className="border-b border-[var(--border-subtle)] pb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+            <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
+              <div className="border-b border-[var(--border-subtle)] pb-2 text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
                 Калькулятор Kelly Criterion & Risk of Ruin
               </div>
               <div className="grid grid-cols-3 gap-2 text-[11px]">
                 <div className="space-y-1">
-                  <label className="text-[var(--text-muted)]">Win Rate (%)</label>
+                  <label className="text-[var(--text-secondary)]">Win Rate (%)</label>
                   <input
                     type="number"
                     min={1}
@@ -1360,11 +1360,11 @@ function ProQuantHubPage() {
                     step={0.5}
                     value={kellyWinRate}
                     onChange={(e) => setKellyWinRate(e.target.value)}
-                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[var(--text-muted)]">Payoff Ratio (R)</label>
+                  <label className="text-[var(--text-secondary)]">Payoff Ratio (R)</label>
                   <input
                     type="number"
                     min={0.1}
@@ -1372,11 +1372,11 @@ function ProQuantHubPage() {
                     step={0.1}
                     value={kellyPayoff}
                     onChange={(e) => setKellyPayoff(e.target.value)}
-                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[var(--text-muted)]">DD Limit (%)</label>
+                  <label className="text-[var(--text-secondary)]">DD Limit (%)</label>
                   <input
                     type="number"
                     min={1}
@@ -1384,26 +1384,26 @@ function ProQuantHubPage() {
                     step={1}
                     value={kellyDdLimit}
                     onChange={(e) => setKellyDdLimit(e.target.value)}
-                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">Оптимальный риск / сделку</div>
-                  <div className="mt-0.5 text-[14px] font-bold text-[var(--bull)]">{kellyCalc.riskPerTrade.toFixed(2)}%</div>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Оптимальный риск / сделку</div>
+                  <div className="mt-0.5 text-[14px] font-bold text-[var(--color-profit)]">{kellyCalc.riskPerTrade.toFixed(2)}%</div>
                 </div>
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                  <div className="text-[10px] text-[var(--text-muted)]">Матожидание (Edge)</div>
-                  <div className={`mt-0.5 text-[14px] font-bold ${kellyCalc.expectancyR >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}`}>
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                  <div className="text-[10px] text-[var(--text-secondary)]">Матожидание (Edge)</div>
+                  <div className={`mt-0.5 text-[14px] font-bold ${kellyCalc.expectancyR >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}`}>
                     {kellyCalc.expectancyR >= 0 ? "+" : ""}{kellyCalc.expectancyR.toFixed(3)}R
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
-              <div className="mb-1 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-7">
+              <div className="mb-1 text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
                 Кривая геометрического роста капитала (Log Growth vs Risk %)
               </div>
               <EChartBox
@@ -1437,7 +1437,7 @@ function ProQuantHubPage() {
                 searchPlaceholder="Поиск сетапа…"
                 emptyText="Добавьте теги сетапов в Журнале сделок для расчёта статистики Playbook."
                 toolbarLeft={
-                  <span className="text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                  <span className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
                     Trade Playbook Analytics (Сетапы и Аудит ошибок)
                   </span>
                 }
@@ -1460,12 +1460,12 @@ function ProQuantHubPage() {
                 }
               />
 
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                <div className="mb-2 text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
                   PORT RISK — Факторная экспозиция открытых позиций MT5
                 </div>
                 {((riskBundle.portRisk?.factor_exposure ?? []) as Array<Record<string, any>>).length === 0 ? (
-                  <div className="py-6 text-center text-[11px] text-[var(--text-muted)]">
+                  <div className="py-6 text-center text-[11px] text-[var(--text-secondary)]">
                     Нет открытых позиций MT5 в выбранной среде.
                   </div>
                 ) : (
@@ -1488,7 +1488,7 @@ function ProQuantHubPage() {
                             description: `Суммарный факторный риск по направлению «${String(f?.factor ?? "—")}» среди всех открытых ордеров MT5.`,
                           })
                         }
-                        className="flex w-full items-center justify-between px-2 py-2 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+                        className="flex w-full items-center justify-between px-2 py-2 text-left transition-colors hover:bg-[var(--bg-toolbar)]"
                       >
                         <span className="font-semibold text-[var(--text-primary)]">{f?.factor ?? "—"}</span>
                         <span className="text-[var(--text-secondary)]">
@@ -1514,9 +1514,9 @@ function ProQuantHubPage() {
                     {inspectedQuant.metrics.map((m) => (
                       <div
                         key={m.label}
-                        className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"
+                        className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2"
                       >
-                        <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                        <div className="font-sans text-[10px] text-[var(--text-secondary)]">{m.label}</div>
                         <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
                       </div>
                     ))}

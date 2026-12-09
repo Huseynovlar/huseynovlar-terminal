@@ -9,10 +9,10 @@ import { formatAccountWithBroker } from "@/lib/account-label";
 import { DEFAULT_POPOVER_CONFIG, type PopoverConfig, type PopoverMetricKey } from "@/routes/popover";
 
 const SYNC_GROUPS: Array<{ id: "none" | "blue" | "green" | "amber" | "purple"; label: string; color: string }> = [
-  { id: "none", label: "Нет", color: "var(--text-muted)" },
-  { id: "blue", label: "Синий", color: "var(--accent-blue)" },
-  { id: "green", label: "Зелёный", color: "var(--bull)" },
-  { id: "amber", label: "Оранжевый", color: "var(--accent-amber)" },
+  { id: "none", label: "Нет", color: "var(--text-secondary)" },
+  { id: "blue", label: "Синий", color: "var(--color-primary)" },
+  { id: "green", label: "Зелёный", color: "var(--color-profit)" },
+  { id: "amber", label: "Оранжевый", color: "var(--color-warning)" },
   { id: "purple", label: "Фиолетовый", color: "#8B5CF6" },
 ];
 
@@ -131,27 +131,27 @@ export function WindowSyncAndPopoverSettingsCard() {
   }, []);
 
   return (
-    <section className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] lg:col-span-12">
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5">
+    <section className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-12">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <Link2 className="size-3.5 text-[var(--accent-blue)]" />
+          <Link2 className="size-3.5 text-[var(--color-primary)]" />
           <h3 className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
             Синхронизация окон и Menu Bar Popover (PostgreSQL)
           </h3>
         </div>
-        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+        <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
           SYNC · DB
         </span>
       </div>
 
       <div className="grid grid-cols-1 gap-3 p-4 lg:grid-cols-2">
         {/* Window Color Sync */}
-        <div className="flex flex-col justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-3">
+        <div className="flex flex-col justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)]/40 p-3">
           <div className="space-y-1">
             <div className="text-[12px] font-semibold text-[var(--text-primary)]">
               Цветовая синхронизация тикера между окнами
             </div>
-            <p className="text-[11px] leading-snug text-[var(--text-muted)]">
+            <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
               Общий канал тикеров между несколькими окнами терминала (Tauri Desktop). Индикатор появляется в шапке при открытии 2+ окон.
             </p>
           </div>
@@ -163,10 +163,10 @@ export function WindowSyncAndPopoverSettingsCard() {
                   key={g.id}
                   type="button"
                   onClick={() => void saveSyncGroup(g.id)}
-                  className={`ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
+                  className={`ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium transition-colors ${
                     isActive
-                      ? "border-[var(--accent-blue)] bg-[var(--bg-panel)] text-[var(--text-primary)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                      ? "border-[var(--color-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   <span className="size-2 rounded-full" style={{ backgroundColor: g.color }} />
@@ -178,29 +178,29 @@ export function WindowSyncAndPopoverSettingsCard() {
         </div>
 
         {/* Menu Bar Popover */}
-        <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-3">
+        <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)]/40 p-3">
           <div className="flex items-center justify-between gap-2">
             <div className="text-[12px] font-semibold text-[var(--text-primary)]">
               Содержимое Menu Bar Popover
             </div>
-            <span className="font-mono text-[10px] text-[var(--text-muted)]">/popover</span>
+            <span className="font-mono text-[10px] text-[var(--text-secondary)]">/popover</span>
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
-              <div className="mb-1 text-[10px] font-medium uppercase tracking-[0.04em] text-[var(--text-muted)]">
+              <div className="mb-1 text-[10px] font-medium uppercase tracking-[0.04em] text-[var(--text-secondary)]">
                 Счёт / Режим
               </div>
               <DropSelect
                 value={popoverCfg.mode}
                 onValueChange={(val) => void savePopoverCfg({ ...popoverCfg, mode: val })}
                 options={accountOptions}
-                className="h-7 text-[11px]"
+                className="h-[var(--control-sm)] text-[11px]"
               />
             </div>
 
             <div>
-              <div className="mb-1 text-[10px] font-medium uppercase tracking-[0.04em] text-[var(--text-muted)]">
+              <div className="mb-1 text-[10px] font-medium uppercase tracking-[0.04em] text-[var(--text-secondary)]">
                 Тикеры ({popoverCfg.symbols.length}/6)
               </div>
               <div className="flex items-center gap-1">
@@ -211,7 +211,7 @@ export function WindowSyncAndPopoverSettingsCard() {
                     options={DEFAULT_TICKERS.filter((o) => !popoverCfg.symbols.includes(o.value))}
                     placeholder="Добавить тикер..."
                     searchable
-                    className="h-7 text-[11px]"
+                    className="h-[var(--control-sm)] text-[11px]"
                   />
                 </div>
                 <button
@@ -226,7 +226,7 @@ export function WindowSyncAndPopoverSettingsCard() {
                     setTickerToAdd("");
                   }}
                   aria-label="Добавить тикер"
-                  className="ht-pressable inline-flex h-7 items-center justify-center rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2 text-white disabled:opacity-40"
+                  className="ht-pressable inline-flex h-[var(--control-sm)] items-center justify-center rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2 text-white disabled:opacity-40"
                 >
                   <Plus className="size-3.5" />
                 </button>
@@ -238,7 +238,7 @@ export function WindowSyncAndPopoverSettingsCard() {
             {popoverCfg.symbols.map((sym) => (
               <span
                 key={sym}
-                className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-primary)]"
+                className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-primary)]"
               >
                 <AssetIcon symbol={sym} size={16} />
                 <span>{sym}</span>
@@ -252,7 +252,7 @@ export function WindowSyncAndPopoverSettingsCard() {
                     });
                   }}
                   aria-label={`Удалить ${sym}`}
-                  className="text-[var(--text-muted)] transition-colors hover:text-[var(--bear)]"
+                  className="text-[var(--text-secondary)] transition-colors hover:text-[var(--color-loss)]"
                 >
                   <Trash2 className="size-3" />
                 </button>
@@ -261,7 +261,7 @@ export function WindowSyncAndPopoverSettingsCard() {
           </div>
 
           <div className="space-y-1">
-            <div className="text-[10px] font-medium uppercase tracking-[0.04em] text-[var(--text-muted)]">
+            <div className="text-[10px] font-medium uppercase tracking-[0.04em] text-[var(--text-secondary)]">
               Отображаемые метрики (до 3)
             </div>
             <div className="flex flex-wrap gap-1">
@@ -280,8 +280,8 @@ export function WindowSyncAndPopoverSettingsCard() {
                     }}
                     className={`ht-pressable rounded-[4px] border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
                       active
-                        ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                        ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {m.label}

@@ -93,7 +93,7 @@ function MicroSparkline({ points, positive }: { points: number[]; positive: bool
   if (points.length < 2) {
     return (
       <svg width="36" height="14" className="shrink-0 opacity-40">
-        <line x1="0" y1="7" x2="36" y2="7" stroke="var(--text-muted)" strokeWidth="1" strokeDasharray="2 2" />
+        <line x1="0" y1="7" x2="36" y2="7" stroke="var(--text-secondary)" strokeWidth="1" strokeDasharray="2 2" />
       </svg>
     );
   }
@@ -109,7 +109,7 @@ function MicroSparkline({ points, positive }: { points: number[]; positive: bool
     .join(" ");
   return (
     <svg width="36" height="14" className="shrink-0">
-      <path d={path} fill="none" stroke={positive ? "var(--bull)" : "var(--bear)"} strokeWidth="1.25" />
+      <path d={path} fill="none" stroke={positive ? "var(--color-profit)" : "var(--color-loss)"} strokeWidth="1.25" />
     </svg>
   );
 }
@@ -342,8 +342,8 @@ export function WatchlistAlertsDock({
             onClick={() => onTabChange("watchlist")}
             className={`rounded-[3px] px-2 py-1 text-[11px] font-semibold transition-colors ${
               activeTab === "watchlist"
-                ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             Watchlist
@@ -353,14 +353,14 @@ export function WatchlistAlertsDock({
             onClick={() => onTabChange("alerts")}
             className={`flex items-center gap-1 rounded-[3px] px-2 py-1 text-[11px] font-semibold transition-colors ${
               activeTab === "alerts"
-                ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Bell className="size-3" />
             <span>Алерты</span>
             {activeAlertsCount > 0 && (
-              <span className="rounded-full bg-[var(--accent-blue)] px-1.5 font-mono text-[9px] text-white">
+              <span className="rounded-full bg-[var(--color-primary)] px-1.5 font-mono text-[9px] text-white">
                 {activeAlertsCount}
               </span>
             )}
@@ -370,7 +370,7 @@ export function WatchlistAlertsDock({
           type="button"
           onClick={onClose}
           title="Скрыть панель (Esc)"
-          className="rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          className="rounded-[3px] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
         >
           <X className="size-3.5" />
         </button>
@@ -406,7 +406,7 @@ export function WatchlistAlertsDock({
                       params: { symbol: sym } as never,
                     })
                   }
-                  className="group flex cursor-pointer items-center justify-between gap-1.5 px-2.5 py-2 transition-colors hover:bg-[var(--bg-elevated)]"
+                  className="group flex cursor-pointer items-center justify-between gap-1.5 px-2.5 py-2 transition-colors hover:bg-[var(--bg-toolbar)]"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
@@ -417,7 +417,7 @@ export function WatchlistAlertsDock({
                     </div>
                     <div
                       className="mt-0.5 font-mono text-[10px] tabular-nums"
-                      style={{ color: online ? (pct >= 0 ? "var(--bull)" : "var(--bear)") : "var(--text-muted)" }}
+                      style={{ color: online ? (pct >= 0 ? "var(--color-profit)" : "var(--color-loss)") : "var(--text-secondary)" }}
                     >
                       {online ? `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%` : "Закрыт"}
                     </div>
@@ -438,8 +438,8 @@ export function WatchlistAlertsDock({
       ) : (
         /* ALERTS TAB */
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
               Быстрые алерты
             </span>
             <button
@@ -448,7 +448,7 @@ export function WatchlistAlertsDock({
                 onClose();
                 void navigate({ to: "/alerts" as never });
               }}
-              className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
+              className="text-[11px] font-medium text-[var(--color-primary)] hover:underline"
             >
               Все алерты →
             </button>
@@ -460,8 +460,8 @@ export function WatchlistAlertsDock({
                 onClick={() => setAlertSubTab("active")}
                 className={`rounded-[3px] px-2 py-0.5 text-[10px] font-semibold ${
                   alertSubTab === "active"
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--color-primary)] text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 Активные ({alerts.length})
@@ -471,8 +471,8 @@ export function WatchlistAlertsDock({
                 onClick={() => setAlertSubTab("history")}
                 className={`flex items-center gap-1 rounded-[3px] px-2 py-0.5 text-[10px] font-semibold ${
                   alertSubTab === "history"
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--color-primary)] text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <History className="size-2.5" />
@@ -493,7 +493,7 @@ export function WatchlistAlertsDock({
           {showAddForm && (
             <form
               onSubmit={(e) => void handleCreateAlert(e)}
-              className="space-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]"
+              className="space-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 text-[11px]"
             >
               <DropSelect
                 value={newType}
@@ -510,14 +510,14 @@ export function WatchlistAlertsDock({
                   value={newSymbol}
                   onChange={(e) => setNewSymbol(e.target.value.toUpperCase())}
                   placeholder="XAUUSD"
-                  className="h-7 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] uppercase focus:border-[var(--accent-blue)] focus:outline-none"
+                  className="h-[var(--control-sm)] rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] uppercase focus:border-[var(--color-primary)] focus:outline-none"
                 />
                 {newType === "stat_arb_z" ? (
                   <input
                     value={newPairSymbol}
                     onChange={(e) => setNewPairSymbol(e.target.value.toUpperCase())}
                     placeholder="BTCUSD"
-                    className="h-7 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] uppercase focus:border-[var(--accent-blue)] focus:outline-none"
+                    className="h-[var(--control-sm)] rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] uppercase focus:border-[var(--color-primary)] focus:outline-none"
                   />
                 ) : (
                   <DropSelect
@@ -537,7 +537,7 @@ export function WatchlistAlertsDock({
                   value={newThreshold}
                   onChange={(e) => setNewThreshold(e.target.value)}
                   placeholder="Порог"
-                  className="h-7 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] tabular-nums focus:border-[var(--accent-blue)] focus:outline-none"
+                  className="h-[var(--control-sm)] rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] tabular-nums focus:border-[var(--color-primary)] focus:outline-none"
                 />
                 <DropSelect
                   value={newTone}
@@ -568,7 +568,7 @@ export function WatchlistAlertsDock({
                   Повтор
                 </label>
               </div>
-              <Button type="submit" size="sm" className="h-7 w-full text-[11px]">
+              <Button type="submit" size="sm" className="h-[var(--control-sm)] w-full text-[11px]">
                 Создать алерт
               </Button>
             </form>
@@ -577,8 +577,8 @@ export function WatchlistAlertsDock({
           {alertSubTab === "active" ? (
             <div className="min-h-0 flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto">
               {alerts.length === 0 ? (
-                <div className="p-4 text-center text-[11px] text-[var(--text-muted)]">
-                  Нет алертов. Создайте через <code className="font-mono text-[var(--accent-amber)]">ALERT XAUUSD 2650</code> или «+».
+                <div className="p-4 text-center text-[11px] text-[var(--text-secondary)]">
+                  Нет алертов. Создайте через <code className="font-mono text-[var(--color-warning)]">ALERT XAUUSD 2650</code> или «+».
                 </div>
               ) : (
                 alerts.map((a) => (
@@ -587,7 +587,7 @@ export function WatchlistAlertsDock({
                       <div className="flex items-center gap-1.5 font-mono font-semibold">
                         <BellRing
                           className="size-3 shrink-0"
-                          style={{ color: a.enabled ? "var(--accent-amber)" : "var(--text-muted)" }}
+                          style={{ color: a.enabled ? "var(--color-warning)" : "var(--text-secondary)" }}
                         />
                         <span>{a.pair_symbol ? `${a.symbol}/${a.pair_symbol}` : a.symbol}</span>
                       </div>
@@ -597,8 +597,8 @@ export function WatchlistAlertsDock({
                           onClick={() => void handleToggleAlert(a)}
                           className={`rounded-[3px] px-1.5 py-0.5 text-[9px] font-semibold ${
                             a.enabled
-                              ? "bg-[var(--bull)]/15 text-[var(--bull)]"
-                              : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                              ? "bg-[var(--color-profit)]/15 text-[var(--color-profit)]"
+                              : "bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                           }`}
                         >
                           {a.enabled ? "ON" : "OFF"}
@@ -606,7 +606,7 @@ export function WatchlistAlertsDock({
                         <button
                           type="button"
                           onClick={() => void handleDeleteAlert(a.id)}
-                          className="p-0.5 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                          className="p-0.5 text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                         >
                           <Trash2 className="size-3" />
                         </button>
@@ -616,7 +616,7 @@ export function WatchlistAlertsDock({
                       <span>
                         {a.alert_type} • {a.condition} {a.threshold}
                       </span>
-                      <span className="flex items-center gap-1 text-[var(--text-muted)]">
+                      <span className="flex items-center gap-1 text-[var(--text-secondary)]">
                         {a.channel_sound && <Volume2 className="size-2.5" />}
                         {a.channel_telegram && <span>TG</span>}
                         {a.repeatable && <span>↻</span>}
@@ -629,7 +629,7 @@ export function WatchlistAlertsDock({
           ) : (
             <div className="min-h-0 flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto">
               {history.length === 0 ? (
-                <div className="p-4 text-center text-[11px] text-[var(--text-muted)]">
+                <div className="p-4 text-center text-[11px] text-[var(--text-secondary)]">
                   История срабатываний пуста
                 </div>
               ) : (
@@ -637,13 +637,13 @@ export function WatchlistAlertsDock({
                   <div key={h.id} className="space-y-0.5 px-2.5 py-2 text-[10px]">
                     <div className="flex items-center justify-between font-mono">
                       <span className="font-semibold text-[var(--text-primary)]">{h.symbol}</span>
-                      <span className="text-[var(--text-muted)]">
+                      <span className="text-[var(--text-secondary)]">
                         {new Date(h.triggered_at).toISOString().slice(11, 19)} UTC
                       </span>
                     </div>
                     <div className="text-[var(--text-secondary)]">{h.message}</div>
                     {h.telegram_sent && (
-                      <div className="inline-flex items-center gap-1 text-[9px] text-[var(--bull)]">
+                      <div className="inline-flex items-center gap-1 text-[9px] text-[var(--color-profit)]">
                         <Check className="size-2.5" /> Telegram отправлен
                       </div>
                     )}

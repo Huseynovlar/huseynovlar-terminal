@@ -65,81 +65,81 @@ export function BmapCountryDrawer({
       {country ? (
         <>
           {/* 1. Macro & Demography */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
               1. Макроэкономика и Демография
             </div>
             <div className="grid grid-cols-2 gap-y-1.5 text-[11px]">
-              <span className="text-[var(--text-muted)]">ВВП номинальный</span>
+              <span className="text-[var(--text-secondary)]">ВВП номинальный</span>
               <span className="text-right font-mono font-semibold tabular-nums">
                 ${country.gdp_b.toLocaleString("en-US")}B
               </span>
-              <span className="text-[var(--text-muted)]">Рост ВВП YoY</span>
+              <span className="text-[var(--text-secondary)]">Рост ВВП YoY</span>
               <span
                 className={`text-right font-mono font-semibold tabular-nums ${
-                  country.gdp_yoy_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                  country.gdp_yoy_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                 }`}
               >
                 {country.gdp_yoy_pct >= 0 ? "+" : ""}
                 {country.gdp_yoy_pct.toFixed(1)}%
               </span>
-              <span className="text-[var(--text-muted)]">ВВП на душу населения</span>
+              <span className="text-[var(--text-secondary)]">ВВП на душу населения</span>
               <span className="text-right font-mono tabular-nums">${country.gdp_per_capita.toLocaleString("en-US")}</span>
-              <span className="text-[var(--text-muted)]">Население</span>
+              <span className="text-[var(--text-secondary)]">Население</span>
               <span className="text-right font-mono tabular-nums">{country.population_m.toFixed(1)} млн</span>
-              <span className="text-[var(--text-muted)]">Инфляция CPI / Безработица</span>
+              <span className="text-[var(--text-secondary)]">Инфляция CPI / Безработица</span>
               <span className="text-right font-mono tabular-nums">
                 {country.cpi_pct}% / {country.unemployment_pct}%
               </span>
-              <span className="text-[var(--text-muted)]">Ключевая ставка ЦБ (BIS)</span>
+              <span className="text-[var(--text-secondary)]">Ключевая ставка ЦБ (BIS)</span>
               <span className="text-right font-mono font-semibold tabular-nums">{country.policy_rate_pct.toFixed(2)}%</span>
             </div>
           </div>
 
           {/* 2. Debt & Credit Cycle */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
               2. Долги и Кредитный цикл
             </div>
             <div className="grid grid-cols-2 gap-y-1.5 text-[11px]">
-              <span className="text-[var(--text-muted)]">Госдолг (% ВВП / $)</span>
+              <span className="text-[var(--text-secondary)]">Госдолг (% ВВП / $)</span>
               <span className="text-right font-mono font-semibold tabular-nums">
                 {country.public_debt_gdp_pct}% (${country.public_debt_b}B)
               </span>
-              <span className="text-[var(--text-muted)]">Внешний долг</span>
+              <span className="text-[var(--text-secondary)]">Внешний долг</span>
               <span className="text-right font-mono tabular-nums">${country.external_debt_b.toLocaleString("en-US")}B</span>
-              <span className="text-[var(--text-muted)]">Кредит частн. сектору</span>
+              <span className="text-[var(--text-secondary)]">Кредит частн. сектору</span>
               <span className="text-right font-mono tabular-nums">{country.private_credit_gdp_pct}% ВВП</span>
-              <span className="text-[var(--text-muted)]">Бюджет / Счёт тек. операций</span>
+              <span className="text-[var(--text-secondary)]">Бюджет / Счёт тек. операций</span>
               <span className="text-right font-mono tabular-nums">
                 {country.budget_balance_gdp_pct}% / {country.current_account_gdp_pct}%
               </span>
-              <span className="text-[var(--text-muted)]">Владение US Treasuries (TIC)</span>
+              <span className="text-[var(--text-secondary)]">Владение US Treasuries (TIC)</span>
               <span className="text-right font-mono font-semibold tabular-nums">${country.us_treasury_tic_b.toFixed(1)}B</span>
             </div>
           </div>
 
           {/* 3. Reserves & Natural Resources */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
               3. Резервы, Нефть и Критические минералы (EIA / USGS)
             </div>
             <div className="grid grid-cols-2 gap-y-1.5 text-[11px]">
-              <span className="text-[var(--text-muted)]">ЗВР / Золото ЦБ</span>
+              <span className="text-[var(--text-secondary)]">ЗВР / Золото ЦБ</span>
               <span className="text-right font-mono font-semibold tabular-nums">
                 ${country.fx_reserves_b}B / {country.gold_reserves_t} т
               </span>
-              <span className="text-[var(--text-muted)]">Запасы нефти (доказанные)</span>
+              <span className="text-[var(--text-secondary)]">Запасы нефти (доказанные)</span>
               <span className="text-right font-mono tabular-nums">{country.oil_reserves_bb} млрд барр.</span>
-              <span className="text-[var(--text-muted)]">Добыча нефти / Запасы газа</span>
+              <span className="text-[var(--text-secondary)]">Добыча нефти / Запасы газа</span>
               <span className="text-right font-mono tabular-nums">
                 {country.oil_production_mbd}M б/д · {country.gas_reserves_tcm} трлн м³
               </span>
-              <span className="text-[var(--text-muted)]">Запасы: Золото / Серебро</span>
+              <span className="text-[var(--text-secondary)]">Запасы: Золото / Серебро</span>
               <span className="text-right font-mono tabular-nums">
                 {country.minerals.gold_t} т / {country.minerals.silver_t} т
               </span>
-              <span className="text-[var(--text-muted)]">Запасы: Медь / Литий</span>
+              <span className="text-[var(--text-secondary)]">Запасы: Медь / Литий</span>
               <span className="text-right font-mono tabular-nums">
                 {country.minerals.copper_mt} Мт / {country.minerals.lithium_mt} Мт
               </span>
@@ -147,22 +147,22 @@ export function BmapCountryDrawer({
           </div>
 
           {/* 4. Sanctions & Linked Markets */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
               4. Санкции и Связанные рынки
             </div>
             <div className="mb-2 flex items-center justify-between text-[11px]">
-              <span className="flex items-center gap-1 text-[var(--text-muted)]">
+              <span className="flex items-center gap-1 text-[var(--text-secondary)]">
                 <ShieldAlert
                   className={`h-3.5 w-3.5 ${
-                    country.sanctioned_entities_count > 0 ? "text-[var(--bear)]" : "text-[var(--bull)]"
+                    country.sanctioned_entities_count > 0 ? "text-[var(--color-loss)]" : "text-[var(--color-profit)]"
                   }`}
                 />
                 Объектов под санкциями
               </span>
               <span
                 className={`font-mono font-semibold tabular-nums ${
-                  country.sanctioned_entities_count > 0 ? "text-[var(--bear)]" : "text-[var(--bull)]"
+                  country.sanctioned_entities_count > 0 ? "text-[var(--color-loss)]" : "text-[var(--color-profit)]"
                 }`}
               >
                 {country.sanctioned_entities_count}
@@ -178,7 +178,7 @@ export function BmapCountryDrawer({
                   key={chip.label}
                   type="button"
                   onClick={() => onOpenSymbol(chip.sym)}
-                  className="rounded-[3px] border border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/10 px-2 py-1 font-mono text-[10px] font-medium text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                  className="rounded-[3px] border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 px-2 py-1 font-mono text-[10px] font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
                 >
                   {chip.label}
                 </button>

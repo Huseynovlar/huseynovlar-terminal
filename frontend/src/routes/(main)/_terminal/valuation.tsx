@@ -353,7 +353,7 @@ function ValuationPage() {
           return (
             <span
               className={`inline-block rounded-[2px] px-1.5 py-0.5 font-mono tabular-nums ${
-                under ? "bg-[var(--bull-bg)] font-semibold text-[var(--bull)]" : "bg-[var(--bear-bg)] text-[var(--bear)]"
+                under ? "bg-[var(--bg-flash-up)] font-semibold text-[var(--color-profit)]" : "bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
               }`}
             >
               {formatUsd(val)}
@@ -383,8 +383,8 @@ function ValuationPage() {
       { id: "ebitda_b", header: "EBITDA", numeric: true, align: "right", sortable: true, accessor: (r) => r.ebitda_b, render: (r) => <span className="font-mono tabular-nums">${r.ebitda_b.toFixed(1)}B</span> },
       { id: "net_income_b", header: "Net Inc.", numeric: true, align: "right", sortable: true, accessor: (r) => r.net_income_b, render: (r) => <span className="font-mono tabular-nums">${r.net_income_b.toFixed(1)}B</span> },
       { id: "operating_cf_b", header: "Oper. CF", numeric: true, align: "right", sortable: true, accessor: (r) => r.operating_cf_b, render: (r) => <span className="font-mono tabular-nums">${r.operating_cf_b.toFixed(1)}B</span> },
-      { id: "capex_b", header: "CapEx", numeric: true, align: "right", sortable: true, accessor: (r) => r.capex_b, render: (r) => <span className="font-mono text-[var(--text-muted)] tabular-nums">-${r.capex_b.toFixed(1)}B</span> },
-      { id: "fcf_b", header: "FCF", numeric: true, align: "right", sortable: true, accessor: (r) => r.fcf_b, render: (r) => <span className="font-mono font-semibold text-[var(--bull)] tabular-nums">${r.fcf_b.toFixed(1)}B</span> },
+      { id: "capex_b", header: "CapEx", numeric: true, align: "right", sortable: true, accessor: (r) => r.capex_b, render: (r) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">-${r.capex_b.toFixed(1)}B</span> },
+      { id: "fcf_b", header: "FCF", numeric: true, align: "right", sortable: true, accessor: (r) => r.fcf_b, render: (r) => <span className="font-mono font-semibold text-[var(--color-profit)] tabular-nums">${r.fcf_b.toFixed(1)}B</span> },
       { id: "cash_b", header: "Cash", numeric: true, align: "right", sortable: true, accessor: (r) => r.cash_b, render: (r) => <span className="font-mono tabular-nums">${r.cash_b.toFixed(1)}B</span> },
       { id: "debt_b", header: "Debt", numeric: true, align: "right", sortable: true, accessor: (r) => r.debt_b, render: (r) => <span className="font-mono tabular-nums">${r.debt_b.toFixed(1)}B</span> },
     ],
@@ -403,7 +403,7 @@ function ValuationPage() {
           <div className="flex items-center gap-2">
             <AssetIcon symbol={p.symbol} size="xs" />
             <span className="font-mono font-bold text-[var(--text-primary)]">{p.symbol}</span>
-            {p.name ? <span className="truncate text-[11px] text-[var(--text-muted)]">{p.name}</span> : null}
+            {p.name ? <span className="truncate text-[11px] text-[var(--text-secondary)]">{p.name}</span> : null}
           </div>
         ),
       },
@@ -412,7 +412,7 @@ function ValuationPage() {
       { id: "ev_ebitda", header: "EV/EBITDA", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.ev_ebitda ?? 0), render: (p) => <span className="font-mono tabular-nums">{Number(p.ev_ebitda ?? 0).toFixed(1)}x</span> },
       { id: "p_fcf", header: "P/FCF", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.p_fcf ?? p.pe * 0.95), render: (p) => <span className="font-mono tabular-nums">{Number(p.p_fcf ?? p.pe * 0.95).toFixed(1)}x</span> },
       { id: "peg", header: "PEG", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.peg ?? 1.8), render: (p) => <span className="font-mono tabular-nums">{Number(p.peg ?? 1.8).toFixed(2)}</span> },
-      { id: "roe_pct", header: "ROE %", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.roe_pct ?? 0), render: (p) => <span className="font-mono text-[var(--bull)] tabular-nums">{Number(p.roe_pct ?? 0).toFixed(1)}%</span> },
+      { id: "roe_pct", header: "ROE %", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.roe_pct ?? 0), render: (p) => <span className="font-mono text-[var(--color-profit)] tabular-nums">{Number(p.roe_pct ?? 0).toFixed(1)}%</span> },
       { id: "net_margin_pct", header: "Net Margin", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.net_margin_pct ?? 0), render: (p) => <span className="font-mono tabular-nums">{Number(p.net_margin_pct ?? 0).toFixed(1)}%</span> },
       { id: "debt_equity", header: "Debt/Eq", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.debt_equity ?? 0.65), render: (p) => <span className="font-mono tabular-nums">{Number(p.debt_equity ?? 0.65).toFixed(2)}</span> },
       { id: "div_yield_pct", header: "Div Yield", numeric: true, align: "right", sortable: true, accessor: (p) => Number(p.div_yield_pct ?? 0.8), render: (p) => <span className="font-mono tabular-nums">{Number(p.div_yield_pct ?? 0.8).toFixed(2)}%</span> },
@@ -428,7 +428,7 @@ function ValuationPage() {
         sortable: true,
         accessor: (h) => h.form,
         render: (h) => (
-          <span className="rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)]">
+          <span className="rounded-[2px] border border-[var(--color-primary)]/40 bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-primary)]">
             {h.form}
           </span>
         ),
@@ -453,7 +453,7 @@ function ValuationPage() {
         align: "right",
         numeric: true,
         accessor: (h) => h.filed_at,
-        render: (h) => <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">{h.filed_at}</span>,
+        render: (h) => <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">{h.filed_at}</span>,
       },
       {
         id: "snippet",
@@ -477,7 +477,7 @@ function ValuationPage() {
           <div className="flex items-center gap-2">
             <AssetIcon symbol={r.symbol} size="xs" />
             <span className="font-mono font-bold text-[var(--text-primary)]">{r.symbol}</span>
-            <span className="truncate text-[11px] text-[var(--text-muted)]">{r.name}</span>
+            <span className="truncate text-[11px] text-[var(--text-secondary)]">{r.name}</span>
           </div>
         ),
       },
@@ -492,7 +492,7 @@ function ValuationPage() {
           const val = r?.short_volume_pct ?? r?.short_vol_pct;
           const num = val != null && Number.isFinite(Number(val)) ? Number(val) : null;
           return (
-            <span className={`font-mono tabular-nums ${num != null && num >= 55 ? "font-semibold text-[var(--bear)]" : ""}`}>
+            <span className={`font-mono tabular-nums ${num != null && num >= 55 ? "font-semibold text-[var(--color-loss)]" : ""}`}>
               {num != null ? `${num.toFixed(1)}%` : "—"}
             </span>
           );
@@ -537,10 +537,10 @@ function ValuationPage() {
             <span
               className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums ${
                 score >= 75
-                  ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+                  ? "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
                   : score >= 55
-                    ? "border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                    ? "border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)] text-[var(--color-warning)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
               }`}
             >
               {r?.squeeze_score != null ? `${score}/100` : "—"}
@@ -642,11 +642,11 @@ function ValuationPage() {
                 value={tickerInput}
                 onChange={(e) => setTickerInput(e.target.value.toUpperCase())}
                 placeholder="Тикер (AAPL)…"
-                className="h-7 w-24 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11.5px] uppercase text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                className="h-[var(--control-sm)] w-24 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11.5px] uppercase text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               />
               <button
                 type="submit"
-                className="ht-pressable h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                className="ht-pressable h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
               >
                 Открыть
               </button>
@@ -655,10 +655,10 @@ function ValuationPage() {
               type="button"
               disabled={pdfBusy}
               onClick={() => void handleDownloadPdf()}
-              className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-55"
+              className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] disabled:opacity-55"
               title="Скачать Equity Research One-Pager / Tear Sheet PDF (⌘P)"
             >
-              <Download className="size-3.5 text-[var(--accent-blue)]" />
+              <Download className="size-3.5 text-[var(--color-primary)]" />
               <span>Tear Sheet PDF (⌘P)</span>
             </button>
           </div>
@@ -666,7 +666,7 @@ function ValuationPage() {
       />
 
       {/* Tabs + Quick Ticker Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-1">
           {[
             { id: "dcf" as const, label: "Авто-DCF / Reverse-DCF и XBRL", icon: Sliders },
@@ -682,10 +682,10 @@ function ValuationPage() {
                 key={t.id}
                 type="button"
                 onClick={() => updateSearch({ tab: t.id })}
-                className={`ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11.5px] font-medium ${
+                className={`ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border px-2.5 text-[11.5px] font-medium ${
                   active
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                    : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                    : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Icon className="size-3.5" />
@@ -702,8 +702,8 @@ function ValuationPage() {
               onClick={() => updateSearch({ symbol: sym })}
               className={`ht-pressable rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] ${
                 search.symbol === sym
-                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
               }`}
             >
               {sym}
@@ -725,22 +725,22 @@ function ValuationPage() {
                 {
                   label: "Fair Value (DCF)",
                   val: formatUsd(dcfData.dcf.fair_value_usd),
-                  cls: dcfData.dcf.upside_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]",
+                  cls: dcfData.dcf.upside_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]",
                 },
                 {
                   label: "Потенциал (Upside)",
                   val: `${dcfData.dcf.upside_pct >= 0 ? "+" : ""}${dcfData.dcf.upside_pct.toFixed(1)}%`,
-                  cls: dcfData.dcf.upside_pct >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]",
+                  cls: dcfData.dcf.upside_pct >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]",
                 },
                 {
                   label: "Запас прочности (MoS)",
                   val: `${dcfData.dcf.margin_of_safety_pct >= 0 ? "+" : ""}${dcfData.dcf.margin_of_safety_pct.toFixed(1)}%`,
-                  cls: dcfData.dcf.margin_of_safety_pct >= 15 ? "text-[var(--bull)]" : "text-[var(--accent-amber)]",
+                  cls: dcfData.dcf.margin_of_safety_pct >= 15 ? "text-[var(--color-profit)]" : "text-[var(--color-warning)]",
                 },
                 {
                   label: "Reverse-DCF CAGR",
                   val: `${dcfData.dcf.reverse_dcf_implied_cagr_pct.toFixed(1)}%`,
-                  cls: "text-[var(--accent-blue)]",
+                  cls: "text-[var(--color-primary)]",
                 },
                 {
                   label: "Enterprise Value",
@@ -748,8 +748,8 @@ function ValuationPage() {
                   cls: "text-[var(--text-primary)]",
                 },
               ].map((k) => (
-                <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                  <div className="text-[10px] text-[var(--text-muted)]">{k.label}</div>
+                <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                  <div className="text-[10px] text-[var(--text-secondary)]">{k.label}</div>
                   <div className={`font-mono text-[15px] font-bold tabular-nums ${k.cls}`}>{k.val}</div>
                 </div>
               ))}
@@ -757,7 +757,7 @@ function ValuationPage() {
 
             <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
               {/* Sliders */}
-              <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-4">
+              <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-4">
                 <div className="border-b border-[var(--border-subtle)] pb-1.5 text-[12px] font-semibold text-[var(--text-primary)]">
                   Параметры DCF ({dcfData.entity_name})
                 </div>
@@ -766,7 +766,7 @@ function ValuationPage() {
                     <span>WACC (ставка дисконтирования)</span>
                     <span className="font-mono font-semibold text-[var(--text-primary)]">{waccPct.toFixed(1)}%</span>
                   </div>
-                  <input type="range" min={5} max={18} step={0.5} value={waccPct} onChange={(e) => setWaccPct(Number(e.target.value))} className="w-full accent-[var(--accent-blue)]" />
+                  <input type="range" min={5} max={18} step={0.5} value={waccPct} onChange={(e) => setWaccPct(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
                 </label>
                 <label className="block space-y-0.5">
                   <div className="flex justify-between text-[11px] text-[var(--text-secondary)]">
@@ -780,7 +780,7 @@ function ValuationPage() {
                     step={0.5}
                     value={revGrowthPct ?? dcfData.dcf.revenue_growth_pct}
                     onChange={(e) => setRevGrowthPct(Number(e.target.value))}
-                    className="w-full accent-[var(--accent-blue)]"
+                    className="w-full accent-[var(--color-primary)]"
                   />
                 </label>
                 <label className="block space-y-0.5">
@@ -795,7 +795,7 @@ function ValuationPage() {
                     step={0.5}
                     value={fcfMarginPct ?? dcfData.dcf.fcf_margin_pct}
                     onChange={(e) => setFcfMarginPct(Number(e.target.value))}
-                    className="w-full accent-[var(--accent-blue)]"
+                    className="w-full accent-[var(--color-primary)]"
                   />
                 </label>
                 <label className="block space-y-0.5">
@@ -803,13 +803,13 @@ function ValuationPage() {
                     <span>Terminal Multiple (EV/FCF)</span>
                     <span className="font-mono font-semibold text-[var(--text-primary)]">{termMult.toFixed(1)}x</span>
                   </div>
-                  <input type="range" min={8} max={35} step={1} value={termMult} onChange={(e) => setTermMult(Number(e.target.value))} className="w-full accent-[var(--accent-blue)]" />
+                  <input type="range" min={8} max={35} step={1} value={termMult} onChange={(e) => setTermMult(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
                 </label>
 
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-[11px] text-[var(--text-secondary)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 text-[11px] text-[var(--text-secondary)]">
                   <span className="font-semibold text-[var(--text-primary)]">Reverse-DCF: </span>
                   рынок сейчас закладывает в цену темп роста FCF{" "}
-                  <b className="font-mono text-[var(--accent-blue)]">{dcfData.dcf.reverse_dcf_implied_cagr_pct.toFixed(1)}%/год</b> на 5 лет.
+                  <b className="font-mono text-[var(--color-primary)]">{dcfData.dcf.reverse_dcf_implied_cagr_pct.toFixed(1)}%/год</b> на 5 лет.
                 </div>
               </div>
 
@@ -870,7 +870,7 @@ function ValuationPage() {
             enableColumnManager
             rowClassName={(p) =>
               p.symbol.toUpperCase() === dcfData.ticker.toUpperCase()
-                ? "bg-[var(--bg-elevated)] font-semibold"
+                ? "bg-[var(--bg-toolbar)] font-semibold"
                 : undefined
             }
             toolbarLeft={
@@ -878,7 +878,7 @@ function ValuationPage() {
                 <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                   Сравнение конкурентов (Relative Valuation / RV) — {dcfData.ticker} vs Сектор
                 </span>
-                <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">
                   Медиана сектора: P/E {dcfData.relative_valuation.sector_median?.pe?.toFixed(1) ?? "22.4"}x · EV/EBITDA{" "}
                   {dcfData.relative_valuation.sector_median?.ev_ebitda?.toFixed(1) ?? "14.8"}x
                 </span>
@@ -900,10 +900,10 @@ function ValuationPage() {
                 ? [rawRisks.trim()]
                 : [];
             return (
-              <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
                   <div className="flex items-center gap-2">
-                    <AlertTriangle className="size-4 text-[var(--accent-amber)]" />
+                    <AlertTriangle className="size-4 text-[var(--color-warning)]" />
                     <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                       10-K / 10-Q Risk Factor Diff — {dcfData.ticker} ({dcfData.risk_diff_10k?.risk_delta_score ?? "—"})
                     </span>
@@ -919,7 +919,7 @@ function ValuationPage() {
                         autoRun: true,
                       })
                     }
-                    className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                    className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
                   >
                     <Bot className="size-3.5" />
                     <span>Запустить AI-анализ рисков (/ws/ai)</span>
@@ -932,9 +932,9 @@ function ValuationPage() {
                   {newRisksList.map((risk, idx) => (
                     <div
                       key={idx}
-                      className="rounded-[4px] border border-[var(--bear)]/30 bg-[var(--bear-bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--text-primary)]"
+                      className="rounded-[4px] border border-[var(--color-loss)]/30 bg-[var(--bg-flash-down)] px-2.5 py-1.5 text-[11.5px] text-[var(--text-primary)]"
                     >
-                      <span className="mr-1.5 font-mono font-bold text-[var(--bear)]">+ NEW:</span>
+                      <span className="mr-1.5 font-mono font-bold text-[var(--color-loss)]">+ NEW:</span>
                       {risk}
                     </div>
                   ))}
@@ -945,7 +945,7 @@ function ValuationPage() {
 
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
             <div className={selectedEftsHit ? "lg:col-span-8" : "lg:col-span-12"}>
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
                 <div className="flex flex-wrap items-center gap-1">
                   {EFTS_PRESETS.map((p) => (
                     <button
@@ -954,8 +954,8 @@ function ValuationPage() {
                       onClick={() => updateSearch({ preset: p.id })}
                       className={`ht-pressable h-6 rounded-[4px] border px-2 text-[11px] font-medium ${
                         search.preset === p.id
-                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                          ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                       }`}
                     >
                       {p.label}
@@ -963,12 +963,12 @@ function ValuationPage() {
                   ))}
                 </div>
                 <div className="relative w-64">
-                  <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                  <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
                   <input
                     value={search.q}
                     onChange={(e) => updateSearch({ q: e.target.value })}
                     placeholder="Полнотекстовый поиск SEC EFTS…"
-                    className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                    className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-7 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                   />
                 </div>
               </div>
@@ -987,14 +987,14 @@ function ValuationPage() {
                 maxHeight={420}
                 emptyText="По запросу SEC EFTS отчёты не найдены"
                 rowClassName={(h) =>
-                  selectedEftsHit?.id === h.id ? "bg-[var(--bg-elevated)]" : undefined
+                  selectedEftsHit?.id === h.id ? "bg-[var(--bg-toolbar)]" : undefined
                 }
                 onRowClick={(h) => setSelectedEftsHit(h)}
               />
             </div>
 
             {selectedEftsHit ? (
-              <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-4">
+              <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-4">
                 <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <AssetIcon symbol={selectedEftsHit.ticker || selectedEftsHit.entity.slice(0, 4)} size="md" />
@@ -1002,8 +1002,8 @@ function ValuationPage() {
                       <div className="truncate text-[12.5px] font-semibold text-[var(--text-primary)]">
                         {selectedEftsHit.entity}
                       </div>
-                      <div className="flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--text-muted)]">
-                        <span className="rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] px-1 text-[var(--accent-blue)]">
+                      <div className="flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                        <span className="rounded-[2px] border border-[var(--color-primary)]/40 bg-[var(--bg-toolbar)] px-1 text-[var(--color-primary)]">
                           {selectedEftsHit.form}
                         </span>
                         <span>{selectedEftsHit.filed_at}</span>
@@ -1014,14 +1014,14 @@ function ValuationPage() {
                     type="button"
                     onClick={() => setSelectedEftsHit(null)}
                     aria-label="Закрыть инспектор"
-                    className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                    className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                     title="Закрыть (Esc)"
                   >
                     <X className="size-3.5" />
                   </button>
                 </div>
 
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
                   {selectedEftsHit.snippet}
                 </div>
 
@@ -1030,7 +1030,7 @@ function ValuationPage() {
                     <button
                       type="button"
                       onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: selectedEftsHit.ticker! } })}
-                      className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                      className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[11px] font-medium text-white"
                     >
                       <span>Открыть график {selectedEftsHit.ticker}</span>
                     </button>
@@ -1046,9 +1046,9 @@ function ValuationPage() {
                         autoRun: true,
                       })
                     }
-                    className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                    className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                   >
-                    <Bot className="size-3.5 text-[var(--accent-blue)]" />
+                    <Bot className="size-3.5 text-[var(--color-primary)]" />
                     <span>AI-разбор</span>
                   </button>
                   {selectedEftsHit.url ? (
@@ -1056,7 +1056,7 @@ function ValuationPage() {
                       href={selectedEftsHit.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="ht-pressable inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
                       <ExternalLink className="size-3.5" />
                       <span>SEC EDGAR</span>
@@ -1073,7 +1073,7 @@ function ValuationPage() {
       {search.tab === "ftd" ? (
         <div className="space-y-2">
           {ftdItems.length > 0 ? (
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
               <div className="mb-1 text-[12px] font-semibold text-[var(--text-primary)]">
                 Всплески SEC Fails-to-Deliver ($M) и Short Squeeze Score
               </div>

@@ -95,45 +95,45 @@ export function BarReplayBar({
   const progressPct = Math.max(0, Math.min(100, ((barIndex - 1 - rangeStartIdx) / span) * 100));
 
   return (
-    <div className="fixed bottom-3 left-1/2 z-[9000] flex w-[min(1120px,96vw)] -translate-x-1/2 flex-col gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-2 text-[11px] text-[var(--text-primary)]">
+    <div className="fixed bottom-3 left-1/2 z-[9000] flex w-[min(1120px,96vw)] -translate-x-1/2 flex-col gap-2 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-3 py-2 text-[11px] text-[var(--text-primary)]">
       {/* Row 1: Explicit From -> To UTC range + Progress bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-[2px] border border-[var(--accent-amber)]/50 bg-[var(--accent-amber)]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--accent-amber)]">
+          <span className="rounded-[2px] border border-[var(--color-warning)]/50 bg-[var(--color-warning)]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--color-warning)]">
             BAR REPLAY
           </span>
           <span className="font-mono font-semibold text-[var(--text-primary)]">{symbol}</span>
 
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-            <CalendarClock className="size-3.5 text-[var(--text-muted)]" />
-            <label className="flex items-center gap-1 text-[var(--text-muted)]">
+            <CalendarClock className="size-3.5 text-[var(--text-secondary)]" />
+            <label className="flex items-center gap-1 text-[var(--text-secondary)]">
               <span>От UTC:</span>
               <input
                 type="datetime-local"
                 value={fromUtcIso}
                 onChange={(e) => onChangeFromUtc(e.target.value)}
-                className="h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 font-mono text-[10px] text-[var(--text-primary)] tabular-nums focus:border-[var(--accent-blue)] focus:outline-none"
+                className="h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 font-mono text-[10px] text-[var(--text-primary)] tabular-nums focus:border-[var(--color-primary)] focus:outline-none"
               />
             </label>
-            <span className="text-[var(--text-muted)]">→</span>
-            <label className="flex items-center gap-1 text-[var(--text-muted)]">
+            <span className="text-[var(--text-secondary)]">→</span>
+            <label className="flex items-center gap-1 text-[var(--text-secondary)]">
               <span>До UTC:</span>
               <input
                 type="datetime-local"
                 value={toUtcIso}
                 onChange={(e) => onChangeToUtc(e.target.value)}
-                className="h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 font-mono text-[10px] text-[var(--text-primary)] tabular-nums focus:border-[var(--accent-blue)] focus:outline-none"
+                className="h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 font-mono text-[10px] text-[var(--text-primary)] tabular-nums focus:border-[var(--color-primary)] focus:outline-none"
               />
             </label>
           </div>
         </div>
 
         <div className="flex items-center gap-2 font-mono text-[10.5px] tabular-nums">
-          <span className="text-[var(--text-muted)]">Текущий бар:</span>
+          <span className="text-[var(--text-secondary)]">Текущий бар:</span>
           <strong className="text-[var(--text-primary)]">
             {currentTs ? `${new Date(currentTs).toISOString().slice(0, 16).replace("T", " ")} UTC` : "—"}
           </strong>
-          <span className="text-[var(--text-muted)]">
+          <span className="text-[var(--text-secondary)]">
             ({barIndex}/{totalBars})
           </span>
         </div>
@@ -153,14 +153,14 @@ export function BarReplayBar({
             const pct = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
             onSeekProgress(Math.max(0, Math.min(100, pct)));
           }}
-          className="relative h-2 flex-1 cursor-pointer overflow-hidden rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+          className="relative h-2 flex-1 cursor-pointer overflow-hidden rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]"
         >
           <div
-            className="h-full bg-[var(--accent-blue)] transition-[width] duration-100"
+            className="h-full bg-[var(--color-primary)] transition-[width] duration-100"
             style={{ width: `${progressPct}%` }}
           />
         </div>
-        <span className="w-10 text-right font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+        <span className="w-10 text-right font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
           {progressPct.toFixed(0)}%
         </span>
       </div>
@@ -173,10 +173,10 @@ export function BarReplayBar({
             type="button"
             onClick={onTogglePickStart}
             title="Выбрать точку старта кликом по свече (вертикальная линия)"
-            className={`flex h-7 items-center gap-1 rounded-[4px] border px-2 font-medium transition-colors ${
+            className={`flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border px-2 font-medium transition-colors ${
               pickingStart
-                ? "border-[var(--accent-amber)] bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "border-[var(--color-warning)] bg-[var(--color-warning)]/15 text-[var(--color-warning)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Scissors className="size-3" />
@@ -187,7 +187,7 @@ export function BarReplayBar({
             type="button"
             onClick={onTogglePlay}
             title="Play / Pause (Space)"
-            className="flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 font-semibold text-white hover:opacity-90"
+            className="flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] bg-[var(--color-primary)] px-2.5 font-semibold text-white hover:opacity-90"
           >
             {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
             <span>{playing ? "Пауза" : "Пуск"}</span>
@@ -197,13 +197,13 @@ export function BarReplayBar({
             type="button"
             onClick={onStepForward}
             title="Шаг вперёд +1 свеча (→)"
-            className="flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[10.5px] font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+            className="flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 font-mono text-[10.5px] font-semibold text-[var(--text-primary)] hover:border-[var(--border-active)]"
           >
             <StepForward className="size-3" />
             Шаг +1
           </button>
 
-          <div className="flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+          <div className="flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5">
             {SPEEDS.map((s) => (
               <button
                 key={s}
@@ -211,8 +211,8 @@ export function BarReplayBar({
                 onClick={() => onChangeSpeed(s)}
                 className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                   speed === s
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--color-primary)] text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {s}x
@@ -227,7 +227,7 @@ export function BarReplayBar({
             type="button"
             onClick={onPaperBuy}
             disabled={Boolean(openTrade) || currentPrice <= 0}
-            className="flex h-7 items-center gap-1 rounded-[4px] bg-[var(--bull)] px-2.5 font-mono text-[10.5px] font-bold text-white disabled:opacity-40"
+            className="flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] bg-[var(--color-profit)] px-2.5 font-mono text-[10.5px] font-bold text-white disabled:opacity-40"
           >
             <TrendingUp className="size-3" />
             BUY
@@ -236,7 +236,7 @@ export function BarReplayBar({
             type="button"
             onClick={onPaperSell}
             disabled={Boolean(openTrade) || currentPrice <= 0}
-            className="flex h-7 items-center gap-1 rounded-[4px] bg-[var(--bear)] px-2.5 font-mono text-[10.5px] font-bold text-white disabled:opacity-40"
+            className="flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] bg-[var(--color-loss)] px-2.5 font-mono text-[10.5px] font-bold text-white disabled:opacity-40"
           >
             <TrendingDown className="size-3" />
             SELL
@@ -245,17 +245,17 @@ export function BarReplayBar({
             <button
               type="button"
               onClick={onPaperClose}
-              className="h-7 rounded-[4px] border border-[var(--accent-amber)] bg-[var(--accent-amber)]/15 px-2 font-mono text-[10.5px] font-semibold text-[var(--accent-amber)] tabular-nums"
+              className="h-[var(--control-sm)] rounded-[4px] border border-[var(--color-warning)] bg-[var(--color-warning)]/15 px-2 font-mono text-[10.5px] font-semibold text-[var(--color-warning)] tabular-nums"
             >
               CLOSE ({formatSignedUsd(unrealizedPnlUsd)})
             </button>
           )}
 
-          <div className="ml-1 flex items-center gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[10.5px] tabular-nums">
-            <span className="text-[var(--text-muted)]">
+          <div className="ml-1 flex items-center gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-1 font-mono text-[10.5px] tabular-nums">
+            <span className="text-[var(--text-secondary)]">
               Баланс: <strong className="text-[var(--text-primary)]">{formatUsd(totalEquity)}</strong>
             </span>
-            <span style={{ color: totalPnl >= 0 ? "var(--bull)" : "var(--bear)" }}>
+            <span style={{ color: totalPnl >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
               PnL: <strong>{formatSignedUsd(totalPnl)}</strong>
             </span>
           </div>
@@ -264,7 +264,7 @@ export function BarReplayBar({
             type="button"
             onClick={onExit}
             title="Выход из Bar Replay (возврат к /ws/market)"
-            className="flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[10.5px] font-medium text-[var(--text-secondary)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+            className="flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[10.5px] font-medium text-[var(--text-secondary)] hover:border-[var(--color-loss)] hover:text-[var(--color-loss)]"
           >
             <X className="size-3" />
             Выход

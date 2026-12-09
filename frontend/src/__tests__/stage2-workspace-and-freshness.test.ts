@@ -113,6 +113,8 @@ describe("Stage 2 — Control Heights (v1.3) & LIVE Freshness Integrity", () => 
     assert.doesNotMatch(authSrc, />\s*LIVE\s*</);
 
     const canvasSrc = readFileSync(resolve(SRC_ROOT, "components/m5/InteractiveChartCanvas.tsx"), "utf8");
-    assert.match(canvasSrc, /title=\{livePrice !== null \? "LIVE" : "SNAPSHOT"\}/);
+    assert.match(canvasSrc, /resolveLiveFreshnessState/);
+    assert.match(canvasSrc, /title=\{chartFreshness\}/);
+    assert.doesNotMatch(canvasSrc, /livePrice !== null \? "LIVE"/);
   });
 });

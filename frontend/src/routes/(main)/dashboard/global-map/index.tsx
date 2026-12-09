@@ -1196,8 +1196,8 @@ function GlobalBmapPage() {
                 <span>Назад</span>
               </button>
             ) : null}
-            <span className="mr-1 hidden items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)] md:inline-flex">
-              <Compass className="size-3.5 text-[var(--accent-blue)]" />
+            <span className="mr-1 hidden items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)] md:inline-flex">
+              <Compass className="size-3.5 text-[var(--color-primary)]" />
               BMAP:
             </span>
             <button
@@ -1205,8 +1205,8 @@ function GlobalBmapPage() {
               onClick={flyToWorld}
               className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] border px-2 py-1 text-[11px] font-semibold transition-colors ${
                 activeChokepoint === "all"
-                  ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Globe className="size-3" />
@@ -1219,8 +1219,8 @@ function GlobalBmapPage() {
                 onClick={() => flyToChokepoint(cp)}
                 className={`shrink-0 rounded-[4px] border px-2 py-1 text-[11px] font-medium transition-colors ${
                   activeChokepoint === cp.id
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {cp.name}
@@ -1230,32 +1230,32 @@ function GlobalBmapPage() {
 
           {/* Layer Toggles */}
           <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[10.5px]">
-            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
+            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 text-[var(--text-secondary)]">
               <input type="checkbox" checked={showVessels} onChange={(e) => setShowVessels(e.target.checked)} />
               <span>{bmapLoading && vessels.length === 0 ? "AIS загружается…" : `Суда AIS (${filteredVessels.length})`}</span>
             </label>
-            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
+            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 text-[var(--text-secondary)]">
               <input type="checkbox" checked={showAircraft} onChange={(e) => setShowAircraft(e.target.checked)} />
-              <Plane className="size-3 text-[var(--accent-blue)]" />
+              <Plane className="size-3 text-[var(--color-primary)]" />
               <span>Авиация (ADS-B · {bmapLoading && aircraft.length === 0 ? "…" : filteredAircraft.length})</span>
             </label>
-            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
+            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 text-[var(--text-secondary)]">
               <input type="checkbox" checked={showGdelt} onChange={(e) => setShowGdelt(e.target.checked)} />
-              <span className="text-[var(--bear)]">GDELT ({gdeltEvents.length})</span>
+              <span className="text-[var(--color-loss)]">GDELT ({gdeltEvents.length})</span>
             </label>
-            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)]">
+            <label className="flex cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 text-[var(--text-secondary)]">
               <input type="checkbox" checked={showWeather} onChange={(e) => setShowWeather(e.target.checked)} />
-              <CloudLightning className="size-3 text-[var(--accent-amber)]" />
+              <CloudLightning className="size-3 text-[var(--color-warning)]" />
               <span>Штормы ({weatherStorms.length})</span>
             </label>
-            <label className="hidden cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[var(--text-secondary)] xl:flex">
+            <label className="hidden cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 text-[var(--text-secondary)] xl:flex">
               <input type="checkbox" checked={showChokepoints} onChange={(e) => setShowChokepoints(e.target.checked)} />
               <span>Проливы</span>
             </label>
             <button
               type="button"
               onClick={() => setSidebarOpen((v) => !v)}
-              className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+              className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-toolbar)]"
             >
               {sidebarOpen ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
               Инспектор
@@ -1267,27 +1267,27 @@ function GlobalBmapPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="relative w-56">
-              <Search className="pointer-events-none absolute top-1.5 left-2 size-3.5 text-[var(--text-muted)]" />
+              <Search className="pointer-events-none absolute top-1.5 left-2 size-3.5 text-[var(--text-secondary)]" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="MMSI, IMO, судно, флаг, позывной..."
-                className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pr-6 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+                className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] pr-6 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--color-primary)] focus:outline-none"
               />
               {searchQuery ? (
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
                   aria-label="Очистить"
-                  className="absolute top-1.5 right-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  className="absolute top-1.5 right-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
                   <X className="size-3.5" />
                 </button>
               ) : null}
             </div>
 
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10.5px]">
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[10.5px]">
               {VESSEL_CATEGORIES.map((c) => (
                 <button
                   key={c.id}
@@ -1295,8 +1295,8 @@ function GlobalBmapPage() {
                   onClick={() => setVesselCategory(c.id)}
                   className={`rounded-[3px] px-2 py-0.5 font-medium transition-colors ${
                     vesselCategory === c.id
-                      ? "bg-[var(--accent-blue)] text-white"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--color-primary)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {c.label}
@@ -1306,7 +1306,7 @@ function GlobalBmapPage() {
           </div>
 
           {showAircraft ? (
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10.5px]">
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[10.5px]">
               {AIRCRAFT_CATEGORIES.map((c) => (
                 <button
                   key={c.id}
@@ -1314,8 +1314,8 @@ function GlobalBmapPage() {
                   onClick={() => setAircraftCategory(c.id)}
                   className={`rounded-[3px] px-2 py-0.5 font-medium transition-colors ${
                     aircraftCategory === c.id
-                      ? "bg-[var(--accent-blue)] text-white"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--color-primary)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {c.label}
@@ -1338,9 +1338,9 @@ function GlobalBmapPage() {
         </div>
 
         {sidebarOpen && (
-          <aside className="z-10 flex h-full min-h-0 w-[340px] shrink-0 flex-col overflow-hidden border-l border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <aside className="z-10 flex h-full min-h-0 w-[340px] shrink-0 flex-col overflow-hidden border-l border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             {/* Inspector Header + Tab Bar */}
-            <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
+            <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 py-1.5">
               <div className="flex items-center gap-1">
                 {(
                   [
@@ -1356,8 +1356,8 @@ function GlobalBmapPage() {
                     onClick={() => setInspectorTab(t.id)}
                     className={`rounded-[3px] px-1.5 py-1 text-[10px] font-semibold transition-colors ${
                       inspectorTab === t.id
-                        ? "bg-[var(--accent-blue)] text-white"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        ? "bg-[var(--color-primary)] text-white"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {t.label}
@@ -1368,7 +1368,7 @@ function GlobalBmapPage() {
                 type="button"
                 onClick={() => setSidebarOpen(false)}
                 title="Скрыть инспектор"
-                className="rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="rounded-[3px] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               >
                 <X className="size-3.5" />
               </button>
@@ -1376,20 +1376,20 @@ function GlobalBmapPage() {
 
             {/* Traffic Summary Strip */}
             <div className="grid shrink-0 grid-cols-3 gap-px border-b border-[var(--border-subtle)] bg-[var(--border-subtle)] text-center font-mono tabular-nums">
-              <div className="bg-[var(--bg-panel)] p-2">
-                <div className="font-sans text-[9px] uppercase text-[var(--text-muted)]">Нефть / Газ</div>
-                <div className="text-[14px] font-semibold text-[var(--accent-amber)]">
+              <div className="bg-[var(--bg-surface)] p-2">
+                <div className="font-sans text-[9px] uppercase text-[var(--text-secondary)]">Нефть / Газ</div>
+                <div className="text-[14px] font-semibold text-[var(--color-warning)]">
                   {bmapLoading && vessels.length === 0 ? "—" : zoneStats.tankers}
                 </div>
               </div>
-              <div className="bg-[var(--bg-panel)] p-2">
-                <div className="font-sans text-[9px] uppercase text-[var(--text-muted)]">Ср. узлы</div>
+              <div className="bg-[var(--bg-surface)] p-2">
+                <div className="font-sans text-[9px] uppercase text-[var(--text-secondary)]">Ср. узлы</div>
                 <div className="text-[14px] font-semibold text-[var(--text-primary)]">
                   {bmapLoading && vessels.length === 0 ? "—" : zoneStats.avgSpeed.toFixed(1)}
                 </div>
               </div>
-              <div className="bg-[var(--bg-panel)] p-2">
-                <div className="font-sans text-[9px] uppercase text-[var(--text-muted)]">На якоре</div>
+              <div className="bg-[var(--bg-surface)] p-2">
+                <div className="font-sans text-[9px] uppercase text-[var(--text-secondary)]">На якоре</div>
                 <div className="text-[14px] font-semibold text-[var(--text-secondary)]">
                   {bmapLoading && vessels.length === 0 ? "—" : zoneStats.anchored}
                 </div>
@@ -1399,11 +1399,11 @@ function GlobalBmapPage() {
             {/* Tab Content Area */}
             <div className="min-h-0 flex-1 overflow-y-auto">
               {inspectorTab === "alerts" && (
-                <div className="bg-[var(--bg-canvas)]">
+                <div className="bg-[var(--bg-workspace)]">
                   <button
                     type="button"
                     onClick={() => setAlertsExpanded((v) => !v)}
-                    className="flex w-full items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--accent-amber)] hover:bg-[var(--bg-elevated)]/60"
+                    className="flex w-full items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--color-warning)] hover:bg-[var(--bg-toolbar)]/60"
                   >
                     <span className="inline-flex items-center gap-1.5">
                       <Radio className="size-3.5" />
@@ -1414,7 +1414,7 @@ function GlobalBmapPage() {
                   {alertsExpanded && (
                     <div className="divide-y divide-[var(--border-subtle)]">
                       {alerts.length === 0 ? (
-                        <div className="px-3 py-4 text-center text-[11px] text-[var(--text-muted)]">
+                        <div className="px-3 py-4 text-center text-[11px] text-[var(--text-secondary)]">
                           Нет активных алертов
                         </div>
                       ) : (
@@ -1423,7 +1423,7 @@ function GlobalBmapPage() {
                             <div className="font-medium leading-snug text-[var(--text-primary)]">
                               {stripHtmlSafe(al.title)}
                             </div>
-                            <div className="mt-1 flex items-center justify-between text-[9.5px] text-[var(--text-muted)]">
+                            <div className="mt-1 flex items-center justify-between text-[9.5px] text-[var(--text-secondary)]">
                               <span>{al.source}</span>
                               <span className="font-mono tabular-nums">
                                 {formatTerminalDateTime(al.published_at, { timezone: "UTC" })}
@@ -1440,11 +1440,11 @@ function GlobalBmapPage() {
               {inspectorTab === "vessels" && (
                 <div className="divide-y divide-[var(--border-subtle)]">
                   {bmapLoading && vessels.length === 0 ? (
-                    <div className="px-3 py-6 text-center text-[11px] text-[var(--text-muted)]">
+                    <div className="px-3 py-6 text-center text-[11px] text-[var(--text-secondary)]">
                       AIS загружается…
                     </div>
                   ) : filteredVessels.length === 0 ? (
-                    <div className="px-3 py-6 text-center text-[11px] text-[var(--text-muted)]">
+                    <div className="px-3 py-6 text-center text-[11px] text-[var(--text-secondary)]">
                       Суда по фильтру не найдены
                     </div>
                   ) : (
@@ -1459,8 +1459,8 @@ function GlobalBmapPage() {
                           setInspectorTab("details");
                           mapRef.current?.flyTo({ center: [v.lon, v.lat], zoom: 8.2, duration: isReducedMotionEnabled() ? 0 : 700 });
                         }}
-                        className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-elevated)]/60 ${
-                          selectedVessel?.mmsi === v.mmsi ? "bg-[var(--accent-blue)]/10" : ""
+                        className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-toolbar)]/60 ${
+                          selectedVessel?.mmsi === v.mmsi ? "bg-[var(--color-primary)]/10" : ""
                         }`}
                       >
                         <div className="min-w-0">
@@ -1476,7 +1476,7 @@ function GlobalBmapPage() {
                               </span>
                             )}
                           </div>
-                          <div className="truncate text-[10px] text-[var(--text-muted)]">
+                          <div className="truncate text-[10px] text-[var(--text-secondary)]">
                             {v.cargo_type} · {v.origin ? `${v.origin} → ` : ""}
                             {v.destination}
                           </div>
@@ -1493,19 +1493,19 @@ function GlobalBmapPage() {
               {inspectorTab === "aircraft" && (
                 <div className="divide-y divide-[var(--border-subtle)]">
                   {!showAircraft && (
-                    <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[10.5px] text-[var(--text-muted)]">
+                    <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2 text-[10.5px] text-[var(--text-secondary)]">
                       Слой авиации ADS-B выключен на карте.{" "}
                       <button
                         type="button"
                         onClick={() => setShowAircraft(true)}
-                        className="font-semibold text-[var(--accent-blue)] hover:underline"
+                        className="font-semibold text-[var(--color-primary)] hover:underline"
                       >
                         Включить слой →
                       </button>
                     </div>
                   )}
                   {filteredAircraft.length === 0 ? (
-                    <div className="px-3 py-6 text-center text-[11px] text-[var(--text-muted)]">
+                    <div className="px-3 py-6 text-center text-[11px] text-[var(--text-secondary)]">
                       Борта по фильтру не найдены
                     </div>
                   ) : (
@@ -1521,8 +1521,8 @@ function GlobalBmapPage() {
                           setInspectorTab("details");
                           mapRef.current?.flyTo({ center: [a.lon, a.lat], zoom: 6.5, duration: isReducedMotionEnabled() ? 0 : 700 });
                         }}
-                        className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-elevated)]/60 ${
-                          selectedAircraft?.icao24 === a.icao24 ? "bg-[var(--accent-blue)]/10" : ""
+                        className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] transition-colors hover:bg-[var(--bg-toolbar)]/60 ${
+                          selectedAircraft?.icao24 === a.icao24 ? "bg-[var(--color-primary)]/10" : ""
                         }`}
                       >
                         <div className="min-w-0">
@@ -1535,7 +1535,7 @@ function GlobalBmapPage() {
                               {a.callsign}
                             </span>
                           </div>
-                          <div className="truncate text-[10px] text-[var(--text-muted)]">
+                          <div className="truncate text-[10px] text-[var(--text-secondary)]">
                             {a.model || a.category} · {a.operator || a.country}
                           </div>
                         </div>
@@ -1551,7 +1551,7 @@ function GlobalBmapPage() {
               {inspectorTab === "details" && (
                 <div>
                   {!selectedVessel && !selectedAircraft && !selectedGdelt && !selectedChokepoint && !selectedStorm && (
-                    <div className="px-4 py-8 text-center text-[11px] text-[var(--text-muted)]">
+                    <div className="px-4 py-8 text-center text-[11px] text-[var(--text-secondary)]">
                       Выберите судно, самолёт, пролив, шторм или событие GDELT на карте или в списке для просмотра досье и маршрута.
                     </div>
                   )}
@@ -1560,7 +1560,7 @@ function GlobalBmapPage() {
                     <div className="space-y-2.5 border-b border-[var(--border-subtle)] p-3 text-[11px]">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-1.5">
-                          <Compass className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
+                          <Compass className="size-3.5 shrink-0 text-[var(--color-primary)]" />
                           <span className="truncate font-semibold text-[var(--text-primary)]">{selectedChokepoint.name}</span>
                         </div>
                         <button
@@ -1568,29 +1568,29 @@ function GlobalBmapPage() {
                           onClick={() => setSelectedChokepoint(null)}
                           aria-label="Закрыть инспектор"
                           title="Закрыть (Esc)"
-                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                         >
                           <X className="size-3.5" />
                         </button>
                       </div>
                       <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Транзит судов / день</div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-secondary)]">Транзит судов / день</div>
                           <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
                             {selectedChokepoint.daily_transits ?? "—"}
                           </div>
                         </div>
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Отклонение от нормы</div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-secondary)]">Отклонение от нормы</div>
                           <div
                             className="text-[12.5px] font-semibold"
                             style={{
                               color:
                                 (selectedChokepoint.change_pct ?? 0) <= -15
-                                  ? "var(--bear)"
+                                  ? "var(--color-loss)"
                                   : (selectedChokepoint.change_pct ?? 0) <= -5
-                                    ? "var(--accent-amber)"
-                                    : "var(--bull)",
+                                    ? "var(--color-warning)"
+                                    : "var(--color-profit)",
                             }}
                           >
                             {selectedChokepoint.change_pct != null
@@ -1601,13 +1601,13 @@ function GlobalBmapPage() {
                       </div>
                       <div className="space-y-1 font-mono text-[10.5px] tabular-nums">
                         <div className="flex justify-between gap-2">
-                          <span className="font-sans text-[var(--text-muted)]">Статус IMF PortWatch</span>
+                          <span className="font-sans text-[var(--text-secondary)]">Статус IMF PortWatch</span>
                           <span className="font-sans font-semibold text-[var(--text-primary)]">
                             {selectedChokepoint.status || "Мониторинг"}
                           </span>
                         </div>
                         <div className="flex justify-between gap-2">
-                          <span className="font-sans text-[var(--text-muted)]">Координаты</span>
+                          <span className="font-sans text-[var(--text-secondary)]">Координаты</span>
                           <span className="text-[var(--text-secondary)]">
                             {selectedChokepoint.lat.toFixed(2)}, {selectedChokepoint.lon.toFixed(2)}
                           </span>
@@ -1617,10 +1617,10 @@ function GlobalBmapPage() {
                   )}
 
                   {selectedStorm && (
-                    <div className="space-y-2.5 border-b border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/5 p-3 text-[11px]">
+                    <div className="space-y-2.5 border-b border-[var(--color-warning)]/40 bg-[var(--color-warning)]/5 p-3 text-[11px]">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-1.5">
-                          <CloudLightning className="size-3.5 shrink-0 text-[var(--accent-amber)]" />
+                          <CloudLightning className="size-3.5 shrink-0 text-[var(--color-warning)]" />
                           <span className="truncate font-semibold text-[var(--text-primary)]">{selectedStorm.name}</span>
                         </div>
                         <button
@@ -1628,20 +1628,20 @@ function GlobalBmapPage() {
                           onClick={() => setSelectedStorm(null)}
                           aria-label="Закрыть инспектор"
                           title="Закрыть (Esc)"
-                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                         >
                           <X className="size-3.5" />
                         </button>
                       </div>
                       <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Категория / Источник</div>
-                          <div className="font-sans text-[11.5px] font-semibold text-[var(--accent-amber)]">
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-secondary)]">Категория / Источник</div>
+                          <div className="font-sans text-[11.5px] font-semibold text-[var(--color-warning)]">
                             {selectedStorm.category}
                           </div>
                         </div>
-                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                          <div className="font-sans text-[10px] text-[var(--text-muted)]">Ветер / Волна</div>
+                        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                          <div className="font-sans text-[10px] text-[var(--text-secondary)]">Ветер / Волна</div>
                           <div className="text-[12px] font-semibold text-[var(--text-primary)]">
                             {selectedStorm.wind_kt > 0 ? `${selectedStorm.wind_kt} kt` : "—"}
                             {selectedStorm.wave_m ? ` · ${selectedStorm.wave_m.toFixed(1)} м` : ""}
@@ -1650,20 +1650,20 @@ function GlobalBmapPage() {
                       </div>
                       <div className="space-y-1 text-[10.5px]">
                         <div className="flex justify-between gap-2">
-                          <span className="text-[var(--text-muted)]">Бассейн</span>
+                          <span className="text-[var(--text-secondary)]">Бассейн</span>
                           <span className="font-medium text-[var(--text-primary)]">{selectedStorm.basin}</span>
                         </div>
                         <div className="flex justify-between gap-2">
-                          <span className="text-[var(--text-muted)]">Уровень угрозы</span>
+                          <span className="text-[var(--text-secondary)]">Уровень угрозы</span>
                           <span
                             className="font-mono font-semibold uppercase"
                             style={{
                               color:
                                 selectedStorm.severity === "high"
-                                  ? "var(--bear)"
+                                  ? "var(--color-loss)"
                                   : selectedStorm.severity === "medium"
-                                    ? "var(--accent-amber)"
-                                    : "var(--bull)",
+                                    ? "var(--color-warning)"
+                                    : "var(--color-profit)",
                             }}
                           >
                             {selectedStorm.severity === "high"
@@ -1674,7 +1674,7 @@ function GlobalBmapPage() {
                           </span>
                         </div>
                         {selectedStorm.energy_impact ? (
-                          <p className="mt-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 leading-relaxed text-[var(--text-secondary)]">
+                          <p className="mt-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 leading-relaxed text-[var(--text-secondary)]">
                             {selectedStorm.energy_impact}
                           </p>
                         ) : null}
@@ -1683,9 +1683,9 @@ function GlobalBmapPage() {
                   )}
 
                   {selectedGdelt && (
-                    <div className="border-b border-[var(--bear)]/40 bg-[var(--bear)]/10 p-3 text-[11px]">
+                    <div className="border-b border-[var(--color-loss)]/40 bg-[var(--color-loss)]/10 p-3 text-[11px]">
                       <div className="mb-1 flex items-center justify-between">
-                        <span className="inline-flex items-center gap-1 font-semibold uppercase text-[var(--bear)]">
+                        <span className="inline-flex items-center gap-1 font-semibold uppercase text-[var(--color-loss)]">
                           <ShieldAlert className="size-3.5" />
                           GDELT · {selectedGdelt.category}
                         </span>
@@ -1694,13 +1694,13 @@ function GlobalBmapPage() {
                           onClick={() => setSelectedGdelt(null)}
                           aria-label="Закрыть инспектор"
                           title="Закрыть (Esc)"
-                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                         >
                           <X className="size-3.5" />
                         </button>
                       </div>
                       <p className="font-medium leading-snug text-[var(--text-primary)]">{selectedGdelt.title}</p>
-                      <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[var(--text-muted)]">
+                      <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[var(--text-secondary)]">
                         <span>
                           {selectedGdelt.lat.toFixed(2)}, {selectedGdelt.lon.toFixed(2)}
                         </span>
@@ -1708,7 +1708,7 @@ function GlobalBmapPage() {
                           href={selectedGdelt.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-0.5 font-sans font-semibold text-[var(--accent-blue)] hover:underline"
+                          className="inline-flex items-center gap-0.5 font-sans font-semibold text-[var(--color-primary)] hover:underline"
                         >
                           Источник
                           <ExternalLink className="size-2.5" />
@@ -1732,32 +1732,32 @@ function GlobalBmapPage() {
                           onClick={() => setSelectedVessel(null)}
                           aria-label="Закрыть инспектор"
                           title="Закрыть (Esc)"
-                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                         >
                           <X className="size-3.5" />
                         </button>
                       </div>
 
                       <div className="grid grid-cols-2 gap-y-1 font-mono text-[10px] tabular-nums">
-                        <span className="font-sans text-[var(--text-muted)]">Маршрут</span>
-                        <span className="text-right font-semibold text-[var(--accent-blue)]">
+                        <span className="font-sans text-[var(--text-secondary)]">Маршрут</span>
+                        <span className="text-right font-semibold text-[var(--color-primary)]">
                           {selectedVessel.origin || "AIS"} → {selectedVessel.destination}
                         </span>
-                        <span className="font-sans text-[var(--text-muted)]">MMSI / IMO / Флаг</span>
+                        <span className="font-sans text-[var(--text-secondary)]">MMSI / IMO / Флаг</span>
                         <span className="text-right text-[var(--text-primary)]">
                           {selectedVessel.mmsi}
                           {selectedVessel.imo ? ` / ${selectedVessel.imo}` : ""} · {selectedVessel.flag}
                         </span>
-                        <span className="font-sans text-[var(--text-muted)]">Груз / Тоннаж</span>
+                        <span className="font-sans text-[var(--text-secondary)]">Груз / Тоннаж</span>
                         <span className="text-right text-[var(--text-primary)]">
                           {selectedVessel.cargo_type}
                           {selectedVessel.tonnage_dwt ? ` · ${(selectedVessel.tonnage_dwt / 1000).toFixed(0)}k DWT` : ""}
                         </span>
-                        <span className="font-sans text-[var(--text-muted)]">Осадка / ETA</span>
+                        <span className="font-sans text-[var(--text-secondary)]">Осадка / ETA</span>
                         <span className="text-right text-[var(--text-primary)]">
                           {selectedVessel.draught_m ? `${selectedVessel.draught_m} м` : "—"} · {selectedVessel.eta || "—"}
                         </span>
-                        <span className="font-sans text-[var(--text-muted)]">Скорость / Курс</span>
+                        <span className="font-sans text-[var(--text-secondary)]">Скорость / Курс</span>
                         <span className="text-right text-[var(--text-primary)]">
                           {selectedVessel.speed_knots.toFixed(1)} kn · {Math.round(selectedVessel.course)}°
                         </span>
@@ -1765,7 +1765,7 @@ function GlobalBmapPage() {
 
                       {linkedSymbols.length > 0 && (
                         <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
-                          <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
+                          <div className="text-[9.5px] font-semibold uppercase text-[var(--text-secondary)]">
                             Связанные рынки (клик → график)
                           </div>
                           <div className="grid grid-cols-2 gap-1">
@@ -1776,9 +1776,9 @@ function GlobalBmapPage() {
                                   key={sym}
                                   type="button"
                                   onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
-                                  className="flex items-center justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[10.5px] tabular-nums hover:border-[var(--accent-blue)]"
+                                  className="flex items-center justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 font-mono text-[10.5px] tabular-nums hover:border-[var(--color-primary)]"
                                 >
-                                  <span className="font-semibold text-[var(--accent-blue)]">{sym}</span>
+                                  <span className="font-semibold text-[var(--color-primary)]">{sym}</span>
                                   <span className="text-[var(--text-primary)]">{q ? `$${q.price.toFixed(2)}` : "—"}</span>
                                 </button>
                               );
@@ -1803,7 +1803,7 @@ function GlobalBmapPage() {
                           onClick={() => setSelectedAircraft(null)}
                           aria-label="Закрыть инспектор"
                           title="Закрыть (Esc)"
-                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                          className="ht-pressable inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                         >
                           <X className="size-3.5" />
                         </button>
@@ -1821,27 +1821,27 @@ function GlobalBmapPage() {
                             />
                           ) : null}
                           <div className="grid grid-cols-2 gap-y-1 font-mono text-[10px] tabular-nums">
-                            <span className="font-sans text-[var(--text-muted)]">Маршрут</span>
+                            <span className="font-sans text-[var(--text-secondary)]">Маршрут</span>
                             <span
                               className="text-right font-sans font-semibold"
-                              style={{ color: adsbdbDetail?.route_hidden ? "var(--accent-amber)" : "var(--accent-blue)" }}
+                              style={{ color: adsbdbDetail?.route_hidden ? "var(--color-warning)" : "var(--color-primary)" }}
                             >
                               {adsbdbDetail?.route_label || "Маршрут скрыт (Военный/Частный)"}
                             </span>
-                            <span className="font-sans text-[var(--text-muted)]">Регистрация</span>
+                            <span className="font-sans text-[var(--text-secondary)]">Регистрация</span>
                             <span className="text-right text-[var(--text-primary)]">
                               {adsbdbDetail?.registration || selectedAircraft.registration || "—"}
                             </span>
-                            <span className="font-sans text-[var(--text-muted)]">Модель ВС</span>
+                            <span className="font-sans text-[var(--text-secondary)]">Модель ВС</span>
                             <span className="truncate text-right font-sans text-[var(--text-primary)]">
                               {adsbdbDetail?.model || selectedAircraft.model || "—"}
                             </span>
-                            <span className="font-sans text-[var(--text-muted)]">Оператор / Страна</span>
+                            <span className="font-sans text-[var(--text-secondary)]">Оператор / Страна</span>
                             <span className="truncate text-right font-sans text-[var(--text-primary)]">
                               {adsbdbDetail?.operator || selectedAircraft.operator || "—"} (
                               {adsbdbDetail?.country || selectedAircraft.country || "—"})
                             </span>
-                            <span className="font-sans text-[var(--text-muted)]">Высота / Скорость / Курс</span>
+                            <span className="font-sans text-[var(--text-secondary)]">Высота / Скорость / Курс</span>
                             <span className="text-right text-[var(--text-primary)]">
                               {selectedAircraft.altitude_ft.toLocaleString("en-US")} ft · {selectedAircraft.speed_knots} kn ·{" "}
                               {Math.round(selectedAircraft.course)}°
@@ -1852,7 +1852,7 @@ function GlobalBmapPage() {
 
                       {linkedSymbols.length > 0 && (
                         <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
-                          <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
+                          <div className="text-[9.5px] font-semibold uppercase text-[var(--text-secondary)]">
                             Геополитика и рынки (клик → график)
                           </div>
                           <div className="grid grid-cols-2 gap-1">
@@ -1863,9 +1863,9 @@ function GlobalBmapPage() {
                                   key={sym}
                                   type="button"
                                   onClick={() => void navigate({ to: "/markets/$symbol", params: { symbol: sym } })}
-                                  className="flex items-center justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[10.5px] tabular-nums hover:border-[var(--accent-blue)]"
+                                  className="flex items-center justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 py-1 font-mono text-[10.5px] tabular-nums hover:border-[var(--color-primary)]"
                                 >
-                                  <span className="font-semibold text-[var(--accent-blue)]">{sym}</span>
+                                  <span className="font-semibold text-[var(--color-primary)]">{sym}</span>
                                   <span className="text-[var(--text-primary)]">{q ? `$${q.price.toFixed(2)}` : "—"}</span>
                                 </button>
                               );

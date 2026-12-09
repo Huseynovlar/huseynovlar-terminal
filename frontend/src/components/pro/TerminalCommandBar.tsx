@@ -549,13 +549,13 @@ export function TerminalCommandBar({
   return (
     <div ref={containerRef} className="relative min-w-[260px] max-w-[420px] flex-1">
       <div
-        className={`flex h-[34px] items-center gap-1.5 rounded-[4px] border px-2.5 transition-colors duration-[180ms] ease-[var(--ease-pro)] ${
+        className={`flex h-[34px] items-center gap-1.5 rounded-[4px] border px-2.5 transition-colors duration-[180ms] ease-[var(--ease-standard)] ${
           focused
-            ? "border-[var(--accent-blue)] bg-[var(--bg-panel)]"
-            : "border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--border-strong)]"
+            ? "border-[var(--color-primary)] bg-[var(--bg-surface)]"
+            : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-active)]"
         }`}
       >
-        <Terminal className="size-3.5 shrink-0 text-[var(--accent-blue)]" />
+        <Terminal className="size-3.5 shrink-0 text-[var(--color-primary)]" />
         <input
           ref={inputRef}
           type="text"
@@ -566,9 +566,9 @@ export function TerminalCommandBar({
           onKeyDown={handleKeyDown}
           placeholder="Команда или тикер: XAUUSD M5 · DCF AAPL · ALERTS · ?"
           aria-label="Huseynovlar Terminal Command Bar"
-          className="h-full w-full bg-transparent font-mono text-[11.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+          className="h-full w-full bg-transparent font-mono text-[11.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
         />
-        <kbd className="hidden shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[9px] text-[var(--text-muted)] sm:inline-block">
+        <kbd className="hidden shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1 py-0.5 font-mono text-[9px] text-[var(--text-secondary)] sm:inline-block">
           ⌘K
         </kbd>
       </div>
@@ -581,9 +581,9 @@ export function TerminalCommandBar({
             style={{ top: activeRect.top, left: activeRect.left, width: activeRect.width }}
             className={`${
               barExiting ? "ht-menu-exit" : "ht-menu-enter"
-            } fixed z-[9995] overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]`}
+            } fixed z-[9995] overflow-hidden rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] text-[var(--text-primary)]`}
           >
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] text-[var(--text-muted)]">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5 text-[10px] text-[var(--text-secondary)]">
               <span className="font-semibold uppercase tracking-[0.06em]">
                 Huseynovlar Terminal Command Bar
               </span>
@@ -610,11 +610,11 @@ export function TerminalCommandBar({
                         handleSelectSuggestion(item, e.shiftKey);
                       }}
                       className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11.5px] transition-colors ${
-                        isActive ? "bg-[var(--bg-elevated)]" : "hover:bg-[var(--bg-elevated)]"
+                        isActive ? "bg-[var(--bg-toolbar)]" : "hover:bg-[var(--bg-toolbar)]"
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
+                        <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase text-[var(--text-secondary)]">
                           {item.badge}
                         </span>
                         <span className="shrink-0 font-mono font-semibold text-[var(--text-primary)]">
@@ -632,15 +632,15 @@ export function TerminalCommandBar({
                             <span
                               className="rounded-[2px] px-1 py-0.5 font-mono text-[9.5px]"
                               style={{
-                                color: item.online ? "var(--bull)" : "var(--text-muted)",
-                                backgroundColor: item.online ? "var(--bull-bg)" : "var(--bg-elevated)",
+                                color: item.online ? "var(--color-profit)" : "var(--text-secondary)",
+                                backgroundColor: item.online ? "var(--bg-flash-up)" : "var(--bg-toolbar)",
                               }}
                             >
                               {item.online ? "Открыт" : "Закрыт"}
                             </span>
                           </>
                         ) : (
-                          <CornerDownLeft className="size-3 text-[var(--text-muted)]" />
+                          <CornerDownLeft className="size-3 text-[var(--text-secondary)]" />
                         )}
                       </div>
                     </button>

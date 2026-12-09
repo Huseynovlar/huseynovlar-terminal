@@ -54,21 +54,21 @@ export function StatusIndicator({ tone, label, title, className }: StatusIndicat
   );
 }
 
-/**
- * All 11 normative data freshness & provenance states (MD §16).
- */
-export type DataFreshnessState =
-  | "LIVE"
-  | "DELAYED"
-  | "SNAPSHOT"
-  | "LATEST_RELEASE"
-  | "HISTORICAL"
-  | "DERIVED"
-  | "ESTIMATED"
-  | "STALE"
-  | "UNAVAILABLE"
-  | "MARKET_CLOSED"
-  | "NO_DATA";
+import {
+  type DataFreshnessState,
+  DEFAULT_LIVE_FRESHNESS_MS,
+  isLiveDataFresh,
+  type LiveFreshnessInput,
+  resolveLiveFreshnessState,
+} from "./freshness";
+
+export {
+  type DataFreshnessState,
+  DEFAULT_LIVE_FRESHNESS_MS,
+  isLiveDataFresh,
+  type LiveFreshnessInput,
+  resolveLiveFreshnessState,
+};
 
 const FRESHNESS_META: Record<DataFreshnessState, { label: string; tone: SemanticStatusTone }> = {
   LIVE: { label: "LIVE", tone: "live" },

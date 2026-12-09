@@ -171,7 +171,7 @@ export function SofazGoldPanel() {
 
   if (loading && !data) {
     return (
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
         <TerminalSkeleton className="h-[340px] w-full" />
       </div>
     );
@@ -179,7 +179,7 @@ export function SofazGoldPanel() {
 
   if (error && !data) {
     return (
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[12px] text-[var(--bear)]">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[12px] text-[var(--color-loss)]">
         {error}
       </div>
     );
@@ -191,7 +191,7 @@ export function SofazGoldPanel() {
     <div className="flex min-h-0 gap-1">
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         {/* Header & KPI strip */}
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
             <div className="flex items-center gap-2">
               <h2 className="text-[13px] font-semibold tracking-wide text-[var(--text-primary)]">
@@ -201,7 +201,7 @@ export function SofazGoldPanel() {
                 href={data.official_archive_url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10.5px] text-[var(--accent-blue)] hover:underline"
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[10.5px] text-[var(--color-primary)] hover:underline"
               >
                 Официальный архив oilfund.az
                 <ExternalLink className="size-3" />
@@ -210,53 +210,53 @@ export function SofazGoldPanel() {
             <button
               type="button"
               onClick={() => setModalOpen(true)}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
             >
-              <Plus className="size-3.5 text-[var(--accent-blue)]" />
+              <Plus className="size-3.5 text-[var(--color-primary)]" />
               Добавить квартальный снимок
             </button>
           </div>
 
           <div className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-4">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2">
-              <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Запасы золота</div>
-              <div className="mt-0.5 font-mono text-[15px] font-semibold tabular-nums text-[var(--accent-amber)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2">
+              <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Запасы золота</div>
+              <div className="mt-0.5 font-mono text-[15px] font-semibold tabular-nums text-[var(--color-warning)]">
                 {data.summary.latest_tonnes.toFixed(1)} т
               </div>
-              <div className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+              <div className="font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
                 {data.latest?.quarter_key}
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2">
-              <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Доля в портфеле</div>
-              <div className="mt-0.5 font-mono text-[15px] font-semibold tabular-nums text-[var(--accent-blue)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2">
+              <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Доля в портфеле</div>
+              <div className="mt-0.5 font-mono text-[15px] font-semibold tabular-nums text-[var(--color-primary)]">
                 {data.summary.latest_share_pct.toFixed(1)}%
               </div>
-              <div className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+              <div className="font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
                 {data.summary.latest_qoq_share_pp !== null
                   ? `${data.summary.latest_qoq_share_pp >= 0 ? "+" : ""}${data.summary.latest_qoq_share_pp.toFixed(1)} п.п. кв/кв`
                   : "—"}
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2">
-              <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Изменение кв/кв</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2">
+              <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Изменение кв/кв</div>
               <div
                 className={`mt-0.5 font-mono text-[15px] font-semibold tabular-nums ${
-                  (data.summary.latest_qoq_tonnes ?? 0) >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                  (data.summary.latest_qoq_tonnes ?? 0) >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                 }`}
               >
                 {data.summary.latest_qoq_tonnes !== null
                   ? `${data.summary.latest_qoq_tonnes >= 0 ? "+" : ""}${data.summary.latest_qoq_tonnes.toFixed(1)} т`
                   : "—"}
               </div>
-              <div className="text-[10.5px] text-[var(--text-muted)]">Физические закупки</div>
+              <div className="text-[10.5px] text-[var(--text-secondary)]">Физические закупки</div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2">
-              <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Прирост за период</div>
-              <div className="mt-0.5 font-mono text-[15px] font-semibold tabular-nums text-[var(--bull)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2">
+              <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Прирост за период</div>
+              <div className="mt-0.5 font-mono text-[15px] font-semibold tabular-nums text-[var(--color-profit)]">
                 +{data.summary.total_added_tonnes_window.toFixed(1)} т
               </div>
-              <div className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+              <div className="font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
                 {data.summary.quarters_count} кварталов
               </div>
             </div>
@@ -267,9 +267,9 @@ export function SofazGoldPanel() {
         </div>
 
         {/* Verified Quarterly Table */}
-        <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+        <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           <table className="w-full border-collapse text-left text-[11.5px]">
-            <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10.5px] uppercase tracking-wider text-[var(--text-muted)]">
+            <thead className="sticky top-0 bg-[var(--bg-toolbar)] text-[10.5px] uppercase tracking-wider text-[var(--text-secondary)]">
               <tr className="border-b border-[var(--border-subtle)]">
                 <th className="px-2.5 py-1.5 font-medium">Квартал</th>
                 <th className="px-2.5 py-1.5 font-medium">Дата отчёта</th>
@@ -287,39 +287,39 @@ export function SofazGoldPanel() {
                 <tr
                   key={row.id}
                   onClick={() => setSelectedRow(row)}
-                  className={`cursor-pointer hover:bg-[var(--bg-elevated)] ${
-                    selectedRow?.id === row.id ? "bg-[var(--bg-elevated)]" : ""
+                  className={`cursor-pointer hover:bg-[var(--bg-toolbar)] ${
+                    selectedRow?.id === row.id ? "bg-[var(--bg-toolbar)]" : ""
                   }`}
                 >
                   <td className="px-2.5 py-1.5 font-mono font-semibold text-[var(--text-primary)]">{row.quarter_key}</td>
                   <td className="px-2.5 py-1.5 font-mono text-[var(--text-secondary)] tabular-nums">{row.report_date}</td>
-                  <td className="px-2.5 py-1.5 font-mono text-[var(--text-muted)] tabular-nums">
+                  <td className="px-2.5 py-1.5 font-mono text-[var(--text-secondary)] tabular-nums">
                     {row.published_date || "—"}
                   </td>
-                  <td className="px-2.5 py-1.5 text-right font-mono font-semibold tabular-nums text-[var(--accent-amber)]">
+                  <td className="px-2.5 py-1.5 text-right font-mono font-semibold tabular-nums text-[var(--color-warning)]">
                     {row.gold_tonnes.toFixed(1)}
                   </td>
                   <td
                     className={`px-2.5 py-1.5 text-right font-mono tabular-nums ${
                       (row.qoq_tonnes ?? 0) > 0
-                        ? "text-[var(--bull)]"
+                        ? "text-[var(--color-profit)]"
                         : (row.qoq_tonnes ?? 0) < 0
-                          ? "text-[var(--bear)]"
-                          : "text-[var(--text-muted)]"
+                          ? "text-[var(--color-loss)]"
+                          : "text-[var(--text-secondary)]"
                     }`}
                   >
                     {row.qoq_tonnes !== null ? `${row.qoq_tonnes >= 0 ? "+" : ""}${row.qoq_tonnes.toFixed(1)}` : "—"}
                   </td>
-                  <td className="px-2.5 py-1.5 text-right font-mono font-semibold tabular-nums text-[var(--accent-blue)]">
+                  <td className="px-2.5 py-1.5 text-right font-mono font-semibold tabular-nums text-[var(--color-primary)]">
                     {row.gold_share_pct.toFixed(1)}%
                   </td>
                   <td
                     className={`px-2.5 py-1.5 text-right font-mono tabular-nums ${
                       (row.qoq_share_pp ?? 0) > 0
-                        ? "text-[var(--bull)]"
+                        ? "text-[var(--color-profit)]"
                         : (row.qoq_share_pp ?? 0) < 0
-                          ? "text-[var(--bear)]"
-                          : "text-[var(--text-muted)]"
+                          ? "text-[var(--color-loss)]"
+                          : "text-[var(--text-secondary)]"
                     }`}
                   >
                     {row.qoq_share_pp !== null ? `${row.qoq_share_pp >= 0 ? "+" : ""}${row.qoq_share_pp.toFixed(1)}` : "—"}
@@ -334,7 +334,7 @@ export function SofazGoldPanel() {
                         target="_blank"
                         rel="noreferrer"
                         onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-blue)] hover:underline"
+                        className="inline-flex items-center gap-1 text-[11px] text-[var(--color-primary)] hover:underline"
                       >
                         <FileText className="size-3" />
                         PDF / Отчёт
@@ -361,22 +361,22 @@ export function SofazGoldPanel() {
         {selectedRow && (
           <div className="flex flex-col gap-3 text-[12px]">
             <div className="grid grid-cols-2 gap-1">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                <div className="text-[10px] text-[var(--text-muted)]">Тонн золота</div>
-                <div className="font-mono text-[15px] font-semibold tabular-nums text-[var(--accent-amber)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                <div className="text-[10px] text-[var(--text-secondary)]">Тонн золота</div>
+                <div className="font-mono text-[15px] font-semibold tabular-nums text-[var(--color-warning)]">
                   {selectedRow.gold_tonnes.toFixed(1)} т
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                <div className="text-[10px] text-[var(--text-muted)]">Доля в портфеле</div>
-                <div className="font-mono text-[15px] font-semibold tabular-nums text-[var(--accent-blue)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                <div className="text-[10px] text-[var(--text-secondary)]">Доля в портфеле</div>
+                <div className="font-mono text-[15px] font-semibold tabular-nums text-[var(--color-primary)]">
                   {selectedRow.gold_share_pct.toFixed(1)}%
                 </div>
               </div>
             </div>
 
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
-              <div className="text-[10.5px] uppercase tracking-wider text-[var(--text-muted)]">Примечание</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2.5">
+              <div className="text-[10.5px] uppercase tracking-wider text-[var(--text-secondary)]">Примечание</div>
               <p className="mt-1 text-[12px] text-[var(--text-primary)]">{selectedRow.notes || "Без примечаний"}</p>
             </div>
 
@@ -402,7 +402,7 @@ export function SofazGoldPanel() {
                 href={selectedRow.source_pdf_url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-semibold text-white hover:opacity-90"
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[11.5px] font-semibold text-white hover:opacity-90"
               >
                 <FileText className="size-3.5" />
                 Открыть официальный PDF-отчёт SOFAZ
@@ -422,93 +422,93 @@ export function SofazGoldPanel() {
       >
         <form onSubmit={handleSaveSnapshot} className="flex flex-col gap-2.5 text-[12px]">
           {formErr && (
-            <div className="rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--bear)]">
+            <div className="rounded-[4px] border border-[var(--color-loss)] bg-[var(--bg-flash-down)] px-2.5 py-1.5 text-[11.5px] text-[var(--color-loss)]">
               {formErr}
             </div>
           )}
           <div className="grid grid-cols-3 gap-2">
             <label className="flex flex-col gap-1">
-              <span className="text-[11px] text-[var(--text-muted)]">Квартал (YYYY-Q#)</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">Квартал (YYYY-Q#)</span>
               <input
                 value={quarterKey}
                 onChange={(e) => setQuarterKey(e.target.value)}
                 required
                 placeholder="2025-Q4"
-                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
+                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-[11px] text-[var(--text-muted)]">Дата отчёта</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">Дата отчёта</span>
               <input
                 value={reportDate}
                 onChange={(e) => setReportDate(e.target.value)}
                 required
                 placeholder="2025-12-31"
-                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
+                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-[11px] text-[var(--text-muted)]">Дата публикации</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">Дата публикации</span>
               <input
                 value={publishedDate}
                 onChange={(e) => setPublishedDate(e.target.value)}
                 placeholder="2026-01-20"
-                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
+                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
               />
             </label>
           </div>
 
           <div className="grid grid-cols-3 gap-2">
             <label className="flex flex-col gap-1">
-              <span className="text-[11px] text-[var(--text-muted)]">Тонн золота</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">Тонн золота</span>
               <input
                 type="number"
                 step="0.1"
                 value={goldTonnes}
                 onChange={(e) => setGoldTonnes(e.target.value)}
                 required
-                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
+                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-[11px] text-[var(--text-muted)]">Доля в портфеле (%)</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">Доля в портфеле (%)</span>
               <input
                 type="number"
                 step="0.1"
                 value={goldSharePct}
                 onChange={(e) => setGoldSharePct(e.target.value)}
                 required
-                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
+                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-[11px] text-[var(--text-muted)]">Активы SOFAZ ($B)</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">Активы SOFAZ ($B)</span>
               <input
                 type="number"
                 step="0.01"
                 value={totalAssetsBn}
                 onChange={(e) => setTotalAssetsBn(e.target.value)}
-                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
+                className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px] text-[var(--text-primary)]"
               />
             </label>
           </div>
 
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-[var(--text-muted)]">Ссылка на официальный PDF-отчёт (oilfund.az)</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">Ссылка на официальный PDF-отчёт (oilfund.az)</span>
             <input
               value={sourcePdfUrl}
               onChange={(e) => setSourcePdfUrl(e.target.value)}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[12px] text-[var(--text-primary)]"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)]"
             />
           </label>
 
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-[var(--text-muted)]">Примечание</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">Примечание</span>
             <textarea
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2 text-[12px] text-[var(--text-primary)]"
+              className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[12px] text-[var(--text-primary)]"
             />
           </label>
 
@@ -516,14 +516,14 @@ export function SofazGoldPanel() {
             <button
               type="button"
               onClick={() => setModalOpen(false)}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[11.5px] text-[var(--text-secondary)]"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-[11.5px] text-[var(--text-secondary)]"
             >
               Отмена
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-semibold text-white disabled:opacity-50"
+              className="h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[11.5px] font-semibold text-white disabled:opacity-50"
             >
               {saving ? "Сохранение..." : "Сохранить снимок"}
             </button>

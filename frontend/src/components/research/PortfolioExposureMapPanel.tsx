@@ -41,7 +41,7 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
 
   if (loading && !data) {
     return (
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
         <TerminalSkeleton className="h-[220px] w-full" />
       </div>
     );
@@ -49,7 +49,7 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
 
   if (error && !data) {
     return (
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[12px] text-[var(--bear)]">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[12px] text-[var(--color-loss)]">
         {error}
       </div>
     );
@@ -63,26 +63,26 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
 
   return (
     <div className="flex min-h-0 gap-1">
-      <div className="flex min-w-0 flex-1 flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
         {/* Header & Formula */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
           <div className="flex items-center gap-2">
-            <Layers className="size-4 text-[var(--accent-blue)]" />
+            <Layers className="size-4 text-[var(--color-primary)]" />
             <h3 className="text-[12px] font-semibold tracking-wide text-[var(--text-primary)]">
               Карта конечных экспозиций через ETF (SEC N-PORT Look-Through)
             </h3>
-            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
               {data.formula}
             </span>
           </div>
           <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
-            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5">
-              Раскрыто: <strong className="text-[var(--bull)]">{data.disclosed_weight_pct.toFixed(2)}%</strong>
+            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-0.5">
+              Раскрыто: <strong className="text-[var(--color-profit)]">{data.disclosed_weight_pct.toFixed(2)}%</strong>
             </span>
-            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5">
+            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-0.5">
               Нераскрытая доля ETF:{" "}
               <strong
-                className={data.undisclosed_weight_pct > 5 ? "text-[var(--accent-amber)]" : "text-[var(--text-primary)]"}
+                className={data.undisclosed_weight_pct > 5 ? "text-[var(--color-warning)]" : "text-[var(--text-primary)]"}
               >
                 {data.undisclosed_weight_pct.toFixed(2)}%
               </strong>
@@ -92,12 +92,12 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
 
         {/* Undisclosed ETF share explicit breakdown */}
         {data.undisclosed_funds.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px]">
-            <span className="font-medium text-[var(--accent-amber)]">Нераскрытый остаток по фондам:</span>
+          <div className="flex flex-wrap items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5 text-[11px]">
+            <span className="font-medium text-[var(--color-warning)]">Нераскрытый остаток по фондам:</span>
             {data.undisclosed_funds.map((uf) => (
               <span
                 key={uf.fund_ticker}
-                className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]"
+                className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]"
               >
                 {uf.fund_ticker}: {uf.undisclosed_portfolio_pct.toFixed(2)}% портфеля (раскрыто{" "}
                 {uf.disclosed_in_fund_pct.toFixed(1)}% фонда)
@@ -109,7 +109,7 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
         {/* Issuers Table with Expandable Branches */}
         <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)]">
           <table className="w-full border-collapse text-left text-[11.5px]">
-            <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10.5px] uppercase tracking-wider text-[var(--text-muted)]">
+            <thead className="sticky top-0 bg-[var(--bg-toolbar)] text-[10.5px] uppercase tracking-wider text-[var(--text-secondary)]">
               <tr className="border-b border-[var(--border-subtle)]">
                 <th className="w-7 px-2 py-1.5" />
                 <th className="px-2 py-1.5 font-medium">Конечный эмитент</th>
@@ -123,7 +123,7 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {data.issuers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-3 py-4 text-center text-[var(--text-muted)]">
+                  <td colSpan={7} className="px-3 py-4 text-center text-[var(--text-secondary)]">
                     Нет позиций для расчёта конечных экспозиций. Добавьте акции, ETF или позиции MT5.
                   </td>
                 </tr>
@@ -134,8 +134,8 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
                     <React.Fragment key={row.issuer}>
                       <tr
                         onClick={() => setSelectedIssuer(row)}
-                        className={`cursor-pointer transition-colors hover:bg-[var(--bg-elevated)] ${
-                          selectedIssuer?.issuer === row.issuer ? "bg-[var(--bg-elevated)]" : ""
+                        className={`cursor-pointer transition-colors hover:bg-[var(--bg-toolbar)] ${
+                          selectedIssuer?.issuer === row.issuer ? "bg-[var(--bg-toolbar)]" : ""
                         }`}
                       >
                         <td className="px-2 py-1.5">
@@ -146,7 +146,7 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
                               toggleExpand(row.issuer);
                             }}
                             aria-label="Раскрыть ветвь"
-                            className="inline-flex size-5 items-center justify-center rounded-[2px] text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                            className="inline-flex size-5 items-center justify-center rounded-[2px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                           >
                             {isOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                           </button>
@@ -154,9 +154,9 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
                         <td className="px-2 py-1.5">
                           <span className="font-mono font-semibold text-[var(--text-primary)]">{row.issuer}</span>
                           {row.name !== row.issuer && (
-                            <span className="ml-1.5 text-[11px] text-[var(--text-muted)]">{row.name}</span>
+                            <span className="ml-1.5 text-[11px] text-[var(--text-secondary)]">{row.name}</span>
                           )}
-                          <span className="ml-1.5 rounded-[2px] border border-[var(--border-subtle)] px-1 py-0.5 font-mono text-[9.5px] text-[var(--text-muted)]">
+                          <span className="ml-1.5 rounded-[2px] border border-[var(--border-subtle)] px-1 py-0.5 font-mono text-[9.5px] text-[var(--text-secondary)]">
                             {row.branches.length} ветв.
                           </span>
                         </td>
@@ -164,7 +164,7 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
                         <td className="px-2 py-1.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                           {row.direct_weight_pct.toFixed(2)}%
                         </td>
-                        <td className="px-2 py-1.5 text-right font-mono tabular-nums text-[var(--accent-blue)]">
+                        <td className="px-2 py-1.5 text-right font-mono tabular-nums text-[var(--color-primary)]">
                           {row.indirect_weight_pct.toFixed(2)}%
                         </td>
                         <td className="px-2 py-1.5 text-right font-mono font-semibold tabular-nums text-[var(--text-primary)]">
@@ -176,19 +176,19 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
                       </tr>
                       {isOpen &&
                         row.branches.map((br, bIdx) => (
-                          <tr key={`${row.issuer}-${bIdx}`} className="bg-[var(--bg-elevated)]/60 text-[11px]">
+                          <tr key={`${row.issuer}-${bIdx}`} className="bg-[var(--bg-toolbar)]/60 text-[11px]">
                             <td />
                             <td colSpan={2} className="px-2 py-1 pl-6 text-[var(--text-secondary)]">
-                              <span className="mr-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1 py-0.5 font-mono text-[9.5px]">
+                              <span className="mr-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[9.5px]">
                                 {br.channel === "DIRECT" ? "ПРЯМАЯ" : `ETF ${br.fund_ticker}`}
                               </span>
                               <span>{br.fund_name}</span>
-                              {br.as_of && <span className="ml-1.5 text-[10px] text-[var(--text-muted)]">({br.as_of})</span>}
+                              {br.as_of && <span className="ml-1.5 text-[10px] text-[var(--text-secondary)]">({br.as_of})</span>}
                             </td>
-                            <td className="px-2 py-1 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                            <td className="px-2 py-1 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                               w_fund: {br.fund_weight_in_portfolio_pct.toFixed(2)}%
                             </td>
-                            <td className="px-2 py-1 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                            <td className="px-2 py-1 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                               w_i|fund: {br.issuer_weight_in_fund_pct.toFixed(2)}%
                             </td>
                             <td className="px-2 py-1 text-right font-mono font-semibold tabular-nums text-[var(--text-primary)]">
@@ -218,20 +218,20 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
         {selectedIssuer && (
           <div className="flex flex-col gap-3 text-[12px]">
             <div className="grid grid-cols-3 gap-1">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                <div className="text-[10px] text-[var(--text-muted)]">Прямой вес</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                <div className="text-[10px] text-[var(--text-secondary)]">Прямой вес</div>
                 <div className="font-mono text-[13px] font-semibold tabular-nums">
                   {selectedIssuer.direct_weight_pct.toFixed(2)}%
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                <div className="text-[10px] text-[var(--text-muted)]">Через ETF</div>
-                <div className="font-mono text-[13px] font-semibold tabular-nums text-[var(--accent-blue)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                <div className="text-[10px] text-[var(--text-secondary)]">Через ETF</div>
+                <div className="font-mono text-[13px] font-semibold tabular-nums text-[var(--color-primary)]">
                   {selectedIssuer.indirect_weight_pct.toFixed(2)}%
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
-                <div className="text-[10px] text-[var(--text-muted)]">Итого (w_eff)</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-2">
+                <div className="text-[10px] text-[var(--text-secondary)]">Итого (w_eff)</div>
                 <div className="font-mono text-[13px] font-semibold tabular-nums">
                   {selectedIssuer.effective_weight_pct.toFixed(2)}%
                 </div>
@@ -239,20 +239,20 @@ export function PortfolioExposureMapPanel({ envMode = "live" }: PortfolioExposur
             </div>
 
             <div>
-              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Декомпозиция ветвей ({selectedIssuer.branches.length})
               </div>
               <div className="flex flex-col gap-1">
                 {selectedIssuer.branches.map((br, idx) => (
                   <div
                     key={idx}
-                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5"
+                    className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5"
                   >
                     <div className="min-w-0">
                       <div className="font-medium text-[var(--text-primary)]">
                         {br.channel === "DIRECT" ? "Прямое владение" : `${br.fund_ticker} · ${br.fund_name}`}
                       </div>
-                      <div className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                      <div className="font-mono text-[10.5px] text-[var(--text-secondary)] tabular-nums">
                         {br.fund_weight_in_portfolio_pct.toFixed(2)}% × {br.issuer_weight_in_fund_pct.toFixed(2)}%
                       </div>
                     </div>

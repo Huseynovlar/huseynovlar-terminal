@@ -180,7 +180,7 @@ export function TwoFactorChallenge({
       onClose={busy ? () => undefined : onClose}
       size="sm"
       title={title}
-      icon={<KeyRound className="size-4 text-[var(--accent-blue)]" />}
+      icon={<KeyRound className="size-4 text-[var(--color-primary)]" />}
       closeOnOverlayClick={!busy}
       closeOnEscape={!busy}
       footer={
@@ -189,7 +189,7 @@ export function TwoFactorChallenge({
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-50"
+            className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)] disabled:opacity-50"
           >
             Отмена
           </button>
@@ -197,7 +197,7 @@ export function TwoFactorChallenge({
             type="submit"
             form="two-factor-challenge-form"
             disabled={busy || code.length !== 6}
-            className="ht-pressable h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+            className="ht-pressable h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {busy ? "Проверка…" : actionLabel}
           </button>
@@ -224,14 +224,14 @@ export function TwoFactorChallenge({
               type="button"
               disabled={busy}
               onClick={() => void handleBiometric()}
-              className={`ht-pressable flex h-9 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] disabled:opacity-50 ${
-                biometricPending ? "ht-touchid-scanning border-[var(--accent-blue)]" : ""
+              className={`ht-pressable flex h-9 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-toolbar)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] disabled:opacity-50 ${
+                biometricPending ? "ht-touchid-scanning border-[var(--color-primary)]" : ""
               }`}
             >
-              <Fingerprint className="size-4 text-[var(--accent-blue)]" />
+              <Fingerprint className="size-4 text-[var(--color-primary)]" />
               <span>Touch ID / Windows Hello</span>
             </button>
-            <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
               <div className="h-px flex-1 bg-[var(--border-subtle)]" />
               <span>или код 2FA (6 цифр)</span>
               <div className="h-px flex-1 bg-[var(--border-subtle)]" />
@@ -253,14 +253,14 @@ export function TwoFactorChallenge({
             onChange={(e) => handleCodeChange(e.target.value)}
             placeholder="000000"
             aria-label="6-значный код 2FA"
-            className="h-11 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-3 text-center font-mono text-[20px] font-semibold tracking-[0.45em] text-[var(--text-primary)] tabular-nums outline-none focus:border-[var(--accent-blue)] disabled:opacity-50"
+            className="h-11 w-full rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-3 text-center font-mono text-[20px] font-semibold tracking-[0.45em] text-[var(--text-primary)] tabular-nums outline-none focus:border-[var(--color-primary)] disabled:opacity-50"
           />
         </div>
 
         {displayError ? (
           <div
             key={`err-${shakeKey}`}
-            className="ht-shake flex items-center gap-2 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-2.5 py-2 text-[11px] text-[var(--bear)]"
+            className="ht-shake flex items-center gap-2 rounded-[4px] border border-[var(--color-loss)] bg-[var(--bg-flash-down)] px-2.5 py-2 text-[11px] text-[var(--color-loss)]"
           >
             <ShieldAlert className="size-3.5 shrink-0" />
             <span>{displayError}</span>

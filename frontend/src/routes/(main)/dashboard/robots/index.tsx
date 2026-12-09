@@ -849,9 +849,9 @@ function RobotsAndBridgesPage() {
       ) : (
         <>
       {/* Physically separated Emergency Kill Switch Zone */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--bear)]/35 border-l-2 border-l-[var(--bear)] bg-[var(--bg-panel)] px-3 py-1.5 text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--color-loss)]/35 border-l-2 border-l-[var(--color-loss)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px]">
         <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-          <AlertOctagon className="size-3.5 shrink-0 text-[var(--bear)]" />
+          <AlertOctagon className="size-3.5 shrink-0 text-[var(--color-loss)]" />
           <span>
             <strong className="text-[var(--text-primary)]">Аварийный контур MT5:</strong> ручная остановка роботов, перевод в безубыток или аварийное закрытие позиций (с подтверждением 2FA).
           </span>
@@ -859,7 +859,7 @@ function RobotsAndBridgesPage() {
         <button
           type="button"
           onClick={() => setKillSwitchOpen(true)}
-          className="ht-pressable inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--bear)] bg-[var(--bear-bg)] px-2.5 text-xs font-semibold text-[var(--bear)] hover:bg-[var(--bear)] hover:text-white"
+          className="ht-pressable inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--color-loss)] bg-[var(--bg-flash-down)] px-2.5 text-xs font-semibold text-[var(--color-loss)] hover:bg-[var(--color-loss)] hover:text-white"
         >
           <AlertOctagon className="size-3.5" />
           Kill Switch
@@ -868,11 +868,11 @@ function RobotsAndBridgesPage() {
 
       {/* Discovered EAs Staging Banner (No phantom auto-insert) */}
       {discovered.length > 0 ? (
-        <div className="flex flex-col gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-panel)] p-2.5">
+        <div className="flex flex-col gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-surface)] p-2.5">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-            <Sparkles className="size-3.5 text-[var(--accent-blue)]" />
+            <Sparkles className="size-3.5 text-[var(--color-primary)]" />
             <span>Обнаружены новые EA: {discovered.length}</span>
-            <span className="text-[11px] font-normal text-[var(--text-muted)]">
+            <span className="text-[11px] font-normal text-[var(--text-secondary)]">
               (Подтвердите добавление или проигнорируйте — автосоздание фантомов отключено)
             </span>
           </div>
@@ -880,15 +880,15 @@ function RobotsAndBridgesPage() {
             {discovered.map((d) => (
               <div
                 key={d.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5 text-xs"
               >
                 <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums">
                   <span className="font-sans font-semibold text-[var(--text-primary)]">{d.ea_name}</span>
-                  <span className="text-[var(--accent-blue)]">Magic #{d.magic_number}</span>
+                  <span className="text-[var(--color-primary)]">Magic #{d.magic_number}</span>
                   <span className="text-[var(--text-secondary)]">
                     {d.symbol || "—"} {d.timeframe ? `· ${d.timeframe}` : ""}
                   </span>
-                  <span className="text-[var(--text-muted)]">{d.account_display}</span>
+                  <span className="text-[var(--text-secondary)]">{d.account_display}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -903,14 +903,14 @@ function RobotsAndBridgesPage() {
                         timeframe: d.timeframe || "M5",
                       })
                     }
-                    className="h-6 rounded-[4px] bg-[var(--bull)] px-2.5 text-[11px] font-medium text-white hover:opacity-90"
+                    className="h-6 rounded-[4px] bg-[var(--color-profit)] px-2.5 text-[11px] font-medium text-white hover:opacity-90"
                   >
                     Добавить
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleIgnoreDiscovered(d)}
-                    className="h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--bear)]"
+                    className="h-6 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                   >
                     Игнорировать
                   </button>
@@ -922,10 +922,10 @@ function RobotsAndBridgesPage() {
       ) : null}
 
       {/* Filters Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
           {/* Type segmented filter: Все | Мосты | Роботы */}
-          <div className="inline-flex h-7 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+          <div className="inline-flex h-[var(--control-sm)] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
             {(
               [
                 { id: "all", label: "Все" },
@@ -943,7 +943,7 @@ function RobotsAndBridgesPage() {
                 }}
                 className={`h-6 rounded-[3px] px-2.5 font-medium transition-colors ${
                   !showArchived && typeFilter === opt.id
-                    ? "bg-[var(--accent-blue)] text-white"
+                    ? "bg-[var(--color-primary)] text-white"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -955,7 +955,7 @@ function RobotsAndBridgesPage() {
               onClick={() => setShowArchived(true)}
               className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2.5 font-medium transition-colors ${
                 showArchived
-                  ? "bg-[var(--accent-blue)] text-white"
+                  ? "bg-[var(--color-primary)] text-white"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -966,7 +966,7 @@ function RobotsAndBridgesPage() {
 
           <div className="w-[170px]">
             <DropSelect
-              className="h-7 text-xs"
+              className="h-[var(--control-sm)] text-xs"
               value={brokerFilter}
               onValueChange={(v) => {
                 setBrokerFilter(v);
@@ -978,7 +978,7 @@ function RobotsAndBridgesPage() {
           </div>
           <div className="w-[210px]">
             <DropSelect
-              className="h-7 text-xs"
+              className="h-[var(--control-sm)] text-xs"
               value={accountFilter}
               onValueChange={(v) => {
                 setAccountFilter(v);
@@ -999,10 +999,10 @@ function RobotsAndBridgesPage() {
               setParam("q", e.target.value);
             }}
             placeholder="Поиск по имени, Magic, символу..."
-            className="h-7 w-[210px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+            className="h-[var(--control-sm)] w-[210px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
           />
         </div>
-        <div className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+        <div className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
           Мостов онлайн: {totals.onlineBridges}/{bridgesOnly.length} · Роботов (EA): {totals.onlineEas}/{eaOnly.length}
         </div>
       </div>
@@ -1012,36 +1012,36 @@ function RobotsAndBridgesPage() {
         <KpiGridSkeleton count={4} />
       ) : (
         <div className="grid grid-cols-2 gap-1 md:grid-cols-4">
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Мосты / Роботы онлайн</div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+            <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Мосты / Роботы онлайн</div>
             <div className="mt-0.5 flex items-center gap-2 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
               <span>Мосты: {totals.onlineBridges}/{bridgesOnly.length}</span>
-              <span className="text-[var(--text-muted)]">·</span>
+              <span className="text-[var(--text-secondary)]">·</span>
               <span>EA: {totals.onlineEas}/{eaOnly.length}</span>
             </div>
           </div>
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">PnL сегодня (UTC)</div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+            <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">PnL сегодня (UTC)</div>
             <div
               className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
-                totals.todayPnl >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                totals.todayPnl >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
               }`}
             >
               {fmtSignedUsd(totals.todayPnl)}
             </div>
           </div>
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Накопленный PnL</div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+            <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Накопленный PnL</div>
             <div
               className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
-                totals.totalPnl >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                totals.totalPnl >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
               }`}
             >
               {fmtSignedUsd(totals.totalPnl)}
             </div>
           </div>
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Открытых позиций EA</div>
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+            <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Открытых позиций EA</div>
             <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
               {totals.openPos}
             </div>
@@ -1052,7 +1052,7 @@ function RobotsAndBridgesPage() {
       {/* Grouped Hierarchy: Account + Bridge -> Trading Robots (EA) */}
       <div className="flex flex-col gap-2">
         {loading ? (
-          <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             <TableSkeleton rows={6} columns={9} borderless showFilterBar={false} />
           </div>
         ) : showArchived ? (
@@ -1063,7 +1063,7 @@ function RobotsAndBridgesPage() {
             emptyText="Архив пуст — архивированные роботы и мосты появятся здесь и полностью исключаются из уведомлений."
             toolbarLeft={
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                <Archive className="size-3.5 text-[var(--text-muted)]" />
+                <Archive className="size-3.5 text-[var(--text-secondary)]" />
                 <span>Архив роботов и мостов ({archivedRobots.length})</span>
               </span>
             }
@@ -1076,12 +1076,12 @@ function RobotsAndBridgesPage() {
                 render: (r) => (
                   <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
                     {r.is_bridge || r.robot_type === "BRIDGE" ? (
-                      <Radio className="size-3.5 text-[var(--text-muted)]" />
+                      <Radio className="size-3.5 text-[var(--text-secondary)]" />
                     ) : (
-                      <Bot className="size-3.5 text-[var(--text-muted)]" />
+                      <Bot className="size-3.5 text-[var(--text-secondary)]" />
                     )}
                     <span>{r.name}</span>
-                    <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 font-mono text-[9px] uppercase text-[var(--text-muted)]">
+                    <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1 font-mono text-[9px] uppercase text-[var(--text-secondary)]">
                       {r.is_bridge || r.robot_type === "BRIDGE" ? "Мост" : "EA"}
                     </span>
                   </div>
@@ -1106,7 +1106,7 @@ function RobotsAndBridgesPage() {
                     <button
                       type="button"
                       onClick={() => void handleArchiveRobot(r, false)}
-                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--bull)] hover:border-[var(--bull)]"
+                      className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--color-profit)] hover:border-[var(--color-profit)]"
                     >
                       <ArchiveRestore className="size-3" /> Восстановить
                     </button>
@@ -1114,7 +1114,7 @@ function RobotsAndBridgesPage() {
                       type="button"
                       title="Удалить навсегда"
                       onClick={() => setDeleteTarget(r)}
-                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:border-[var(--bear)] hover:text-[var(--bear)]"
+                      className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:border-[var(--color-loss)] hover:text-[var(--color-loss)]"
                     >
                       <Trash2 className="size-3.5" />
                     </button>
@@ -1124,7 +1124,7 @@ function RobotsAndBridgesPage() {
             ]}
           />
         ) : grouped.length === 0 ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-8 text-center text-xs text-[var(--text-muted)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center text-xs text-[var(--text-secondary)]">
             Роботы и мосты не найдены. Нажмите «Добавить Робот / Мост», чтобы зарегистрировать Мост MT5 или торговый EA.
           </div>
         ) : (
@@ -1139,10 +1139,10 @@ function RobotsAndBridgesPage() {
                     : `${Math.floor(g.bridgeAgeSec / 3600)}ч назад`;
             const bridgeStatusClass =
               g.bridgeHealth === "online"
-                ? "border border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+                ? "border border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
                 : g.bridgeHealth === "stale"
                   ? "border border-orange-500/40 bg-orange-500/15 text-orange-500"
-                  : "border border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]";
+                  : "border border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]";
             const bridgeStatusText =
               g.bridgeHealth === "online"
                 ? `Подключён · пинг ${g.pingMs}ms · ${bridgeAgeLabel}`
@@ -1160,13 +1160,13 @@ function RobotsAndBridgesPage() {
                 <Radio
                   className={`size-3.5 ${
                     g.bridgeHealth === "online"
-                      ? "text-[var(--bull)]"
+                      ? "text-[var(--color-profit)]"
                       : g.bridgeHealth === "stale"
                         ? "text-orange-500"
-                        : "text-[var(--bear)]"
+                        : "text-[var(--color-loss)]"
                   }`}
                 />
-                <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">
+                <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-[var(--text-secondary)]">
                   Мост (Bridge)
                 </span>
                 <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
@@ -1179,9 +1179,9 @@ function RobotsAndBridgesPage() {
                   {bridgeStatusText}
                 </span>
                 {g.seq > 0 ? (
-                  <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">seq {g.seq}</span>
+                  <span className="font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">seq {g.seq}</span>
                 ) : null}
-                <span className="font-mono text-[11px] text-[var(--text-muted)]">→ EA: {g.eas.length}</span>
+                <span className="font-mono text-[11px] text-[var(--text-secondary)]">→ EA: {g.eas.length}</span>
               </div>
             );
 
@@ -1190,21 +1190,21 @@ function RobotsAndBridgesPage() {
                 <button
                   type="button"
                   onClick={() => setTwoFaAction({ kind: "reveal", accountId: g.accountId, accountLogin: g.login })}
-                  className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                  className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
                 >
                   <KeyRound className="size-3" /> Показать ключ
                 </button>
                 <button
                   type="button"
                   onClick={() => setTwoFaAction({ kind: "download_set", accountId: g.accountId, accountLogin: g.login })}
-                  className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-blue)] hover:border-[var(--border-strong)]"
+                  className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--color-primary)] hover:border-[var(--border-active)]"
                 >
                   <Download className="size-3" /> Скачать .set для MT5
                 </button>
                 <button
                   type="button"
                   onClick={() => setTwoFaAction({ kind: "rotate", accountId: g.accountId, accountLogin: g.login })}
-                  className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--accent-amber)] hover:border-[var(--border-strong)]"
+                  className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--color-warning)] hover:border-[var(--border-active)]"
                 >
                   <RefreshCw className="size-3" /> Перевыпустить
                 </button>
@@ -1214,7 +1214,7 @@ function RobotsAndBridgesPage() {
                       type="button"
                       title="Редактировать Мост"
                       onClick={() => openEditModal(g.bridge!)}
-                      className="inline-flex h-7 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                      className="inline-flex h-[var(--control-sm)] items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                     >
                       <Pencil className="size-3" />
                     </button>
@@ -1222,7 +1222,7 @@ function RobotsAndBridgesPage() {
                       type="button"
                       title="В архив / Отключить мост"
                       onClick={() => void handleArchiveRobot(g.bridge!, true)}
-                      className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                      className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                     >
                       <Archive className="size-3" /> В архив
                     </button>
@@ -1230,7 +1230,7 @@ function RobotsAndBridgesPage() {
                       type="button"
                       title="Удалить мост"
                       onClick={() => setDeleteTarget(g.bridge!)}
-                      className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[11px] font-medium text-[var(--bear)] hover:border-[var(--bear)]"
+                      className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--color-loss)] hover:border-[var(--color-loss)]"
                     >
                       <Trash2 className="size-3" /> Удалить мост
                     </button>
@@ -1242,7 +1242,7 @@ function RobotsAndBridgesPage() {
             return (
               <div key={g.accountId}>
                 {typeFilter === "bridge" ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-2">
                     {bridgeToolbarLeft}
                     {bridgeToolbarRight}
                   </div>
@@ -1254,7 +1254,7 @@ function RobotsAndBridgesPage() {
                     emptyText="Под этим мостом пока нет зарегистрированных торговых роботов (EA)"
                     onRowClick={(r) => setSelectedId(selectedId === r.id ? null : r.id)}
                     getRowContextMenu={(r) => buildContextMenuItems("ea", r)}
-                    rowClassName={(r) => (selectedId === r.id ? "bg-[var(--bg-elevated)]" : "")}
+                    rowClassName={(r) => (selectedId === r.id ? "bg-[var(--bg-toolbar)]" : "")}
                     toolbarLeft={bridgeToolbarLeft}
                     toolbarRight={bridgeToolbarRight}
                     columns={[
@@ -1265,9 +1265,9 @@ function RobotsAndBridgesPage() {
                         sortValue: (r) => r.name,
                         render: (r) => (
                           <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-                            <Bot className="size-3.5 text-[var(--accent-blue)]" />
+                            <Bot className="size-3.5 text-[var(--color-primary)]" />
                             <span>{r.name}</span>
-                            <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 font-mono text-[9px] text-[var(--text-muted)]">
+                            <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1 font-mono text-[9px] text-[var(--text-secondary)]">
                               v{r.version}
                             </span>
                           </div>
@@ -1321,12 +1321,12 @@ function RobotsAndBridgesPage() {
                                   ? "Офлайн"
                                   : rawLocalized || "Работает";
                           const statusBadgeClass = isOffline
-                            ? "border border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
+                            ? "border border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
                             : isStale
                               ? "border border-orange-500/40 bg-orange-500/15 text-orange-500"
                               : isPaused
-                                ? "border border-[var(--accent-amber)]/40 bg-amber-500/15 text-[var(--accent-amber)]"
-                                : "border border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]";
+                                ? "border border-[var(--color-warning)]/40 bg-amber-500/15 text-[var(--color-warning)]"
+                                : "border border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]";
                           return (
                             <span className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold ${statusBadgeClass}`}>
                               {statusLabel}
@@ -1357,8 +1357,8 @@ function RobotsAndBridgesPage() {
                           return (
                             <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
                               <span>{pingVal > 0 ? `${pingVal}ms` : "—"}</span>
-                              <span className="mx-1 text-[var(--text-muted)]">·</span>
-                              <span className={isOffline ? "text-[var(--bear)]" : isStale ? "text-orange-500" : "text-[var(--text-muted)]"}>
+                              <span className="mx-1 text-[var(--text-secondary)]">·</span>
+                              <span className={isOffline ? "text-[var(--color-loss)]" : isStale ? "text-orange-500" : "text-[var(--text-secondary)]"}>
                                 {ageText}
                               </span>
                             </span>
@@ -1388,7 +1388,7 @@ function RobotsAndBridgesPage() {
                         render: (r) => (
                           <span
                             className={`font-mono font-semibold tabular-nums ${
-                              r.stats.today_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                              r.stats.today_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                             }`}
                           >
                             {fmtSignedUsd(r.stats.today_pnl_usd)}
@@ -1405,7 +1405,7 @@ function RobotsAndBridgesPage() {
                         render: (r) => (
                           <span
                             className={`font-mono font-semibold tabular-nums ${
-                              r.stats.total_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"
+                              r.stats.total_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                             }`}
                           >
                             {fmtSignedUsd(r.stats.total_pnl_usd)}
@@ -1435,7 +1435,7 @@ function RobotsAndBridgesPage() {
                               type="button"
                               title="Редактировать"
                               onClick={() => openEditModal(r)}
-                              className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                              className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                             >
                               <Pencil className="size-3.5" />
                             </button>
@@ -1443,7 +1443,7 @@ function RobotsAndBridgesPage() {
                               type="button"
                               title="В архив / Отключить"
                               onClick={() => void handleArchiveRobot(r, true)}
-                              className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                              className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
                             >
                               <Archive className="size-3.5" />
                             </button>
@@ -1451,7 +1451,7 @@ function RobotsAndBridgesPage() {
                               type="button"
                               title="Удалить"
                               onClick={() => setDeleteTarget(r)}
-                              className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--bear)] hover:bg-[var(--bear-bg)]"
+                              className="rounded-[4px] border border-[var(--border-subtle)] p-1 text-[var(--color-loss)] hover:bg-[var(--bg-flash-down)]"
                             >
                               <Trash2 className="size-3.5" />
                             </button>
@@ -1469,12 +1469,12 @@ function RobotsAndBridgesPage() {
 
       {/* Inline Robot Inspector: Equity Curve (Magic #... USD) & Backtest Drift */}
       {selectedId ? (
-        <div className="flex flex-col gap-2.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3">
+        <div className="flex flex-col gap-2.5 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-[var(--text-primary)]">{detail?.name ?? "Робот"}</span>
               {detail ? (
-                <span className="font-mono text-xs text-[var(--text-muted)]">
+                <span className="font-mono text-xs text-[var(--text-secondary)]">
                   Magic #{detail.magic_number} · {detail.account_display} · {detail.symbol}
                 </span>
               ) : null}
@@ -1483,9 +1483,9 @@ function RobotsAndBridgesPage() {
               <button
                 type="button"
                 onClick={() => setDetailTab("equity")}
-                className={`h-7 rounded-[4px] px-2.5 text-xs font-medium ${
+                className={`h-[var(--control-sm)] rounded-[4px] px-2.5 text-xs font-medium ${
                   detailTab === "equity"
-                    ? "bg-[var(--accent-blue)] text-white"
+                    ? "bg-[var(--color-primary)] text-white"
                     : "border border-[var(--border-subtle)] text-[var(--text-secondary)]"
                 }`}
               >
@@ -1494,9 +1494,9 @@ function RobotsAndBridgesPage() {
               <button
                 type="button"
                 onClick={() => setDetailTab("drift")}
-                className={`h-7 rounded-[4px] px-2.5 text-xs font-medium ${
+                className={`h-[var(--control-sm)] rounded-[4px] px-2.5 text-xs font-medium ${
                   detailTab === "drift"
-                    ? "bg-[var(--accent-blue)] text-white"
+                    ? "bg-[var(--color-primary)] text-white"
                     : "border border-[var(--border-subtle)] text-[var(--text-secondary)]"
                 }`}
               >
@@ -1505,7 +1505,7 @@ function RobotsAndBridgesPage() {
               <button
                 type="button"
                 onClick={() => setSelectedId(null)}
-                className="rounded-[4px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"
+                className="rounded-[4px] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]"
               >
                 <X className="size-4" />
               </button>
@@ -1517,19 +1517,19 @@ function RobotsAndBridgesPage() {
           ) : detail && detailTab === "equity" ? (
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   КРИВАЯ ДОХОДНОСТИ MAGIC #{detail.magic_number} (USD)
                 </span>
                 <span className="font-mono text-xs text-[var(--text-secondary)] tabular-nums">
                   Сделок: {detail.stats.total_trades} · Win Rate: {detail.stats.win_rate_pct}% · PF:{" "}
                   {detail.stats.profit_factor} · Net:{" "}
-                  <strong className={detail.stats.total_pnl_usd >= 0 ? "text-[var(--bull)]" : "text-[var(--bear)]"}>
+                  <strong className={detail.stats.total_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"}>
                     {fmtSignedUsd(detail.stats.total_pnl_usd)}
                   </strong>
                 </span>
               </div>
               {detail.equity_curve.length === 0 ? (
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-6 text-center text-xs text-[var(--text-muted)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-6 text-center text-xs text-[var(--text-secondary)]">
                   Нет закрытых сделок по Magic #{detail.magic_number} на этом счёте
                 </div>
               ) : (
@@ -1539,15 +1539,15 @@ function RobotsAndBridgesPage() {
           ) : detail && detailTab === "drift" ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   История прогонов и сравнение с Live
                 </span>
                 <button
                   type="button"
                   onClick={() => setCombinerOpen(true)}
-                  className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                  className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                 >
-                  <Layers className="size-3.5 text-[var(--accent-blue)]" />
+                  <Layers className="size-3.5 text-[var(--color-primary)]" />
                   Склейка бэктестов
                 </button>
               </div>
@@ -1589,8 +1589,8 @@ function RobotsAndBridgesPage() {
                   }
                   className={`h-8 rounded-[4px] border text-xs font-medium ${
                     form.robot_type === opt.id
-                      ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                      ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                   }`}
                 >
                   {opt.label}
@@ -1617,7 +1617,7 @@ function RobotsAndBridgesPage() {
               value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               placeholder={form.robot_type === "BRIDGE" ? "MT5 Bridge #253752700" : "GoldScalper Pro"}
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)]"
             />
           </div>
 
@@ -1629,7 +1629,7 @@ function RobotsAndBridgesPage() {
               value={form.magic_number}
               onChange={(e) => setForm((f) => ({ ...f, magic_number: e.target.value }))}
               placeholder="20268009"
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
             />
           </div>
 
@@ -1640,7 +1640,7 @@ function RobotsAndBridgesPage() {
               value={form.symbol}
               onChange={(e) => setForm((f) => ({ ...f, symbol: e.target.value.toUpperCase() }))}
               placeholder="XAUUSD"
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--text-primary)]"
             />
           </div>
 
@@ -1660,7 +1660,7 @@ function RobotsAndBridgesPage() {
               value={form.strategy_notes}
               onChange={(e) => setForm((f) => ({ ...f, strategy_notes: e.target.value }))}
               placeholder="Краткое описание логики"
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)]"
             />
           </div>
 
@@ -1676,7 +1676,7 @@ function RobotsAndBridgesPage() {
               type="button"
               disabled={saving}
               onClick={() => void handleSaveRobot()}
-              className="h-8 rounded-[4px] bg-[var(--accent-blue)] px-3.5 text-xs font-medium text-white disabled:opacity-50"
+              className="h-8 rounded-[4px] bg-[var(--color-primary)] px-3.5 text-xs font-medium text-white disabled:opacity-50"
             >
               {editingRobot ? "Сохранить" : "Создать"}
             </button>
@@ -1694,13 +1694,13 @@ function RobotsAndBridgesPage() {
         {revealedKey ? (
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-              <ShieldCheck className="size-4 text-[var(--bull)]" />
+              <ShieldCheck className="size-4 text-[var(--color-profit)]" />
               <span>
                 Ключ скрывается автоматически через{" "}
                 <strong className="font-mono text-[var(--text-primary)]">{revealedKey.secondsLeft}s</strong>
               </span>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 font-mono text-xs break-all text-[var(--text-primary)]">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 font-mono text-xs break-all text-[var(--text-primary)]">
               {revealedKey.apiKey}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1711,9 +1711,9 @@ function RobotsAndBridgesPage() {
                   setCopiedKey(true);
                   setTimeout(() => setCopiedKey(false), 1200);
                 }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-xs font-medium text-[var(--text-primary)]"
               >
-                {copiedKey ? <Check className="size-3.5 text-[var(--bull)]" /> : <Copy className="size-3.5" />}
+                {copiedKey ? <Check className="size-3.5 text-[var(--color-profit)]" /> : <Copy className="size-3.5" />}
                 {copiedKey ? "Скопировано" : "Копировать ключ"}
               </button>
               <button
@@ -1725,7 +1725,7 @@ function RobotsAndBridgesPage() {
                     accountLogin: revealedKey.mt5Login,
                   })
                 }
-                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-3 text-xs font-medium text-white"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--color-primary)] px-3 text-xs font-medium text-white"
               >
                 <Download className="size-3.5" />
                 Скачать готовый .set файл для MT5

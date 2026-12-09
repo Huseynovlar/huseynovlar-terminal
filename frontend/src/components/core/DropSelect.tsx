@@ -272,12 +272,12 @@ export function DropSelect({
           className,
         )}
       >
-        <span className={cn("truncate", !triggerText && "text-[var(--text-muted)]")}>
+        <span className={cn("truncate", !triggerText && "text-[var(--text-secondary)]")}>
           {triggerText || placeholder}
         </span>
         <ChevronDown
           className={cn(
-            "size-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-[220ms] ease-[var(--ease-pro)]",
+            "size-3.5 shrink-0 text-[var(--text-secondary)] transition-transform duration-[220ms] ease-[var(--ease-standard)]",
             open && "rotate-180",
           )}
         />
@@ -296,23 +296,23 @@ export function DropSelect({
               }}
               className={cn(
                 menuExiting ? "ht-menu-exit" : "ht-menu-enter",
-                "z-[9999] flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]",
+                "z-[9999] flex flex-col overflow-hidden rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] text-[var(--text-primary)]",
                 menuClassName,
               )}
               onKeyDown={handleKeyDown}
             >
               {showSearch ? (
-                <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
-                  <Search className="size-3.5 shrink-0 text-[var(--text-muted)]" />
+                <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+                  <Search className="size-3.5 shrink-0 text-[var(--text-secondary)]" />
                   <input
                     ref={inputRef}
                     type="text"
                     value={query}
                     onChange={(e) => handleQueryInput(e.target.value)}
                     placeholder={searchPlaceholder}
-                    className="w-full bg-transparent text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
+                    className="w-full bg-transparent text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none"
                   />
-                  <span className="shrink-0 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                  <span className="shrink-0 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
                     {effectiveTotal}
                   </span>
                 </div>
@@ -325,7 +325,7 @@ export function DropSelect({
                 className="pro-scroll max-h-60 overflow-y-auto py-1"
               >
                 {visibleItems.length === 0 ? (
-                  <li className="px-3 py-2 text-center text-[11px] text-[var(--text-muted)]">{emptyText}</li>
+                  <li className="px-3 py-2 text-center text-[11px] text-[var(--text-secondary)]">{emptyText}</li>
                 ) : (
                   visibleItems.map((opt, idx) => {
                     const isSelected = opt.value === String(value);
@@ -344,12 +344,12 @@ export function DropSelect({
                         className={cn(
                           "flex cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-[12px] transition-colors",
                           opt.disabled && "cursor-not-allowed opacity-45",
-                          isActive && "bg-[var(--bg-elevated)]",
-                          isSelected && "font-medium text-[var(--accent-blue)]",
+                          isActive && "bg-[var(--bg-toolbar)]",
+                          isSelected && "font-medium text-[var(--color-primary)]",
                         )}
                       >
                         <span className="truncate">{opt.label}</span>
-                        {isSelected ? <Check className="size-3.5 shrink-0 text-[var(--accent-blue)]" /> : null}
+                        {isSelected ? <Check className="size-3.5 shrink-0 text-[var(--color-primary)]" /> : null}
                       </li>
                     );
                   })

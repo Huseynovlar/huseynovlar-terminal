@@ -604,12 +604,12 @@ export const ChartCell = memo(function ChartCell({
   return (
     <div
       onMouseDown={onSelect}
-      className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[4px] border bg-[var(--bg-panel)] ${
-        isActive ? "border-[var(--accent-blue)]" : "border-[var(--border-subtle)]"
+      className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[4px] border bg-[var(--bg-surface)] ${
+        isActive ? "border-[var(--color-primary)]" : "border-[var(--border-subtle)]"
       }`}
     >
       {/* Compact 30px Cell Header */}
-      <div className="flex h-[30px] shrink-0 items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 text-[10.5px]">
+      <div className="flex h-[30px] shrink-0 items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 text-[10.5px]">
         <div className="flex min-w-0 items-center gap-1">
           <div className="w-[96px] shrink-0">
             <DropSelect
@@ -632,8 +632,8 @@ export const ChartCell = memo(function ChartCell({
                 }}
                 className={`rounded-[2px] px-1 py-0.5 font-mono text-[9.5px] font-semibold transition-colors ${
                   cell.timeframe === tf
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--color-primary)] text-white"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {tf}
@@ -646,7 +646,7 @@ export const ChartCell = memo(function ChartCell({
               {displayPrice !== null ? `$${displayPrice.toFixed(getPrecision(cell.symbol))}` : "—"}
             </span>
             {displayPct !== null && (
-              <span style={{ color: displayPct >= 0 ? "var(--bull)" : "var(--bear)" }}>
+              <span style={{ color: displayPct >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
                 {displayPct >= 0 ? "+" : ""}
                 {displayPct.toFixed(2)}%
               </span>
@@ -669,8 +669,8 @@ export const ChartCell = memo(function ChartCell({
                   }}
                   className={`rounded-[2px] px-1 py-0.5 font-mono text-[9px] font-semibold ${
                     on
-                      ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--color-warning)]/20 text-[var(--color-warning)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {ind}
@@ -693,8 +693,8 @@ export const ChartCell = memo(function ChartCell({
             title={autoFollow ? "Smart Auto-Follow: Вкл" : "Smart Auto-Follow: Выкл"}
             className={`flex h-5 items-center gap-0.5 rounded-[2px] border px-1 text-[9.5px] font-semibold ${
               autoFollow
-                ? "border-[var(--bull)]/50 bg-[var(--bull)]/10 text-[var(--bull)]"
-                : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                ? "border-[var(--color-profit)]/50 bg-[var(--color-profit)]/10 text-[var(--color-profit)]"
+                : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
             }`}
           >
             {autoFollow ? <Lock className="size-2.5" /> : <Unlock className="size-2.5" />}
@@ -711,8 +711,8 @@ export const ChartCell = memo(function ChartCell({
             title="Наложить Зоны MT5 (Fair / Buy / Sell)"
             className={`flex h-5 items-center gap-0.5 rounded-[2px] border px-1 text-[9.5px] font-semibold ${
               cell.showMt5Zones
-                ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-                : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                ? "border-[var(--color-primary)] bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
+                : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Layers className="size-2.5" />
@@ -724,7 +724,7 @@ export const ChartCell = memo(function ChartCell({
             type="button"
             onClick={(e) => void handleQuickAlert(e)}
             title="Быстрый ценовой алерт"
-            className="rounded-[2px] p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--accent-amber)]"
+            className="rounded-[2px] p-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--color-warning)]"
           >
             <BellPlus className="size-3" />
           </button>
@@ -737,7 +737,7 @@ export const ChartCell = memo(function ChartCell({
               onToggleMaximize();
             }}
             title={isMaximized ? "Свернуть в сетку" : "Развернуть на весь экран"}
-            className="rounded-[2px] p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+            className="rounded-[2px] p-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
           >
             {isMaximized ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
           </button>
@@ -750,7 +750,7 @@ export const ChartCell = memo(function ChartCell({
                 onClose();
               }}
               title="Закрыть окно"
-              className="rounded-[2px] p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--bear)]"
+              className="rounded-[2px] p-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--color-loss)]"
             >
               <X className="size-3" />
             </button>
@@ -760,37 +760,37 @@ export const ChartCell = memo(function ChartCell({
 
       {/* KLineChart Canvas Area */}
       <div
-        className={`relative min-h-0 flex-1 bg-[var(--bg-panel)] ${replayActive && replayPickingStart ? "cursor-crosshair" : ""}`}
+        className={`relative min-h-0 flex-1 bg-[var(--bg-surface)] ${replayActive && replayPickingStart ? "cursor-crosshair" : ""}`}
         onClick={handleChartClick}
       >
         <div ref={containerRef} className="h-full w-full" />
         {loading && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col bg-[var(--bg-panel)] p-1.5">
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col bg-[var(--bg-surface)] p-1.5">
             <ChartSkeleton height="100%" className="border-0" />
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)]">
+              <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)]">
                 Загружаем свечи…
               </span>
             </div>
           </div>
         )}
         {!loading && (historyStatus === "empty" || historyStatus === "error") && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 bg-[var(--bg-panel)] px-4 text-center">
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 bg-[var(--bg-surface)] px-4 text-center">
             <span className="font-mono text-[12px] font-semibold text-[var(--text-primary)]">
               {historyStatus === "error" ? "Источник истории недоступен" : "Нет баров за период"}
             </span>
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+            <span className="font-mono text-[11px] text-[var(--text-secondary)]">
               {cell.symbol} · {cell.timeframe}
             </span>
           </div>
         )}
         {syncCrossTs && (
-          <div className="pointer-events-none absolute top-1.5 right-14 rounded-[2px] border border-[var(--accent-blue)]/40 bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--accent-blue)] tabular-nums">
+          <div className="pointer-events-none absolute top-1.5 right-14 rounded-[2px] border border-[var(--color-primary)]/40 bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--color-primary)] tabular-nums">
             SYNC {new Date(syncCrossTs).toISOString().slice(5, 16).replace("T", " ")} UTC
           </div>
         )}
         {replayActive && replayPickingStart && (
-          <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-[4px] border border-[var(--accent-amber)] bg-[var(--bg-panel)] px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[var(--accent-amber)]">
+          <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-[4px] border border-[var(--color-warning)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[var(--color-warning)]">
             Кликните на свечу, чтобы поставить стартовую линию Bar Replay
           </div>
         )}

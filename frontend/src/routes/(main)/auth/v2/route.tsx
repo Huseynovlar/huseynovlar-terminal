@@ -10,7 +10,7 @@ export const Route = createFileRoute("/(main)/auth/v2")({
  */
 function Layout() {
   return (
-    <main className="relative flex min-h-dvh w-full items-center justify-center bg-[var(--bg-canvas)] p-4">
+    <main className="relative flex min-h-dvh w-full items-center justify-center bg-[var(--bg-workspace)] p-4">
       <Outlet />
     </main>
   );

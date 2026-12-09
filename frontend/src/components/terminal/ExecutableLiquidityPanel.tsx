@@ -223,10 +223,10 @@ export function ExecutableLiquidityPanel({ symbol }: { symbol: string }) {
   return (
     <div className="space-y-2 p-1.5 text-[12px]">
       {/* Header & KPI bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5">
         <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums">
           <span className="inline-flex items-center gap-1.5 font-sans font-semibold text-[var(--text-primary)]">
-            <Activity className="size-3.5 text-[var(--accent-blue)]" />
+            <Activity className="size-3.5 text-[var(--color-primary)]" />
             Исполнимая ликвидность ({symbol})
           </span>
           <span className="text-[11.5px] text-[var(--text-secondary)]">
@@ -238,14 +238,14 @@ export function ExecutableLiquidityPanel({ symbol }: { symbol: string }) {
             </strong>
             {data?.current_spread_percentile !== null && data?.current_spread_percentile !== undefined ? (
               <span
-                className="ml-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-px text-[10.5px]"
+                className="ml-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-px text-[10.5px]"
                 style={{
                   color:
                     data.current_spread_percentile >= 80
-                      ? "var(--bear)"
+                      ? "var(--color-loss)"
                       : data.current_spread_percentile <= 35
-                        ? "var(--bull)"
-                        : "var(--accent-amber)",
+                        ? "var(--color-profit)"
+                        : "var(--color-warning)",
                 }}
               >
                 p{data.current_spread_percentile.toFixed(0)}
@@ -262,7 +262,7 @@ export function ExecutableLiquidityPanel({ symbol }: { symbol: string }) {
               {(data?.tick_count ?? 0).toLocaleString("ru-RU")}
             </strong>
           </span>
-          <span className="text-[11.5px] text-[var(--text-muted)]">
+          <span className="text-[11.5px] text-[var(--text-secondary)]">
             Устаревших (&gt;5с): {data?.overall_stale_pct ?? 0}%
           </span>
         </div>
@@ -288,33 +288,33 @@ export function ExecutableLiquidityPanel({ symbol }: { symbol: string }) {
       </div>
 
       {!data || data.tick_count === 0 ? (
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6 text-center text-[12px] text-[var(--text-muted)]">
+        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-[12px] text-[var(--text-secondary)]">
           Нет накопленных Bid/Ask тиков для {symbol}. Дождитесь тиков от mt5-market-feeder или загрузите бесплатный ZIP Exness Bid/Ask.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-2 xl:grid-cols-12">
           {/* 5-min DST Spread Chart */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 xl:col-span-6">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 xl:col-span-6">
             <div className="mb-1 flex items-center justify-between text-[11px]">
-              <span className="font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <span className="font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 5-мин профиль спреда (London / NY с учётом DST)
               </span>
-              <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+              <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">
                 p50: {data.overall_p50_pts ?? "—"} · p90: {data.overall_p90_pts ?? "—"} pts
               </span>
             </div>
             <div ref={chartRef} className="h-[190px] w-full" />
-            <div className="mt-1 text-[10.5px] text-[var(--text-muted)]">{data.volume_disclaimer}</div>
+            <div className="mt-1 text-[10.5px] text-[var(--text-secondary)]">{data.volume_disclaimer}</div>
           </div>
 
           {/* Executable Horizons 5s / 1m / 5m */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 xl:col-span-4">
-            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 xl:col-span-4">
+            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Исполнимый результат (реальные Bid/Ask тики)
             </div>
             <table className="w-full text-[11.5px]">
               <thead>
-                <tr className="border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-muted)]">
+                <tr className="border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-secondary)]">
                   <th className="py-1 text-left">Горизонт</th>
                   <th className="py-1 text-right">BUY p50 (bps)</th>
                   <th className="py-1 text-right">SELL p50 (bps)</th>
@@ -330,10 +330,10 @@ export function ExecutableLiquidityPanel({ symbol }: { symbol: string }) {
                       style={{
                         color:
                           h.buy_p50_bps === null
-                            ? "var(--text-muted)"
+                            ? "var(--text-secondary)"
                             : h.buy_p50_bps >= 0
-                              ? "var(--bull)"
-                              : "var(--bear)",
+                              ? "var(--color-profit)"
+                              : "var(--color-loss)",
                       }}
                     >
                       {h.buy_p50_bps !== null ? `${h.buy_p50_bps >= 0 ? "+" : ""}${h.buy_p50_bps.toFixed(2)}` : "—"}
@@ -343,29 +343,29 @@ export function ExecutableLiquidityPanel({ symbol }: { symbol: string }) {
                       style={{
                         color:
                           h.sell_p50_bps === null
-                            ? "var(--text-muted)"
+                            ? "var(--text-secondary)"
                             : h.sell_p50_bps >= 0
-                              ? "var(--bull)"
-                              : "var(--bear)",
+                              ? "var(--color-profit)"
+                              : "var(--color-loss)",
                       }}
                     >
                       {h.sell_p50_bps !== null ? `${h.sell_p50_bps >= 0 ? "+" : ""}${h.sell_p50_bps.toFixed(2)}` : "—"}
                     </td>
-                    <td className="py-1.5 text-right text-[var(--text-muted)]">{h.samples}</td>
+                    <td className="py-1.5 text-right text-[var(--text-secondary)]">{h.samples}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <div className="mt-2 text-[10.5px] text-[var(--text-muted)]">
+            <div className="mt-2 text-[10.5px] text-[var(--text-secondary)]">
               BUY = Bid(t+h) − Ask(t) · SELL = Bid(t) − Ask(t+h)
             </div>
           </div>
 
           {/* Compact TPO mid-price profile */}
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2 xl:col-span-2">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 xl:col-span-2">
             <div className="mb-1 flex items-center justify-between text-[11px]">
-              <span className="font-semibold uppercase tracking-wider text-[var(--text-muted)]">TPO Mid</span>
-              <span className="font-mono text-[10.5px] text-[var(--accent-amber)] tabular-nums">
+              <span className="font-semibold uppercase tracking-wider text-[var(--text-secondary)]">TPO Mid</span>
+              <span className="font-mono text-[10.5px] text-[var(--color-warning)] tabular-nums">
                 POC {data.tpo_poc ?? "—"}
               </span>
             </div>
@@ -375,15 +375,15 @@ export function ExecutableLiquidityPanel({ symbol }: { symbol: string }) {
                 .slice(0, 16)
                 .map((bin, idx) => (
                   <div key={idx} className="flex items-center gap-1.5">
-                    <span className="w-14 shrink-0 text-right text-[var(--text-muted)]">
+                    <span className="w-14 shrink-0 text-right text-[var(--text-secondary)]">
                       {bin.price_mid.toFixed(2)}
                     </span>
-                    <div className="h-2.5 flex-1 overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+                    <div className="h-2.5 flex-1 overflow-hidden rounded-[2px] bg-[var(--bg-toolbar)]">
                       <div
                         className="h-full"
                         style={{
                           width: `${Math.min(100, Math.max(2, bin.share_pct * 3))}%`,
-                          backgroundColor: bin.is_poc ? "var(--accent-amber)" : "var(--accent-blue)",
+                          backgroundColor: bin.is_poc ? "var(--color-warning)" : "var(--color-primary)",
                         }}
                       />
                     </div>

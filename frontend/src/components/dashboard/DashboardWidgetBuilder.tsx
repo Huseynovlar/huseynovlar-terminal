@@ -661,7 +661,7 @@ export function DashboardEditToolbar({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {presets.length > 0 ? (
             <div className="flex items-center gap-1">
@@ -682,8 +682,8 @@ export function DashboardEditToolbar({
                       onClick={() => onActivatePreset(p.id)}
                       className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors ${
                         p.id === activePresetId
-                          ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                          ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       {displayName}
@@ -698,7 +698,7 @@ export function DashboardEditToolbar({
               <button
                 type="button"
                 onClick={() => setCatalogOpen(true)}
-                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white"
+                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white"
               >
                 <Plus className="size-3.5" />
                 Добавить виджет
@@ -706,14 +706,14 @@ export function DashboardEditToolbar({
               <button
                 type="button"
                 onClick={() => setPresetModalOpen(true)}
-                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
               >
                 + Новый пресет
               </button>
               <button
                 type="button"
                 onClick={onReset}
-                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
               >
                 <RotateCcw className="size-3.5" />
                 Сбросить
@@ -727,7 +727,7 @@ export function DashboardEditToolbar({
             <button
               type="button"
               onClick={onRestoreUndo}
-              className="ht-feed-enter inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-amber)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--accent-amber)]"
+              className="ht-feed-enter inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-warning)] bg-[var(--bg-toolbar)] px-3 text-[12px] font-medium text-[var(--color-warning)]"
             >
               <Undo2 className="size-3.5" />
               Отменить удаление (⌘Z)
@@ -739,14 +739,14 @@ export function DashboardEditToolbar({
               <button
                 type="button"
                 onClick={onCancel}
-                className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                className="ht-pressable h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
               >
                 Отмена
               </button>
               <button
                 type="button"
                 onClick={onSave}
-                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--bull)] bg-[var(--bull)] px-3 text-[12px] font-medium text-white"
+                className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--color-profit)] bg-[var(--color-profit)] px-3 text-[12px] font-medium text-white"
               >
                 <Check className="size-3.5" />
                 Сохранить
@@ -756,7 +756,7 @@ export function DashboardEditToolbar({
             <button
               type="button"
               onClick={onEnterEdit}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
             >
               <SlidersHorizontal className="size-3.5" />
               Настроить
@@ -775,8 +775,8 @@ export function DashboardEditToolbar({
       >
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex min-w-[200px] flex-1 items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5">
-              <Search className="size-3.5 text-[var(--text-muted)]" />
+            <div className="flex min-w-[200px] flex-1 items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+              <Search className="size-3.5 text-[var(--text-secondary)]" />
               <input
                 type="text"
                 value={catalogSearch}
@@ -796,10 +796,10 @@ export function DashboardEditToolbar({
                   key={cat.id}
                   type="button"
                   onClick={() => setCatalogCat(cat.id as "all" | WidgetCategory)}
-                  className={`h-7 rounded-[4px] border px-2 text-[11px] font-medium ${
+                  className={`h-[var(--control-sm)] rounded-[4px] border px-2 text-[11px] font-medium ${
                     catalogCat === cat.id
-                      ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                      ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                   }`}
                 >
                   {cat.label}
@@ -814,19 +814,19 @@ export function DashboardEditToolbar({
               return (
                 <div
                   key={item.type}
-                  className="flex items-start justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3"
+                  className="flex items-start justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[12px] font-semibold text-[var(--text-primary)]">{item.title}</span>
                       {count > 0 ? (
-                        <span className="rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull-bg)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--bull)]">
+                        <span className="rounded-[2px] border border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--color-profit)]">
                           Добавлено ({count})
                         </span>
                       ) : null}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{item.description}</div>
-                    <div className="mt-1 font-mono text-[10px] text-[var(--text-muted)]">
+                    <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{item.description}</div>
+                    <div className="mt-1 font-mono text-[10px] text-[var(--text-secondary)]">
                       Ширина: {item.defaultW}/12
                     </div>
                   </div>
@@ -836,7 +836,7 @@ export function DashboardEditToolbar({
                       onAddWidget(item);
                       setCatalogOpen(false);
                     }}
-                    className="ht-pressable shrink-0 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 py-1 text-[11px] font-medium text-white"
+                    className="ht-pressable shrink-0 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 py-1 text-[11px] font-medium text-white"
                   >
                     + Добавить
                   </button>
@@ -858,7 +858,7 @@ export function DashboardEditToolbar({
             <button
               type="button"
               onClick={() => setPresetModalOpen(false)}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px]"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px]"
             >
               Отмена
             </button>
@@ -871,7 +871,7 @@ export function DashboardEditToolbar({
                   setPresetModalOpen(false);
                 });
               }}
-              className="h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white disabled:opacity-45"
+              className="h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white disabled:opacity-45"
             >
               Создать
             </button>
@@ -883,7 +883,7 @@ export function DashboardEditToolbar({
           value={presetName}
           onChange={(e) => setPresetName(e.target.value)}
           placeholder="Например: Скальпинг XAU/USTEC"
-          className="h-8 w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-input)] px-2.5 text-[12px] outline-none focus:border-[var(--accent-blue)]"
+          className="h-8 w-full rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] px-2.5 text-[12px] outline-none focus:border-[var(--color-primary)]"
         />
       </TerminalModal>
     </>
@@ -970,8 +970,8 @@ export function EditableWidgetFrame({
 
   return (
     <>
-      <div className="flex h-full flex-col rounded-[4px] border border-dashed border-[var(--accent-blue)] bg-[var(--bg-panel)]">
-        <div className="flex items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px]">
+      <div className="flex h-full flex-col rounded-[4px] border border-dashed border-[var(--color-primary)] bg-[var(--bg-surface)]">
+        <div className="flex items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-1 text-[10px]">
           <div className="flex min-w-0 items-center gap-1 text-[var(--text-secondary)]">
             <GripVertical className="size-3 shrink-0" />
             <span className="truncate font-semibold">{widget.config.customTitle || meta?.title || widget.widget_type}</span>
@@ -995,7 +995,7 @@ export function EditableWidgetFrame({
               type="button"
               disabled={isFirst}
               onClick={() => onMove(-1)}
-              className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] disabled:opacity-30"
+              className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] disabled:opacity-30"
               title="Выше"
             >
               <ArrowUp className="size-3" />
@@ -1004,7 +1004,7 @@ export function EditableWidgetFrame({
               type="button"
               disabled={isLast}
               onClick={() => onMove(1)}
-              className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] disabled:opacity-30"
+              className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] disabled:opacity-30"
               title="Ниже"
             >
               <ArrowDown className="size-3" />
@@ -1012,7 +1012,7 @@ export function EditableWidgetFrame({
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+              className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
               title="Настройки виджета"
             >
               <Settings className="size-3" />
@@ -1020,7 +1020,7 @@ export function EditableWidgetFrame({
             <button
               type="button"
               onClick={onRemove}
-              className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] text-[var(--bear)]"
+              className="inline-flex size-6 items-center justify-center rounded-[4px] border border-[var(--color-loss)]/50 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
               title="Удалить виджет"
             >
               <X className="size-3" />
@@ -1040,7 +1040,7 @@ export function EditableWidgetFrame({
             <button
               type="button"
               onClick={() => setSettingsOpen(false)}
-              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 text-[12px]"
+              className="h-8 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px]"
             >
               Отмена
             </button>
@@ -1050,7 +1050,7 @@ export function EditableWidgetFrame({
                 onUpdateConfig({ ...widget.config, symbol: symbolDraft.toUpperCase(), customTitle: titleDraft.trim() });
                 setSettingsOpen(false);
               }}
-              className="h-8 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white"
+              className="h-8 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-white"
             >
               Применить
             </button>
@@ -1059,7 +1059,7 @@ export function EditableWidgetFrame({
       >
         <div className="space-y-3 text-[12px]">
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+            <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
               Заголовок виджета
             </label>
             <input
@@ -1067,12 +1067,12 @@ export function EditableWidgetFrame({
               value={titleDraft}
               onChange={(e) => setTitleDraft(e.target.value)}
               placeholder={meta?.title}
-              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-[12px]"
+              className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px]"
             />
           </div>
           {meta?.supportsSymbol ? (
             <div>
-              <label className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+              <label className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                 <AssetIcon symbol={symbolDraft} size={14} />
                 <span>Актив / Тикер (поиск по каталогу)</span>
               </label>

@@ -81,7 +81,7 @@ export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
         accessor: (m) => m.category,
         sortable: true,
         render: (m) => (
-          <span className="inline-block rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+          <span className="inline-block rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
             {m.category}
           </span>
         ),
@@ -94,14 +94,14 @@ export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
         accessor: (m) => m.yes_prob_pct,
         sortable: true,
         render: (m) => {
-          const barColor = m.yes_prob_pct >= 55 ? "var(--bull)" : "var(--accent-blue)";
+          const barColor = m.yes_prob_pct >= 55 ? "var(--color-profit)" : "var(--color-primary)";
           return (
             <div className="ml-auto w-[130px] font-mono tabular-nums">
               <div className="flex items-center justify-between text-[10.5px] font-semibold">
                 <span style={{ color: barColor }}>{m.yes_prob_pct.toFixed(1)}%</span>
-                <span className="text-[9.5px] text-[var(--text-muted)]">NO {(100 - m.yes_prob_pct).toFixed(1)}%</span>
+                <span className="text-[9.5px] text-[var(--text-secondary)]">NO {(100 - m.yes_prob_pct).toFixed(1)}%</span>
               </div>
-              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-canvas)]">
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-workspace)]">
                 <div
                   className="ht-bar-fill h-full rounded-[2px]"
                   style={{
@@ -124,7 +124,7 @@ export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
         render: (m) => {
           const d = m.delta_period_pct ?? m.delta_24h_pct;
           return (
-            <span className="font-semibold" style={{ color: d >= 0 ? "var(--bull)" : "var(--bear)" }}>
+            <span className="font-semibold" style={{ color: d >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
               {d >= 0 ? "+" : ""}
               {d.toFixed(1)}%
             </span>
@@ -147,7 +147,7 @@ export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
         mono: true,
         accessor: (m) => m.end_date,
         sortable: true,
-        render: (m) => <span className="text-[var(--text-muted)]">{m.end_date}</span>,
+        render: (m) => <span className="text-[var(--text-secondary)]">{m.end_date}</span>,
       },
     ],
     [horizon],
@@ -156,7 +156,7 @@ export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
   return (
     <div className={`grid grid-cols-1 gap-3 ${selected ? "lg:grid-cols-12 items-start" : ""}`}>
       <section
-        className={`min-w-0 w-full overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
+        className={`min-w-0 w-full overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
           selected ? "lg:col-span-8" : ""
         }`}
       >
@@ -164,7 +164,7 @@ export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
           <h3 className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
             Вероятности макро-событий (Polymarket CLOB)
           </h3>
-          <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+          <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
             Период: {periodLabel} · {data?.items?.length ? `${data.items.length} рынков` : "CLOB"}
           </span>
         </div>
@@ -180,7 +180,7 @@ export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
           searchPlaceholder="Поиск макро-рынка Polymarket..."
           emptyText="Нет доступных рынков предсказаний"
           onRowClick={(m) => setSelected(m)}
-          rowClassName={(m) => (selected?.id === m.id ? "bg-[var(--bg-elevated)]" : "")}
+          rowClassName={(m) => (selected?.id === m.id ? "bg-[var(--bg-toolbar)]" : "")}
         />
       </section>
 
@@ -198,7 +198,7 @@ export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
               href={selected.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+              className="ht-pressable inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
             >
               <span>Открыть на Polymarket</span>
               <ExternalLink className="size-3.5" />
@@ -210,68 +210,68 @@ export function PolymarketMacroCard({ horizon = "5Y" }: { horizon?: string }) {
             const noProb = Math.max(0, 100 - selected.yes_prob_pct);
             return (
               <div className="space-y-3 text-[11.5px]">
-                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
                   <div className="mb-1 flex items-center justify-between font-mono text-[12px] font-bold tabular-nums">
-                    <span className="text-[var(--bull)]">YES {selected.yes_prob_pct.toFixed(1)}%</span>
-                    <span className="text-[var(--bear)]">NO {noProb.toFixed(1)}%</span>
+                    <span className="text-[var(--color-profit)]">YES {selected.yes_prob_pct.toFixed(1)}%</span>
+                    <span className="text-[var(--color-loss)]">NO {noProb.toFixed(1)}%</span>
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-elevated)]">
+                  <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[var(--bg-toolbar)]">
                     <div
-                      className="ht-bar-fill h-full rounded-[2px] bg-[var(--bull)]"
+                      className="ht-bar-fill h-full rounded-[2px] bg-[var(--color-profit)]"
                       style={{ width: `${Math.min(100, Math.max(2, selected.yes_prob_pct))}%` }}
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                    <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Динамика ({horizon})</div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                    <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Динамика ({horizon})</div>
                     <div
                       className="mt-0.5 text-[13px] font-bold"
-                      style={{ color: delta >= 0 ? "var(--bull)" : "var(--bear)" }}
+                      style={{ color: delta >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                     >
                       {delta >= 0 ? "+" : ""}
                       {delta.toFixed(1)}%
                     </div>
                   </div>
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                    <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Объём ({horizon})</div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                    <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Объём ({horizon})</div>
                     <div className="mt-0.5 text-[13px] font-bold text-[var(--text-primary)]">
                       {fmtUsdCompact(selected.volume_usd)}
                     </div>
                   </div>
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                    <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Ликвидность</div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                    <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Ликвидность</div>
                     <div className="mt-0.5 text-[12px] font-semibold text-[var(--text-primary)]">
                       {fmtUsdCompact(selected.liquidity_usd)}
                     </div>
                   </div>
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                    <div className="font-sans text-[10px] uppercase text-[var(--text-muted)]">Всего объём</div>
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
+                    <div className="font-sans text-[10px] uppercase text-[var(--text-secondary)]">Всего объём</div>
                     <div className="mt-0.5 text-[12px] font-semibold text-[var(--text-secondary)]">
                       {fmtUsdCompact(selected.total_volume_usd ?? selected.volume_usd)}
                     </div>
                   </div>
                 </div>
 
-                <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                <div className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 text-[11px]">
                   <div className="flex justify-between gap-2">
-                    <span className="text-[var(--text-muted)]">Категория</span>
+                    <span className="text-[var(--text-secondary)]">Категория</span>
                     <span className="font-medium text-[var(--text-primary)]">{selected.category}</span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-[var(--text-muted)]">Дата разрешения</span>
+                    <span className="text-[var(--text-secondary)]">Дата разрешения</span>
                     <span className="font-mono text-[var(--text-primary)] tabular-nums">{selected.end_date}</span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-[var(--text-muted)]">Горизонт фильтра</span>
-                    <span className="font-mono text-[var(--accent-blue)]">{periodLabel}</span>
+                    <span className="text-[var(--text-secondary)]">Горизонт фильтра</span>
+                    <span className="font-mono text-[var(--color-primary)]">{periodLabel}</span>
                   </div>
                 </div>
 
                 {selected.description ? (
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
-                    <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5">
+                    <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                       Описание рынка
                     </div>
                     <p className="leading-relaxed text-[var(--text-secondary)]">{selected.description}</p>

@@ -676,9 +676,9 @@ export function DesktopRuntimeBridge({
   if (!dragOverlay) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-[9995] flex items-center justify-center bg-[var(--bg-canvas)]/90 p-6">
-      <div className="flex flex-col items-center gap-2 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-panel)] px-8 py-6 text-center">
-        <Upload className="size-7 text-[var(--accent-blue)]" />
+    <div className="pointer-events-none fixed inset-0 z-[9995] flex items-center justify-center bg-[var(--bg-workspace)]/90 p-6">
+      <div className="flex flex-col items-center gap-2 rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-surface)] px-8 py-6 text-center">
+        <Upload className="size-7 text-[var(--color-primary)]" />
         <div className="text-[14px] font-semibold text-[var(--text-primary)]">
           Отпустите файл для импорта (.csv / .set)
         </div>

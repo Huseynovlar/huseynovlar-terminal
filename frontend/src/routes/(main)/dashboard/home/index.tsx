@@ -497,38 +497,38 @@ function HomeCommandCenterPage() {
                   return kpis ? (
                     <div className="grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 lg:grid-cols-6">
                       {/* 1. Баланс портфеля */}
-                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                           Баланс портфеля
                         </span>
                         <div className="flex items-baseline justify-between gap-2 tabular-nums">
                           <span className="font-mono text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
                             {privacyMode ? "••••••" : formatUsd(kpis.total_balance_usd)}
                           </span>
-                          <span className="truncate text-[10px] text-[var(--text-muted)]">
+                          <span className="truncate text-[10px] text-[var(--text-secondary)]">
                             {kpis.connected_accounts_count}/{kpis.accounts_count} счетов
                           </span>
                         </div>
                       </div>
 
                       {/* 2. Эквити (Live) */}
-                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                           Эквити (Live)
                         </span>
                         <div className="flex items-baseline justify-between gap-2 tabular-nums">
                           <span className="font-mono text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
                             {privacyMode ? "••••••" : formatUsd(kpis.total_equity_usd)}
                           </span>
-                          <span className="truncate text-[10px] text-[var(--text-muted)]">
+                          <span className="truncate text-[10px] text-[var(--text-secondary)]">
                             {kpis.open_positions_count} откр. поз.
                           </span>
                         </div>
                       </div>
 
                       {/* 3. Плавающий PnL */}
-                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                           Плавающий PnL
                         </span>
                         <div className="flex items-baseline justify-between gap-2 tabular-nums">
@@ -537,9 +537,9 @@ function HomeCommandCenterPage() {
                             style={{
                               color:
                                 kpis.total_floating_pnl_usd > 0
-                                  ? "var(--bull)"
+                                  ? "var(--color-profit)"
                                   : kpis.total_floating_pnl_usd < 0
-                                    ? "var(--bear)"
+                                    ? "var(--color-loss)"
                                     : "var(--text-primary)",
                             }}
                           >
@@ -549,8 +549,8 @@ function HomeCommandCenterPage() {
                       </div>
 
                       {/* 4. PnL сегодня / 7 дней */}
-                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                           PnL сегодня / 7Д
                         </span>
                         <div className="flex items-baseline justify-between gap-2 tabular-nums">
@@ -559,19 +559,19 @@ function HomeCommandCenterPage() {
                             style={{
                               color:
                                 kpis.today_pnl_usd > 0
-                                  ? "var(--bull)"
+                                  ? "var(--color-profit)"
                                   : kpis.today_pnl_usd < 0
-                                    ? "var(--bear)"
+                                    ? "var(--color-loss)"
                                     : "var(--text-primary)",
                             }}
                           >
                             {privacyMode ? "••••" : formatSignedUsd(kpis.today_pnl_usd)}
                           </span>
-                          <span className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                          <span className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
                             7Д:{" "}
                             <span
                               style={{
-                                color: kpis.week_pnl_usd >= 0 ? "var(--bull)" : "var(--bear)",
+                                color: kpis.week_pnl_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)",
                               }}
                             >
                               {privacyMode ? "••" : formatSignedUsd(kpis.week_pnl_usd)}
@@ -581,15 +581,15 @@ function HomeCommandCenterPage() {
                       </div>
 
                       {/* 5. Винрейт / PF (30д) */}
-                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
-                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-surface)] px-3">
+                        <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                           Винрейт / PF (30д)
                         </span>
                         <div className="flex items-baseline justify-between gap-2 tabular-nums">
                           <span className="font-mono text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
                             {kpis.win_rate_30d_pct.toFixed(1)}%
                           </span>
-                          <span className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                          <span className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
                             PF {kpis.profit_factor_30d.toFixed(2)} · Exp{" "}
                             {privacyMode ? "••" : formatSignedUsd(kpis.expectancy_30d_usd)}
                           </span>
@@ -597,14 +597,14 @@ function HomeCommandCenterPage() {
                       </div>
 
                       {/* 6. Торговые роботы */}
-                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-panel)] px-3">
+                      <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-surface)] px-3">
                         <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                          <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                             Торговые роботы
                           </span>
                           <Link
                             to="/dashboard/robots"
-                            className="text-[10px] font-medium text-[var(--accent-blue)] hover:underline"
+                            className="text-[10px] font-medium text-[var(--color-primary)] hover:underline"
                           >
                             Роботы →
                           </Link>
@@ -612,14 +612,14 @@ function HomeCommandCenterPage() {
                         <div className="flex items-baseline justify-between gap-2 tabular-nums">
                           <span className="font-mono text-[16px] font-semibold leading-tight text-[var(--text-primary)]">
                             {kpis.active_robots_count}{" "}
-                            <span className="font-sans text-[11px] font-normal text-[var(--text-muted)]">акт.</span>
+                            <span className="font-sans text-[11px] font-normal text-[var(--text-secondary)]">акт.</span>
                           </span>
                           {liveStaleRobotsCount > 0 ? (
-                            <span className="rounded-[3px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[var(--bear)]">
+                            <span className="rounded-[3px] border border-[var(--color-loss)]/40 bg-[var(--color-loss)]/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[var(--color-loss)]">
                               Задержка {liveStaleRobotsCount}
                             </span>
                           ) : (
-                            <span className="text-[10px] font-medium text-[var(--bull)]">● OK</span>
+                            <span className="text-[10px] font-medium text-[var(--color-profit)]">● OK</span>
                           )}
                         </div>
                       </div>
@@ -655,14 +655,14 @@ function HomeCommandCenterPage() {
                     return out;
                   })();
                   return (
-                    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+                    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-1.5">
                         <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                           {w.config.customTitle || "Макро-события (Топ-3)"}
                         </span>
                         <Link
                           to="/calendars"
-                          className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
+                          className="text-[11px] font-medium text-[var(--color-primary)] hover:underline"
                         >
                           Календарь →
                         </Link>
@@ -691,19 +691,19 @@ function HomeCommandCenterPage() {
                                   <span
                                     className="h-7 w-[3px] shrink-0 rounded-[1px]"
                                     style={{
-                                      backgroundColor: isHigh ? "var(--bear)" : "var(--accent-amber)",
+                                      backgroundColor: isHigh ? "var(--color-loss)" : "var(--color-warning)",
                                     }}
                                   />
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-1.5">
-                                      <span className="rounded-[2px] bg-[var(--bg-elevated)] px-1 font-mono text-[9.5px] font-semibold uppercase text-[var(--text-secondary)]">
+                                      <span className="rounded-[2px] bg-[var(--bg-toolbar)] px-1 font-mono text-[9.5px] font-semibold uppercase text-[var(--text-secondary)]">
                                         {flag}
                                       </span>
                                       <span className="truncate font-medium text-[var(--text-primary)]">
                                         {stripHtmlSafe(ev.title)}
                                       </span>
                                     </div>
-                                    <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                                    <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
                                       <span>{evTimeLabel}</span>
                                       <span className="font-sans text-[10px]">{sourceLabel}</span>
                                       <span>F: {ev.forecast || "—"}</span>
@@ -718,7 +718,7 @@ function HomeCommandCenterPage() {
                                 </div>
 
                                 <div className="shrink-0 text-right font-mono tabular-nums">
-                                  <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-amber)]">
+                                  <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-warning)]">
                                     T-{formatCountdown(ev.event_time, now)}
                                   </div>
                                 </div>
@@ -726,7 +726,7 @@ function HomeCommandCenterPage() {
                             );
                           })
                         ) : (
-                          <div className="flex flex-1 items-center justify-center px-3 py-4 text-[11px] text-[var(--text-muted)]">
+                          <div className="flex flex-1 items-center justify-center px-3 py-4 text-[11px] text-[var(--text-secondary)]">
                             Нет ближайших макро-событий
                           </div>
                         )}
@@ -737,14 +737,14 @@ function HomeCommandCenterPage() {
 
                 case "accounts_pulse":
                   return (
-                    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+                    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
                         <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                           {w.config.customTitle || "Пульс счетов MT5 и Роботов"}
                         </span>
                         <Link
                           to="/dashboard/accounts"
-                          className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
+                          className="text-[11px] font-medium text-[var(--color-primary)] hover:underline"
                         >
                           Счета →
                         </Link>
@@ -765,15 +765,15 @@ function HomeCommandCenterPage() {
                                       className="h-2 w-2 shrink-0 rounded-full"
                                       style={{
                                         backgroundColor: acc.terminal_connected
-                                          ? "var(--bull)"
-                                          : "var(--text-muted)",
+                                          ? "var(--color-profit)"
+                                          : "var(--text-secondary)",
                                       }}
                                     />
                                     <span className="truncate text-[12px] font-semibold text-[var(--text-primary)]">
                                       {acc.name}
                                     </span>
                                     {isCent && (
-                                      <span className="shrink-0 rounded-[3px] border border-[var(--accent-blue)]/40 bg-[var(--accent-blue)]/10 px-1 py-0.2 text-[9px] font-semibold text-[var(--accent-blue)]">
+                                      <span className="shrink-0 rounded-[3px] border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 px-1 py-0.2 text-[9px] font-semibold text-[var(--color-primary)]">
                                         USC → USD
                                       </span>
                                     )}
@@ -788,10 +788,10 @@ function HomeCommandCenterPage() {
                                       style={{
                                         color:
                                           acc.floating_pnl_usd > 0
-                                            ? "var(--bull)"
+                                            ? "var(--color-profit)"
                                             : acc.floating_pnl_usd < 0
-                                              ? "var(--bear)"
-                                              : "var(--text-muted)",
+                                              ? "var(--color-loss)"
+                                              : "var(--text-secondary)",
                                       }}
                                     >
                                       {privacyMode ? "••" : formatSignedUsd(acc.floating_pnl_usd)}
@@ -799,7 +799,7 @@ function HomeCommandCenterPage() {
                                   </div>
                                 </div>
 
-                                <div className="mt-0.5 flex items-center justify-between font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                                <div className="mt-0.5 flex items-center justify-between font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
                                   <span>MT5 #{acc.mt5_login}</span>
                                   <span>
                                     Eq {privacyMode ? "••••" : formatUsd(acc.equity_usd)} · {accAge.label}
@@ -826,18 +826,18 @@ function HomeCommandCenterPage() {
                                             <span className="truncate font-medium text-[var(--text-secondary)]">
                                               {r.name}
                                             </span>
-                                            <span className="rounded-[2px] bg-[var(--bg-canvas)] px-1 font-mono text-[10px] text-[var(--text-muted)]">
+                                            <span className="rounded-[2px] bg-[var(--bg-workspace)] px-1 font-mono text-[10px] text-[var(--text-secondary)]">
                                               {r.symbol}
                                             </span>
                                           </div>
 
                                           <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] tabular-nums">
                                             {isStale ? (
-                                              <span className="rounded-[3px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1.5 py-0.5 font-semibold text-[var(--bear)]">
+                                              <span className="rounded-[3px] border border-[var(--color-loss)]/40 bg-[var(--color-loss)]/15 px-1.5 py-0.5 font-semibold text-[var(--color-loss)]">
                                                 Офлайн · {age.label}
                                               </span>
                                             ) : (
-                                              <span className="rounded-[3px] border border-[var(--bull)]/30 bg-[var(--bull)]/10 px-1.5 py-0.5 font-medium text-[var(--bull)]">
+                                              <span className="rounded-[3px] border border-[var(--color-profit)]/30 bg-[var(--color-profit)]/10 px-1.5 py-0.5 font-medium text-[var(--color-profit)]">
                                                 {r.live_status === "RUNNING" ? "Работает" : "Остановлен"} · {age.label}
                                               </span>
                                             )}
@@ -851,7 +851,7 @@ function HomeCommandCenterPage() {
                             );
                           })
                         ) : (
-                          <div className="flex h-full items-center justify-center px-3 py-8 text-[11px] text-[var(--text-muted)]">
+                          <div className="flex h-full items-center justify-center px-3 py-8 text-[11px] text-[var(--text-secondary)]">
                             Нет подключённых MT5 счетов
                           </div>
                         )}
@@ -870,7 +870,7 @@ function HomeCommandCenterPage() {
 
                 case "breaking_news":
                   return (
-                    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+                    <div className="flex h-full flex-col rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
                         <div className="flex items-center gap-2">
                           <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
@@ -880,13 +880,13 @@ function HomeCommandCenterPage() {
                             className="size-1.5 rounded-full"
                             title={newsWsConnected ? "Поток новостей активен" : "Подключение к потоку новостей"}
                             style={{
-                              backgroundColor: newsWsConnected ? "var(--bull)" : "var(--text-muted)",
+                              backgroundColor: newsWsConnected ? "var(--color-profit)" : "var(--text-secondary)",
                             }}
                           />
                         </div>
                         <Link
                           to="/dashboard/news"
-                          className="text-[11px] font-medium text-[var(--accent-blue)] hover:underline"
+                          className="text-[11px] font-medium text-[var(--color-primary)] hover:underline"
                         >
                           Лента новостей →
                         </Link>
@@ -904,30 +904,30 @@ function HomeCommandCenterPage() {
                             return (
                               <div
                                 key={n.id}
-                                className="px-3 py-2 transition-colors hover:bg-[var(--bg-elevated)]/40"
+                                className="px-3 py-2 transition-colors hover:bg-[var(--bg-toolbar)]/40"
                               >
                                 <div className="flex items-center justify-between gap-2 text-[10px]">
                                   <div className="flex items-center gap-1.5">
                                     {isHigh && (
-                                      <span className="rounded-[2px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bear)]">
+                                      <span className="rounded-[2px] border border-[var(--color-loss)]/40 bg-[var(--color-loss)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--color-loss)]">
                                         Важно
                                       </span>
                                     )}
                                     {isBull && (
-                                      <span className="rounded-[2px] border border-[var(--bull)]/40 bg-[var(--bull)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bull)]">
+                                      <span className="rounded-[2px] border border-[var(--color-profit)]/40 bg-[var(--color-profit)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--color-profit)]">
                                         Бычий
                                       </span>
                                     )}
                                     {isBear && (
-                                      <span className="rounded-[2px] border border-[var(--bear)]/40 bg-[var(--bear)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--bear)]">
+                                      <span className="rounded-[2px] border border-[var(--color-loss)]/40 bg-[var(--color-loss)]/15 px-1 py-0.2 font-semibold uppercase text-[var(--color-loss)]">
                                         Медвежий
                                       </span>
                                     )}
-                                    <span className="truncate font-medium text-[var(--text-muted)]">
+                                    <span className="truncate font-medium text-[var(--text-secondary)]">
                                       {n.source}
                                     </span>
                                   </div>
-                                  <span className="shrink-0 font-mono tabular-nums text-[var(--text-muted)]">
+                                  <span className="shrink-0 font-mono tabular-nums text-[var(--text-secondary)]">
                                     {age.label} назад
                                   </span>
                                 </div>
@@ -938,7 +938,7 @@ function HomeCommandCenterPage() {
                             );
                           })
                         ) : (
-                          <div className="flex h-full items-center justify-center px-3 py-8 text-[11px] text-[var(--text-muted)]">
+                          <div className="flex h-full items-center justify-center px-3 py-8 text-[11px] text-[var(--text-secondary)]">
                             Ожидание новостей...
                           </div>
                         )}
@@ -1013,10 +1013,10 @@ function HomeCommandCenterPage() {
 
                 case "robots_pulse":
                   return (
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                       <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                         <span>{w.config.customTitle || "Роботы MT5"}</span>
-                        <Link to="/robots" className="text-[10px] text-[var(--accent-blue)] hover:underline">
+                        <Link to="/robots" className="text-[10px] text-[var(--color-primary)] hover:underline">
                           Все роботы →
                         </Link>
                       </div>
@@ -1028,7 +1028,7 @@ function HomeCommandCenterPage() {
 
                 default:
                   return (
-                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-xs text-[var(--text-muted)]">
+                    <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs text-[var(--text-secondary)]">
                       Виджет: {w.config.customTitle || w.widget_type}
                     </div>
                   );

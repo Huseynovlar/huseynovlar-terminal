@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Clock } from "lucide-react";
 
 import { AnimatedNumber } from "@/components/core";
+import { isLiveDataFresh } from "@/design-system";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveSocket } from "@/framework/use-live-socket";
 import { formatTerminalClock } from "@/framework/use-utc-clock";
@@ -16,7 +17,7 @@ import { formatUsd } from "@/lib/format-currency";
  * - Privacy, Sound, Language, and Theme controls live inside User DropMenu.
  */
 export function TerminalHeaderControls() {
-  const { status, rttMs } = useLiveSocket();
+  const { status, rttMs, lastHeartbeatAt } = useLiveSocket();
   const privacyMode = useTerminalStore((s) => s.privacyMode);
   const totalBalanceUsd = useTerminalStore((s) => s.livePortfolio?.total_balance_usd ?? null);
   const totalEquityUsd = useTerminalStore((s) => s.livePortfolio?.total_equity_usd ?? null);
@@ -41,6 +42,12 @@ export function TerminalHeaderControls() {
   };
   const closePopover = () => setPopoverPos(null);
 
+  const portfolioFreshLive = isLiveDataFresh({
+    connected: status === "live",
+    lastUpdatedAt: lastHeartbeatAt,
+    maxAgeMs: 45_000,
+  });
+
   const wsDotColor =
     status === "live"
       ? "bg-[var(--color-status-live)]"
@@ -59,12 +66,18 @@ export function TerminalHeaderControls() {
         ? "loss"
         : "default";
 
+  const portfolioFreshnessLabel = portfolioFreshLive
+    ? "LIVE"
+    : status === "reconnecting" || status === "connecting"
+      ? "RECONNECTING"
+      : "STALE";
+
   return (
     <div className="flex items-center gap-2">
       {totalBalanceUsd !== null ? (
         <div
           className="hidden items-center gap-2.5 px-1 text-[12px] md:inline-flex"
-          title="Баланс, Equity и Floating P&L портфеля (LIVE)"
+          title={`Баланс, Equity и Floating P&L портфеля (${portfolioFreshnessLabel})`}
         >
           <span className="inline-flex items-baseline gap-1">
             <span className="text-[11px] text-[var(--text-secondary)]">Bal</span>
@@ -125,17 +138,17 @@ export function TerminalHeaderControls() {
         typeof document !== "undefined" &&
         createPortal(
           <div
-            style={{ top: popoverPos.top, right: popoverPos.right }}
-            className="ht-menu-enter pointer-events-none fixed z-[9999] w-60 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-2.5 font-sans text-[11px] text-[var(--text-primary)]"
+            style={{ top: popoverPos.top, right: popoverPos.right, boxShadow: "var(--shadow-overlay)" }}
+            className="ht-menu-enter pointer-events-none fixed z-[var(--z-tooltip)] w-60 rounded-[var(--radius-menu)] border border-[var(--border-active)] bg-[var(--bg-surface)] p-2.5 font-sans text-[11px] text-[var(--text-primary)]"
           >
-            <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
               <span>6 WSS-каналов</span>
-              {rttMs !== null ? <span className="font-mono tabular-nums">{rttMs}ms</span> : null}
+              {rttMs !== null ? <span className="financial-number">{rttMs}ms</span> : null}
             </div>
             <div className="space-y-1.5 font-mono text-[11px] tabular-nums">
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">/ws/account</span>
-                <span style={{ color: accountLive ? "var(--bull)" : "var(--bear)" }}>
+                <span style={{ color: accountLive ? "var(--color-status-live)" : "var(--color-status-error)" }}>
                   {accountLive ? "● Активен" : "○ Офлайн"}
                 </span>
               </div>
@@ -145,10 +158,10 @@ export function TerminalHeaderControls() {
                   style={{
                     color:
                       marketActiveCount > 0
-                        ? "var(--bull)"
+                        ? "var(--color-status-live)"
                         : marketSubscribed
-                          ? "var(--accent-amber)"
-                          : "var(--text-muted)",
+                          ? "var(--color-status-delayed)"
+                          : "var(--text-secondary)",
                   }}
                 >
                   {marketActiveCount > 0
@@ -160,25 +173,25 @@ export function TerminalHeaderControls() {
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">/ws/news</span>
-                <span style={{ color: newsConnected ? "var(--bull)" : "var(--text-muted)" }}>
+                <span style={{ color: newsConnected ? "var(--color-status-live)" : "var(--text-secondary)" }}>
                   {newsConnected ? "● Активен" : "○ Ожидание"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">/ws/quant</span>
-                <span className="text-[var(--text-muted)]">○ По запросу</span>
+                <span className="text-[var(--text-secondary)]">○ По запросу</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">/ws/bmap</span>
-                <span className="text-[var(--text-muted)]">○ По запросу</span>
+                <span className="text-[var(--text-secondary)]">○ По запросу</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">/ws/ai</span>
-                <span className="text-[var(--text-muted)]">○ По запросу</span>
+                <span className="text-[var(--text-secondary)]">○ По запросу</span>
               </div>
               <div className="mt-1 flex items-center justify-between border-t border-[var(--border-subtle)] pt-1.5">
                 <span className="font-sans text-[var(--text-secondary)]">MT5 Мосты</span>
-                <span style={{ color: bridgeOnline > 0 ? "var(--bull)" : "var(--text-muted)" }}>
+                <span style={{ color: bridgeOnline > 0 ? "var(--color-status-live)" : "var(--text-secondary)" }}>
                   {bridgeOnline}/{bridgeTotal} подкл.
                 </span>
               </div>
@@ -220,12 +233,12 @@ export const HeaderUtcClock = memo(function HeaderUtcClock() {
 
   return (
     <div
-      className="hidden h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-mono text-[11px] font-medium text-[var(--text-primary)] tabular-nums select-none sm:inline-flex"
+      className="hidden h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 text-[11px] font-medium text-[var(--text-primary)] financial-number select-none sm:inline-flex"
       title={`Часовой пояс: ${timezone}`}
     >
-      <Clock className="size-3 text-[var(--text-muted)]" />
+      <Clock className="size-3 text-[var(--text-secondary)]" />
       <span ref={timeRef}>{initial.time}</span>
-      <span ref={labelRef} className="text-[10px] text-[var(--text-muted)]">{initial.label}</span>
+      <span ref={labelRef} className="text-[10px] text-[var(--text-secondary)]">{initial.label}</span>
     </div>
   );
 });

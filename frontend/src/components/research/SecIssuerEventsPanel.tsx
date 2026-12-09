@@ -145,7 +145,7 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
 
   if (loading && !data) {
     return (
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
         <TerminalSkeleton className="h-[320px] w-full" />
       </div>
     );
@@ -153,7 +153,7 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
 
   if (error && !data) {
     return (
-      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[12px] text-[var(--bear)]">
+      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[12px] text-[var(--color-loss)]">
         {error}
       </div>
     );
@@ -165,27 +165,27 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
     <div className="flex min-h-0 gap-1">
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         {/* Top Metadata Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-[13px] font-bold text-[var(--text-primary)]">{data.symbol}</span>
             <span className="text-[12px] text-[var(--text-secondary)]">{data.company_name}</span>
             {data.cik && (
-              <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+              <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                 CIK {data.cik}
               </span>
             )}
-            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
+            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
               Вес в портфеле: <strong>{data.portfolio_weight_pct.toFixed(2)}%</strong> (прям.{" "}
               {data.direct_weight_pct.toFixed(2)}% + ETF {data.indirect_weight_pct.toFixed(2)}%)
             </span>
           </div>
-          <div className="font-mono text-[10px] text-[var(--text-muted)]">
+          <div className="font-mono text-[10px] text-[var(--text-secondary)]">
             SEC EDGAR ≤ {data.sec_rate_budget.limit_req_per_sec} req/s
           </div>
         </div>
 
         {data.error && (
-          <div className="rounded-[4px] border border-[var(--accent-amber)] bg-[var(--bg-panel)] px-3 py-2 text-[12px] text-[var(--accent-amber)]">
+          <div className="rounded-[4px] border border-[var(--color-warning)] bg-[var(--bg-surface)] px-3 py-2 text-[12px] text-[var(--color-warning)]">
             {data.error}
           </div>
         )}
@@ -193,17 +193,17 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
         {/* 2x2 Dense Institutional Grid */}
         <div className="grid grid-cols-1 gap-1 lg:grid-cols-2">
           {/* 1. Form 4 Insider Cluster Buys (Code P) */}
-          <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+          <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
               <div className="flex items-center gap-1.5">
-                <Users className="size-3.5 text-[var(--bull)]" />
+                <Users className="size-3.5 text-[var(--color-profit)]" />
                 <h4 className="text-[12px] font-semibold">Кластерные покупки Form 4 (код P, 20 торг. дней)</h4>
               </div>
               <span
                 className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                   data.form4_cluster.is_cluster
-                    ? "bg-[var(--bull-bg)] text-[var(--bull)]"
-                    : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                    ? "bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
+                    : "border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
                 }`}
               >
                 {data.form4_cluster.is_cluster
@@ -213,18 +213,18 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
             </div>
 
             <div className="grid grid-cols-3 gap-1 font-mono text-[11px] tabular-nums">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5">
-                <div className="text-[9.5px] text-[var(--text-muted)]">Покупателей</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1.5">
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Покупателей</div>
                 <div className="font-semibold text-[var(--text-primary)]">{data.form4_cluster.unique_buyers}</div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5">
-                <div className="text-[9.5px] text-[var(--text-muted)]">Сумма покупок</div>
-                <div className="font-semibold text-[var(--bull)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1.5">
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Сумма покупок</div>
+                <div className="font-semibold text-[var(--color-profit)]">
                   {fmtCompactUsd(data.form4_cluster.total_amount_usd)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5">
-                <div className="text-[9.5px] text-[var(--text-muted)]">Вне 10b5-1</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1.5">
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Вне 10b5-1</div>
                 <div className="font-semibold text-[var(--text-primary)]">
                   {data.form4_cluster.discretionary_buyers ?? 0}
                 </div>
@@ -233,7 +233,7 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
 
             <div className="max-h-[190px] overflow-y-auto rounded-[4px] border border-[var(--border-subtle)]">
               <table className="w-full border-collapse text-left text-[11px]">
-                <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] text-[var(--text-muted)]">
+                <thead className="sticky top-0 bg-[var(--bg-toolbar)] text-[10px] text-[var(--text-secondary)]">
                   <tr className="border-b border-[var(--border-subtle)]">
                     <th className="px-2 py-1 font-medium">Инсайдер / Роль</th>
                     <th className="px-2 py-1 font-medium">Дата</th>
@@ -244,7 +244,7 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {data.form4_cluster.transactions.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="px-2 py-3 text-center text-[var(--text-muted)]">
+                      <td colSpan={4} className="px-2 py-3 text-center text-[var(--text-secondary)]">
                         Открытых покупок инсайдеров (код P) за последние 20 торговых дней не обнаружено.
                       </td>
                     </tr>
@@ -266,23 +266,23 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
                             ],
                           })
                         }
-                        className="cursor-pointer hover:bg-[var(--bg-elevated)]"
+                        className="cursor-pointer hover:bg-[var(--bg-toolbar)]"
                       >
                         <td className="px-2 py-1">
                           <div className="truncate font-medium text-[var(--text-primary)]">{tx.owner_name}</div>
-                          <div className="truncate text-[10px] text-[var(--text-muted)]">{tx.role}</div>
+                          <div className="truncate text-[10px] text-[var(--text-secondary)]">{tx.role}</div>
                         </td>
                         <td className="px-2 py-1 font-mono tabular-nums text-[var(--text-secondary)]">
                           {tx.transaction_date}
                         </td>
-                        <td className="px-2 py-1 text-right font-mono font-semibold tabular-nums text-[var(--bull)]">
+                        <td className="px-2 py-1 text-right font-mono font-semibold tabular-nums text-[var(--color-profit)]">
                           {fmtCompactUsd(tx.amount_usd)}
                         </td>
                         <td className="px-2 py-1 font-mono text-[10px]">
                           {tx.is_10b5_1 ? (
-                            <span className="text-[var(--text-muted)]">10b5-1</span>
+                            <span className="text-[var(--text-secondary)]">10b5-1</span>
                           ) : (
-                            <span className="text-[var(--bull)]">Дискр.</span>
+                            <span className="text-[var(--color-profit)]">Дискр.</span>
                           )}
                         </td>
                       </tr>
@@ -294,13 +294,13 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
           </div>
 
           {/* 2. Debt Maturity Wall (XBRL 10-K/10-Q) */}
-          <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+          <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
               <div className="flex items-center gap-1.5">
-                <Landmark className="size-3.5 text-[var(--accent-amber)]" />
+                <Landmark className="size-3.5 text-[var(--color-warning)]" />
                 <h4 className="text-[12px] font-semibold">Стена погашений долга (XBRL 10-K/10-Q)</h4>
               </div>
-              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+              <span className="font-mono text-[10px] text-[var(--text-secondary)]">
                 Cash / 2Y Debt:{" "}
                 <strong className="text-[var(--text-primary)]">
                   {data.debt_wall.cash_to_2y_debt_ratio !== null && data.debt_wall.cash_to_2y_debt_ratio !== undefined
@@ -311,20 +311,20 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
             </div>
 
             <div className="grid grid-cols-3 gap-1 font-mono text-[11px] tabular-nums">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5">
-                <div className="text-[9.5px] text-[var(--text-muted)]">Доступный Cash</div>
-                <div className="font-semibold text-[var(--bull)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1.5">
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Доступный Cash</div>
+                <div className="font-semibold text-[var(--color-profit)]">
                   {fmtCompactUsd(data.debt_wall.cash_and_st_investments_usd)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5">
-                <div className="text-[9.5px] text-[var(--text-muted)]">Погашения 1–2 г.</div>
-                <div className="font-semibold text-[var(--accent-amber)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1.5">
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Погашения 1–2 г.</div>
+                <div className="font-semibold text-[var(--color-warning)]">
                   {fmtCompactUsd(data.debt_wall.near_term_2y_debt_usd)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5">
-                <div className="text-[9.5px] text-[var(--text-muted)]">Весь график долга</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1.5">
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Весь график долга</div>
                 <div className="font-semibold text-[var(--text-primary)]">
                   {fmtCompactUsd(data.debt_wall.total_scheduled_debt_usd)}
                 </div>
@@ -334,48 +334,48 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
             {data.debt_wall.ladder.length > 0 ? (
               <div ref={debtChartRef} className="h-[190px] w-full" />
             ) : (
-              <div className="flex h-[190px] items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 text-[11.5px] text-[var(--text-muted)]">
+              <div className="flex h-[190px] items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)]/40 text-[11.5px] text-[var(--text-secondary)]">
                 XBRL-лестница погашений долга не раскрыта в последних 10-K/10-Q.
               </div>
             )}
           </div>
 
           {/* 3. Buybacks & Dilution (Item 703) */}
-          <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+          <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
               <div className="flex items-center gap-1.5">
-                <ShieldAlert className="size-3.5 text-[var(--accent-blue)]" />
+                <ShieldAlert className="size-3.5 text-[var(--color-primary)]" />
                 <h4 className="text-[12px] font-semibold">Байбэки и разводнение (Item 703 / XBRL)</h4>
               </div>
-              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+              <span className="font-mono text-[10px] text-[var(--text-secondary)]">
                 на {data.buybacks_dilution.as_of || "—"}
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-1 sm:grid-cols-4 font-mono text-[11px] tabular-nums">
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5">
-                <div className="text-[9.5px] text-[var(--text-muted)]">Выкуп ($)</div>
-                <div className="font-semibold text-[var(--bull)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1.5">
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Выкуп ($)</div>
+                <div className="font-semibold text-[var(--color-profit)]">
                   {fmtCompactUsd(data.buybacks_dilution.repurchased_usd)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5">
-                <div className="text-[9.5px] text-[var(--text-muted)]">Выкуплено акций</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1.5">
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Выкуплено акций</div>
                 <div className="font-semibold">{fmtShares(data.buybacks_dilution.repurchased_shares)}</div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5">
-                <div className="text-[9.5px] text-[var(--text-muted)]">Остаток программы</div>
-                <div className="font-semibold text-[var(--accent-blue)]">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1.5">
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Остаток программы</div>
+                <div className="font-semibold text-[var(--color-primary)]">
                   {fmtCompactUsd(data.buybacks_dilution.remaining_auth_usd)}
                 </div>
               </div>
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5">
-                <div className="text-[9.5px] text-[var(--text-muted)]">Δ Разводн. акций YoY</div>
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-1.5">
+                <div className="text-[9.5px] text-[var(--text-secondary)]">Δ Разводн. акций YoY</div>
                 <div
                   className={`font-semibold ${
                     (data.buybacks_dilution.diluted_shares_yoy_pct ?? 0) <= 0
-                      ? "text-[var(--bull)]"
-                      : "text-[var(--bear)]"
+                      ? "text-[var(--color-profit)]"
+                      : "text-[var(--color-loss)]"
                   }`}
                 >
                   {data.buybacks_dilution.diluted_shares_yoy_pct !== null
@@ -387,7 +387,7 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
 
             <div className="overflow-x-auto rounded-[4px] border border-[var(--border-subtle)]">
               <table className="w-full border-collapse text-left text-[11px]">
-                <thead className="bg-[var(--bg-elevated)] text-[10px] text-[var(--text-muted)]">
+                <thead className="bg-[var(--bg-toolbar)] text-[10px] text-[var(--text-secondary)]">
                   <tr className="border-b border-[var(--border-subtle)]">
                     <th className="px-2 py-1 font-medium">Период</th>
                     <th className="px-2 py-1 font-medium">Форма</th>
@@ -397,15 +397,15 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {data.buybacks_dilution.history.length === 0 ? (
                     <tr>
-                      <td colSpan={3} className="px-2 py-3 text-center text-[var(--text-muted)]">
+                      <td colSpan={3} className="px-2 py-3 text-center text-[var(--text-secondary)]">
                         История разводнённых акций XBRL недоступна.
                       </td>
                     </tr>
                   ) : (
                     data.buybacks_dilution.history.map((h, i) => (
-                      <tr key={i} className="hover:bg-[var(--bg-elevated)]">
+                      <tr key={i} className="hover:bg-[var(--bg-toolbar)]">
                         <td className="px-2 py-1 font-mono tabular-nums">{h.end}</td>
-                        <td className="px-2 py-1 font-mono text-[var(--text-muted)]">{h.form}</td>
+                        <td className="px-2 py-1 font-mono text-[var(--text-secondary)]">{h.form}</td>
                         <td className="px-2 py-1 text-right font-mono tabular-nums">{fmtShares(h.diluted_shares)}</td>
                       </tr>
                     ))
@@ -416,20 +416,20 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
           </div>
 
           {/* 4. Material 8-K Events (Item 2.04, 4.02, 1.02) */}
-          <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+          <div className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
               <div className="flex items-center gap-1.5">
-                <FileWarning className="size-3.5 text-[var(--bear)]" />
+                <FileWarning className="size-3.5 text-[var(--color-loss)]" />
                 <h4 className="text-[12px] font-semibold">Приоритетные 8-K (Item 2.04 / 4.02 / 1.02)</h4>
               </div>
-              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+              <span className="font-mono text-[10px] text-[var(--text-secondary)]">
                 Найдено: {data.material_8k.length}
               </span>
             </div>
 
             <div className="max-h-[210px] overflow-y-auto rounded-[4px] border border-[var(--border-subtle)]">
               <table className="w-full border-collapse text-left text-[11px]">
-                <thead className="sticky top-0 bg-[var(--bg-elevated)] text-[10px] text-[var(--text-muted)]">
+                <thead className="sticky top-0 bg-[var(--bg-toolbar)] text-[10px] text-[var(--text-secondary)]">
                   <tr className="border-b border-[var(--border-subtle)]">
                     <th className="px-2 py-1 font-medium">Дата</th>
                     <th className="px-2 py-1 font-medium">Пункты</th>
@@ -440,7 +440,7 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {data.material_8k.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="px-2 py-4 text-center text-[var(--text-muted)]">
+                      <td colSpan={4} className="px-2 py-4 text-center text-[var(--text-secondary)]">
                         Критических 8-K (2.04 дефолт / 4.02 пересмотр отчётности / 1.02 расторжение контракта) не найдено.
                       </td>
                     </tr>
@@ -462,15 +462,15 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
                             ],
                           })
                         }
-                        className="cursor-pointer hover:bg-[var(--bg-elevated)]"
+                        className="cursor-pointer hover:bg-[var(--bg-toolbar)]"
                       >
                         <td className="px-2 py-1 font-mono tabular-nums text-[var(--text-secondary)]">{ev.filing_date}</td>
                         <td className="px-2 py-1">
                           <span
                             className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                               ev.severity === "critical"
-                                ? "bg-[var(--bear-bg)] text-[var(--bear)]"
-                                : "border border-[var(--accent-amber)] text-[var(--accent-amber)]"
+                                ? "bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
+                                : "border border-[var(--color-warning)] text-[var(--color-warning)]"
                             }`}
                           >
                             <AlertTriangle className="size-2.5" />
@@ -505,9 +505,9 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
               {selectedFiling.details.map((d, i) => (
                 <div
                   key={i}
-                  className="flex items-start justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5"
+                  className="flex items-start justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5"
                 >
-                  <span className="text-[11px] text-[var(--text-muted)]">{d.label}</span>
+                  <span className="text-[11px] text-[var(--text-secondary)]">{d.label}</span>
                   <span className="text-right font-mono text-[11.5px] font-medium text-[var(--text-primary)]">
                     {d.value}
                   </span>
@@ -518,7 +518,7 @@ export function SecIssuerEventsPanel({ symbol, envMode = "live" }: SecIssuerEven
               href={selectedFiling.url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[11.5px] font-semibold text-white hover:opacity-90"
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[11.5px] font-semibold text-white hover:opacity-90"
             >
               Открыть первоисточник SEC EDGAR
               <ExternalLink className="size-3.5" />

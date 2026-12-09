@@ -113,14 +113,14 @@ function HubEditPage() {
         <Link
           to="/dashboard/hubs/$code"
           params={{ code }}
-          className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+          className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
         >
           <ArrowLeft className="mr-1.5 size-3.5" />
           {t.common.back}
         </Link>
       }
     >
-      <Card className="max-w-2xl rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] shadow-none">
+      <Card className="max-w-2xl rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-none">
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-sm text-[var(--text-primary)]">
             <AssetLogo symbol={code} size={22} />
@@ -136,7 +136,7 @@ function HubEditPage() {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)]"
+                className="border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
               />
             </div>
             <div className="space-y-1">
@@ -145,7 +145,7 @@ function HubEditPage() {
                 id="he-grp"
                 value={group}
                 onChange={(e) => setGroup(e.target.value)}
-                className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)]"
+                className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)]"
               >
                 <option value="metals">Металлы</option>
                 <option value="indices">Индексы</option>
@@ -162,11 +162,11 @@ function HubEditPage() {
                 id="he-syms"
                 value={brokerSymbols}
                 onChange={(e) => setBrokerSymbols(e.target.value)}
-                className="border-[var(--border-subtle)] bg-[var(--bg-input)] font-mono text-[var(--text-primary)]"
+                className="border-[var(--border-subtle)] bg-[var(--bg-surface)] font-mono text-[var(--text-primary)]"
               />
             </div>
 
-            <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+            <div className="space-y-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label className="text-[var(--text-secondary)]">Ключевые слова новостей (из справочника тикеров)</Label>
                 <Button type="button" size="xs" variant="outline" onClick={() => void handleFillFromDirectory()}>

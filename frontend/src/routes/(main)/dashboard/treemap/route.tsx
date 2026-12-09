@@ -254,7 +254,7 @@ function TreemapPage() {
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Size Metric */}
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10.5px]">
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[10.5px]">
               {SIZE_OPTIONS.map((s) => (
                 <button
                   key={s.id}
@@ -262,8 +262,8 @@ function TreemapPage() {
                   onClick={() => setSizeBy(s.id)}
                   className={`h-6 rounded-[2px] px-2 font-medium ${
                     sizeBy === s.id
-                      ? "bg-[var(--bg-panel)] text-[var(--text-primary)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {s.label}
@@ -272,7 +272,7 @@ function TreemapPage() {
             </div>
 
             {/* Period Selector (URL ?period=) */}
-            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[10.5px] tabular-nums">
+            <div className="inline-flex rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 font-mono text-[10.5px] tabular-nums">
               {PERIOD_OPTIONS.map((p) => (
                 <button
                   key={p.id}
@@ -280,8 +280,8 @@ function TreemapPage() {
                   onClick={() => handleSelectPeriod(p.id)}
                   className={`h-6 rounded-[2px] px-2 font-semibold ${
                     period === p.id
-                      ? "bg-[var(--accent-blue)] text-white"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--color-primary)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {p.label}
@@ -291,20 +291,20 @@ function TreemapPage() {
 
             {/* Search */}
             <div className="relative w-36 sm:w-44">
-              <Search className="pointer-events-none absolute top-1.5 left-2 size-3.5 text-[var(--text-muted)]" />
+              <Search className="pointer-events-none absolute top-1.5 left-2 size-3.5 text-[var(--text-secondary)]" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Поиск тикера..."
-                className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-blue)] focus:outline-none"
+                className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-7 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--color-primary)] focus:outline-none"
               />
             </div>
           </div>
         </div>
 
         {/* Institutional Color Scale Legend (Top — always visible without scrolling) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[10px] font-mono tabular-nums text-[var(--text-secondary)]">
           <span className="font-sans">Клик по любой плитке открывает терминал актива</span>
           <div className="flex items-center gap-1">
             <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#BE123C" }}>
@@ -316,7 +316,7 @@ function TreemapPage() {
             <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#991B1B" }}>
               -0.5%
             </span>
-            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-semibold text-[var(--text-primary)]">
+            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-semibold text-[var(--text-primary)]">
               0%
             </span>
             <span className="rounded-[2px] px-1.5 py-0.5 font-semibold text-white" style={{ backgroundColor: "#14532D" }}>
@@ -332,7 +332,7 @@ function TreemapPage() {
         </div>
 
         {/* Full-Height ECharts Treemap Canvas with Mosaic TreemapSkeleton */}
-        <div className="relative min-h-0 flex-1 overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+        <div className="relative min-h-0 flex-1 overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           {loading ? (
             <TreemapSkeleton />
           ) : data && data.sectors.length > 0 ? (
@@ -347,7 +347,7 @@ function TreemapPage() {
               }
             />
           ) : (
-            <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
+            <div className="flex h-full items-center justify-center text-xs text-[var(--text-secondary)]">
               Нет данных по выбранному фильтру
             </div>
           )}

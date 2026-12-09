@@ -42,7 +42,7 @@ export function KpiGridSkeleton({ count = 4, className }: { count?: 4 | 5 | 8 | 
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
-          className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"
+          className="flex flex-col gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
         >
           <TerminalSkeleton className="h-2.5 w-20" rounded="xs" />
           <TerminalSkeleton className="h-5 w-28" />
@@ -61,7 +61,7 @@ export function ChartSkeleton({ height = 320, className }: { height?: number | s
       aria-hidden="true"
       style={{ height }}
       className={cn(
-        "flex flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3",
+        "flex flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3",
         className,
       )}
     >
@@ -114,13 +114,13 @@ export function TableSkeleton({
     <div
       aria-hidden="true"
       className={cn(
-        "flex w-full flex-col overflow-hidden bg-[var(--bg-panel)]",
+        "flex w-full flex-col overflow-hidden bg-[var(--bg-surface)]",
         borderless ? "" : "rounded-[4px] border border-[var(--border-subtle)]",
         className,
       )}
     >
       {showFilterBar ? (
-        <div className="flex h-10 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3">
+        <div className="flex h-10 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3">
           <div className="flex items-center gap-2">
             <TerminalSkeleton className="h-6 w-48" />
             <TerminalSkeleton className="h-6 w-24" />
@@ -132,7 +132,7 @@ export function TableSkeleton({
         </div>
       ) : null}
 
-      <div className="grid border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
+      <div className="grid border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-2"
         style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
       >
         {Array.from({ length: columns }).map((_, c) => (
@@ -171,7 +171,7 @@ export function CardHubSkeleton({ count = 6, className }: { count?: number; clas
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
-          className="flex flex-col gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5"
+          className="flex flex-col gap-2.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5"
         >
           <div className="flex items-center gap-2">
             <TerminalSkeleton className="size-7 shrink-0" />
@@ -191,11 +191,11 @@ export function TreemapSkeleton({ className }: { className?: string }) {
     <div
       aria-hidden="true"
       className={cn(
-        "grid h-full min-h-[480px] w-full grid-cols-12 grid-rows-6 gap-1 bg-[var(--bg-canvas)] p-1.5",
+        "grid h-full min-h-[480px] w-full grid-cols-12 grid-rows-6 gap-1 bg-[var(--bg-workspace)] p-1.5",
         className,
       )}
     >
-      <div className="col-span-5 row-span-4 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+      <div className="col-span-5 row-span-4 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
         <TerminalSkeleton className="h-3 w-24" rounded="xs" />
         <div className="grid flex-1 grid-cols-2 grid-rows-2 gap-1">
           <TerminalSkeleton className="h-full w-full" rounded="xs" />
@@ -204,18 +204,18 @@ export function TreemapSkeleton({ className }: { className?: string }) {
           <TerminalSkeleton className="h-full w-full" rounded="xs" />
         </div>
       </div>
-      <div className="col-span-4 row-span-3 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+      <div className="col-span-4 row-span-3 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
         <TerminalSkeleton className="h-3 w-20" rounded="xs" />
         <div className="grid flex-1 grid-cols-3 gap-1">
           <TerminalSkeleton className="col-span-2 h-full w-full" rounded="xs" />
           <TerminalSkeleton className="h-full w-full" rounded="xs" />
         </div>
       </div>
-      <div className="col-span-3 row-span-3 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+      <div className="col-span-3 row-span-3 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
         <TerminalSkeleton className="h-3 w-16" rounded="xs" />
         <TerminalSkeleton className="flex-1 w-full" rounded="xs" />
       </div>
-      <div className="col-span-7 row-span-3 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+      <div className="col-span-7 row-span-3 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
         <TerminalSkeleton className="h-3 w-28" rounded="xs" />
         <div className="grid flex-1 grid-cols-4 gap-1">
           <TerminalSkeleton className="h-full w-full" rounded="xs" />
@@ -224,7 +224,7 @@ export function TreemapSkeleton({ className }: { className?: string }) {
           <TerminalSkeleton className="h-full w-full" rounded="xs" />
         </div>
       </div>
-      <div className="col-span-5 row-span-2 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
+      <div className="col-span-5 row-span-2 flex flex-col gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
         <TerminalSkeleton className="h-3 w-20" rounded="xs" />
         <div className="grid flex-1 grid-cols-3 gap-1">
           <TerminalSkeleton className="h-full w-full" rounded="xs" />
@@ -262,12 +262,12 @@ export function MapSkeleton({ className }: { className?: string }) {
     <div
       aria-hidden="true"
       className={cn(
-        "relative flex h-full w-full overflow-hidden bg-[var(--bg-canvas)]",
+        "relative flex h-full w-full overflow-hidden bg-[var(--bg-workspace)]",
         className,
       )}
     >
       {/* Left Layers Sidebar Skeleton */}
-      <div className="hidden w-56 shrink-0 flex-col gap-2 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 md:flex">
+      <div className="hidden w-56 shrink-0 flex-col gap-2 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 md:flex">
         <TerminalSkeleton className="h-3.5 w-28" rounded="xs" />
         <TerminalSkeleton className="h-7 w-full" />
         <div className="mt-1 space-y-2">
@@ -286,7 +286,7 @@ export function MapSkeleton({ className }: { className?: string }) {
       {/* Main Map Area */}
       <div className="relative flex min-w-0 flex-1 flex-col">
         {/* Top Filter Bar Skeleton */}
-        <div className="z-10 flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3">
+        <div className="z-10 flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3">
           <div className="flex items-center gap-2">
             <TerminalSkeleton className="h-6 w-36" />
             <TerminalSkeleton className="h-6 w-20" />

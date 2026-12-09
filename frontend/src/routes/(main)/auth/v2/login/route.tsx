@@ -240,12 +240,12 @@ function LoginV2() {
 
   return (
     <>
-      <div className="ht-auth-card-enter relative mx-auto flex w-full max-w-[400px] flex-col justify-center space-y-5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-6">
+      <div className="ht-auth-card-enter relative mx-auto flex w-full max-w-[400px] flex-col justify-center space-y-5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
         <Button
           type="button"
           variant="outline"
           size="sm"
-          className="absolute top-3 right-3 h-7 gap-1 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[10.5px] uppercase"
+          className="absolute top-3 right-3 h-[var(--control-sm)] gap-1 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 font-mono text-[10.5px] uppercase"
           onClick={() => {
             try {
               window.localStorage.setItem("ht_login_lang_manual", "1");
@@ -272,16 +272,16 @@ function LoginV2() {
               <AsyncButton
                 type="button"
                 variant="outline"
-                className={`w-full gap-2 rounded-[4px] ${passkeyLoading ? "ht-touchid-scanning border-[var(--accent-blue)]" : ""}`}
+                className={`w-full gap-2 rounded-[4px] ${passkeyLoading ? "ht-touchid-scanning border-[var(--color-primary)]" : ""}`}
                 onClick={() => void handleBiometricOrPasskeyLogin()}
                 loading={passkeyLoading}
                 loadingText={t.auth.passkeyLoading}
                 disabled={loading}
               >
-                <Fingerprint className="size-4 text-[var(--bull)]" />
+                <Fingerprint className="size-4 text-[var(--color-profit)]" />
                 {inDesktop ? "Войти через Touch ID" : t.auth.signInPasskey}
               </AsyncButton>
-              <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
                 <div className="h-px flex-1 bg-[var(--border-subtle)]" />
                 <span>или пароль</span>
                 <div className="h-px flex-1 bg-[var(--border-subtle)]" />
@@ -347,7 +347,7 @@ function LoginV2() {
                 </div>
               </>
             ) : (
-              <div className="ht-auth-step-enter space-y-2 rounded-[4px] border border-[var(--accent-blue)]/40 bg-[var(--bg-canvas)] p-3">
+              <div className="ht-auth-step-enter space-y-2 rounded-[4px] border border-[var(--color-primary)]/40 bg-[var(--bg-workspace)] p-3">
                 {/* Visually hidden semantic username field for Apple Passwords / Safari 2FA AutoFill */}
                 <input
                   type="email"
@@ -359,7 +359,7 @@ function LoginV2() {
                   className="sr-only"
                 />
                 <div className="text-xs font-semibold text-[var(--text-primary)]">Двухфакторная проверка (2FA TOTP)</div>
-                <div className="text-[11px] text-[var(--text-muted)]">
+                <div className="text-[11px] text-[var(--text-secondary)]">
                   Введите 6-значный код из приложения-аутентификатора или Apple Passwords.
                 </div>
                 <Input
@@ -383,7 +383,7 @@ function LoginV2() {
             {error ? (
               <div
                 key={shakeKey}
-                className="ht-shake flex items-center gap-2 rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] px-3 py-2 text-xs text-[var(--bear)]"
+                className="ht-shake flex items-center gap-2 rounded-[4px] border border-[var(--color-loss)]/50 bg-[var(--bg-flash-down)] px-3 py-2 text-xs text-[var(--color-loss)]"
               >
                 <ShieldAlert className="size-4 shrink-0" />
                 <span>{error}</span>
@@ -405,8 +405,8 @@ function LoginV2() {
       </div>
 
       <div className="absolute bottom-5 flex w-full items-center justify-between px-8">
-        <div className="text-xs text-[var(--text-muted)]">{APP_CONFIG.copyright}</div>
-        <div className="flex items-center gap-1.5 font-mono text-xs tabular-nums text-[var(--text-muted)]">
+        <div className="text-xs text-[var(--text-secondary)]">{APP_CONFIG.copyright}</div>
+        <div className="flex items-center gap-1.5 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
           <Clock className="size-3.5" />
           <span>{clock.time}</span>
           <span>{clock.label}</span>

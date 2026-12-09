@@ -311,22 +311,22 @@ function SettingsHubPage() {
                 }}
                 className={`flex cursor-pointer items-start gap-2.5 rounded-[4px] border px-3 py-2.5 transition-colors ${
                   active
-                    ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]/60"
+                    ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-active)] hover:bg-[var(--bg-toolbar)]/60"
                 }`}
               >
                 <div
                   className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-[4px] border"
                   style={{
-                    borderColor: active ? "var(--accent-blue)" : "var(--border-subtle)",
-                    color: active ? "var(--accent-blue)" : "var(--text-secondary)",
+                    borderColor: active ? "var(--color-primary)" : "var(--border-subtle)",
+                    color: active ? "var(--color-primary)" : "var(--text-secondary)",
                   }}
                 >
                   <Icon className="size-3.5" />
                 </div>
                 <div className="min-w-0">
                   <div className="truncate text-[12px] font-semibold text-[var(--text-primary)]">{tile.title}</div>
-                  <div className="line-clamp-2 text-[10px] leading-snug text-[var(--text-muted)]">{tile.meta}</div>
+                  <div className="line-clamp-2 text-[10px] leading-snug text-[var(--text-secondary)]">{tile.meta}</div>
                 </div>
               </div>
             );
@@ -335,7 +335,7 @@ function SettingsHubPage() {
 
         {/* TILE 1: Profile & Security */}
         {activeTile === "profile" ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <div className="mb-3 border-b border-[var(--border-subtle)] pb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
               Профиль и безопасность
             </div>
@@ -354,10 +354,10 @@ function SettingsHubPage() {
                   tabIndex={0}
                   onClick={() => void navigate({ to: card.to })}
                   onKeyDown={(e) => e.key === "Enter" && void navigate({ to: card.to })}
-                  className="cursor-pointer rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 hover:border-[var(--accent-blue)]"
+                  className="cursor-pointer rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3 hover:border-[var(--color-primary)]"
                 >
                   <div className="text-[12px] font-semibold text-[var(--text-primary)]">{card.title}</div>
-                  <div className="mt-1 text-[11px] text-[var(--text-muted)]">{card.desc}</div>
+                  <div className="mt-1 text-[11px] text-[var(--text-secondary)]">{card.desc}</div>
                 </div>
               ))}
             </div>
@@ -370,7 +370,7 @@ function SettingsHubPage() {
         {/* TILE 2: Interface & SoundEngine */}
         {activeTile === "ui_sound" ? (
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 lg:col-span-5">
+            <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 lg:col-span-5">
               <div className="border-b border-[var(--border-subtle)] pb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                 Интерфейс терминала
               </div>
@@ -383,8 +383,8 @@ function SettingsHubPage() {
                     onClick={() => applyTheme(false)}
                     className={`h-9 rounded-[4px] border text-xs font-semibold ${
                       !isLight
-                        ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                        ? "border-[var(--color-primary)] bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
                     }`}
                   >
                     Dark Pro (#0B0E14)
@@ -394,8 +394,8 @@ function SettingsHubPage() {
                     onClick={() => applyTheme(true)}
                     className={`h-9 rounded-[4px] border text-xs font-semibold ${
                       isLight
-                        ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--accent-blue)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                        ? "border-[var(--color-primary)] bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
                     }`}
                   >
                     Light Pro (#F8FAFC)
@@ -426,7 +426,7 @@ function SettingsHubPage() {
               </div>
             </div>
 
-            <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 lg:col-span-7">
+            <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 lg:col-span-7">
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
                 <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                   Звуковая система (SoundEngine · Web Audio API)
@@ -434,9 +434,9 @@ function SettingsHubPage() {
                 <button
                   type="button"
                   onClick={() => soundEngine.toggleMute()}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[11px] font-semibold text-[var(--text-primary)]"
+                  className="inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-[11px] font-semibold text-[var(--text-primary)]"
                 >
-                  {soundCfg.muted ? <VolumeX className="size-3.5 text-[var(--bear)]" /> : <Volume2 className="size-3.5 text-[var(--bull)]" />}
+                  {soundCfg.muted ? <VolumeX className="size-3.5 text-[var(--color-loss)]" /> : <Volume2 className="size-3.5 text-[var(--color-profit)]" />}
                   {soundCfg.muted ? "Muted" : "Active"}
                 </button>
               </div>
@@ -453,7 +453,7 @@ function SettingsHubPage() {
                   max={100}
                   value={soundCfg.volume}
                   onChange={(e) => soundEngine.setVolume(Number(e.target.value))}
-                  className="w-full accent-[var(--accent-blue)]"
+                  className="w-full accent-[var(--color-primary)]"
                 />
               </div>
 
@@ -462,24 +462,24 @@ function SettingsHubPage() {
                 {SOUND_CATEGORIES.map((cat) => (
                   <div
                     key={cat.id}
-                    className="flex items-center justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2"
+                    className="flex items-center justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2"
                   >
                     <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
                       <input
                         type="checkbox"
                         checked={soundCfg.categories[cat.id]}
                         onChange={(e) => soundEngine.setCategoryEnabled(cat.id, e.target.checked)}
-                        className="mt-0.5 accent-[var(--accent-blue)]"
+                        className="mt-0.5 accent-[var(--color-primary)]"
                       />
                       <div className="min-w-0">
                         <div className="text-[12px] font-semibold text-[var(--text-primary)]">{cat.label}</div>
-                        <div className="truncate text-[10px] text-[var(--text-muted)]">{cat.desc}</div>
+                        <div className="truncate text-[10px] text-[var(--text-secondary)]">{cat.desc}</div>
                       </div>
                     </label>
                     <button
                       type="button"
                       onClick={() => soundEngine.testCategory(cat.id)}
-                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 text-[10px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                      className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[10px] font-semibold text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                     >
                       <Play className="size-3" />
                       Тест звука
@@ -493,18 +493,18 @@ function SettingsHubPage() {
 
         {/* TILE 3: AI Providers (LLM Adapter) */}
         {activeTile === "ai" ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <div className="mb-3 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
               <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                 AI-провайдеры (Provider-Agnostic LLM Adapter)
               </span>
               {aiCfg.api_key_configured ? (
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--bull)]">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--color-profit)]">
                   <CheckCircle2 className="size-3.5" />
                   Ключ задан ({aiCfg.api_key_masked})
                 </span>
               ) : (
-                <span className="text-[11px] text-[var(--text-muted)]">Ключ не задан</span>
+                <span className="text-[11px] text-[var(--text-secondary)]">Ключ не задан</span>
               )}
             </div>
 
@@ -535,7 +535,7 @@ function SettingsHubPage() {
                   value={aiCfg.model_name}
                   onChange={(e) => setAiCfg((prev) => ({ ...prev, model_name: e.target.value }))}
                   placeholder="gemini-2.5-flash / gpt-4o / claude-3-5-sonnet"
-                  className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
+                  className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-xs text-[var(--text-primary)]"
                 />
               </div>
 
@@ -546,7 +546,7 @@ function SettingsHubPage() {
                   value={aiCfg.base_url}
                   onChange={(e) => setAiCfg((prev) => ({ ...prev, base_url: e.target.value }))}
                   placeholder="https://api.openai.com/v1"
-                  className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
+                  className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-xs text-[var(--text-primary)]"
                 />
               </div>
 
@@ -559,7 +559,7 @@ function SettingsHubPage() {
                   value={aiKeyInput}
                   onChange={(e) => setAiKeyInput(e.target.value)}
                   placeholder={aiCfg.api_key_masked || "sk-... / AIza..."}
-                  className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
+                  className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-xs text-[var(--text-primary)]"
                 />
               </div>
 
@@ -571,7 +571,7 @@ function SettingsHubPage() {
                   max={180}
                   value={aiCfg.timeout_sec}
                   onChange={(e) => setAiCfg((prev) => ({ ...prev, timeout_sec: Number(e.target.value) || 60 }))}
-                  className="h-9 w-36 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs tabular-nums text-[var(--text-primary)]"
+                  className="h-9 w-36 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-xs tabular-nums text-[var(--text-primary)]"
                 />
               </div>
             </div>
@@ -582,7 +582,7 @@ function SettingsHubPage() {
                 loading={savingAi}
                 loadingText="Сохранение..."
                 onClick={() => void handleSaveAi()}
-                className="h-8 rounded-[4px] bg-[var(--accent-blue)] text-xs text-white"
+                className="h-8 rounded-[4px] bg-[var(--color-primary)] text-xs text-white"
               >
                 <Save className="mr-1.5 size-3.5" />
                 Сохранить
@@ -593,14 +593,14 @@ function SettingsHubPage() {
                 loading={testingAi}
                 loadingText="Проверка..."
                 onClick={() => void handleTestAi()}
-                className="h-8 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                className="h-8 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-xs"
               >
                 Проверить соединение
               </AsyncButton>
               {aiTestResult ? (
                 <span
                   className="text-xs font-semibold tabular-nums"
-                  style={{ color: aiTestResult.ok ? "var(--bull)" : "var(--bear)" }}
+                  style={{ color: aiTestResult.ok ? "var(--color-profit)" : "var(--color-loss)" }}
                 >
                   {aiTestResult.ok ? `● OK (${aiTestResult.latency_ms} ms)` : `✕ ${aiTestResult.detail}`}
                 </span>
@@ -611,7 +611,7 @@ function SettingsHubPage() {
 
         {/* TILE 4: Market Data API Keys */}
         {activeTile === "market_keys" ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <div className="mb-3 border-b border-[var(--border-subtle)] pb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
               Источники рыночных данных (Серверное шифрованное хранилище)
             </div>
@@ -619,20 +619,20 @@ function SettingsHubPage() {
               {marketKeys.map((item) => (
                 <div
                   key={item.id}
-                  className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3"
+                  className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3"
                 >
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--text-primary)]">
-                      <KeyRound className="size-3.5 text-[var(--text-muted)]" />
+                      <KeyRound className="size-3.5 text-[var(--text-secondary)]" />
                       {item.label}
                     </span>
                     <span
                       className="rounded-[3px] px-1.5 py-0.5 text-[10px] font-semibold"
                       style={{
                         backgroundColor: item.configured
-                          ? "color-mix(in srgb, var(--bull) 15%, transparent)"
-                          : "var(--bg-elevated)",
-                        color: item.configured ? "var(--bull)" : "var(--text-muted)",
+                          ? "color-mix(in srgb, var(--color-profit) 15%, transparent)"
+                          : "var(--bg-toolbar)",
+                        color: item.configured ? "var(--color-profit)" : "var(--text-secondary)",
                       }}
                     >
                       {item.status}
@@ -643,7 +643,7 @@ function SettingsHubPage() {
                     value={keyDrafts[item.id] ?? ""}
                     onChange={(e) => setKeyDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))}
                     placeholder={item.masked || `Введите API Key для ${item.label}`}
-                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs text-[var(--text-primary)]"
+                    className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)]"
                   />
                 </div>
               ))}
@@ -654,7 +654,7 @@ function SettingsHubPage() {
                 loading={savingKeys}
                 loadingText="Сохранение..."
                 onClick={() => void handleSaveMarketKeys()}
-                className="h-8 rounded-[4px] bg-[var(--accent-blue)] text-xs text-white"
+                className="h-8 rounded-[4px] bg-[var(--color-primary)] text-xs text-white"
               >
                 <Save className="mr-1.5 size-3.5" />
                 Сохранить ключи
@@ -665,12 +665,12 @@ function SettingsHubPage() {
 
         {/* TILE 5: Notifications & Telegram Bot (Docker Network) */}
         {activeTile === "telegram" ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
               <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                 Уведомления и Telegram Bot (Docker-сеть {tgCfg.docker_network})
               </span>
-              <span className="rounded-[3px] border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-amber)]">
+              <span className="rounded-[3px] border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--color-warning)]">
                 127.0.0.1 / localhost заблокирован
               </span>
             </div>
@@ -685,7 +685,7 @@ function SettingsHubPage() {
                   value={tgCfg.internal_url}
                   onChange={(e) => setTgCfg((prev) => ({ ...prev, internal_url: e.target.value }))}
                   placeholder="http://telegram-bot:8080/api/notify"
-                  className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
+                  className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-xs text-[var(--text-primary)]"
                 />
               </div>
 
@@ -698,7 +698,7 @@ function SettingsHubPage() {
                   value={tgSecretInput}
                   onChange={(e) => setTgSecretInput(e.target.value)}
                   placeholder={tgCfg.secret_masked || "Секрет вебхука"}
-                  className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
+                  className="h-9 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-xs text-[var(--text-primary)]"
                 />
               </div>
             </div>
@@ -712,13 +712,13 @@ function SettingsHubPage() {
               ].map((f) => (
                 <label
                   key={f.key}
-                  className="flex cursor-pointer items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]"
+                  className="flex cursor-pointer items-center gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 py-2 text-xs text-[var(--text-primary)]"
                 >
                   <input
                     type="checkbox"
                     checked={Boolean(tgCfg[f.key as keyof TelegramSettingsDto])}
                     onChange={(e) => setTgCfg((prev) => ({ ...prev, [f.key]: e.target.checked }))}
-                    className="accent-[var(--accent-blue)]"
+                    className="accent-[var(--color-primary)]"
                   />
                   <span>{f.label}</span>
                 </label>
@@ -731,7 +731,7 @@ function SettingsHubPage() {
                 loading={savingTg}
                 loadingText="Сохранение..."
                 onClick={() => void handleSaveTelegram()}
-                className="h-8 rounded-[4px] bg-[var(--accent-blue)] text-xs text-white"
+                className="h-8 rounded-[4px] bg-[var(--color-primary)] text-xs text-white"
               >
                 <Save className="mr-1.5 size-3.5" />
                 Сохранить
@@ -742,7 +742,7 @@ function SettingsHubPage() {
                 loading={testingTg}
                 loadingText="Отправка..."
                 onClick={() => void handleTestTelegram()}
-                className="h-8 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs"
+                className="h-8 rounded-[4px] border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-xs"
               >
                 <Send className="mr-1.5 size-3.5" />
                 Отправить тест в Telegram
@@ -756,7 +756,7 @@ function SettingsHubPage() {
 
         {/* TILE 7: Hotkeys Customizer (Chunk 7 §2.3) */}
         {activeTile === "hotkeys" ? (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <HotkeysCustomizerPanel />
           </div>
         ) : null}

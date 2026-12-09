@@ -372,9 +372,9 @@ export function AiInspectorDrawer() {
     <aside
       aria-label="AI-инспектор"
       style={{ width: open ? `${panelWidth}px` : "0px" }}
-      className={`relative flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-panel)] text-[var(--text-primary)] ${
+      className={`relative flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)] ${
         open ? "border-l border-[var(--border-subtle)] opacity-100" : "pointer-events-none border-l-0 opacity-0"
-      } ${resizing ? "" : "transition-[width,opacity] duration-[280ms] ease-[var(--ease-pro)]"}`}
+      } ${resizing ? "" : "transition-[width,opacity] duration-[280ms] ease-[var(--ease-standard)]"}`}
     >
       {/* Left Resizable Split Pane Handle (double-click resets width) */}
       {open ? (
@@ -384,7 +384,7 @@ export function AiInspectorDrawer() {
           title="Потяните для изменения ширины (двойной клик — сброс)"
           onMouseDown={startResize}
           onDoubleClick={resetWidth}
-          className="absolute top-0 bottom-0 left-0 z-20 w-1.5 cursor-col-resize hover:bg-[var(--accent-blue)]/40"
+          className="absolute top-0 bottom-0 left-0 z-20 w-1.5 cursor-col-resize hover:bg-[var(--color-primary)]/40"
         />
       ) : null}
 
@@ -393,10 +393,10 @@ export function AiInspectorDrawer() {
           {/* Header */}
           <div className="flex h-[46px] shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
             <div className="flex min-w-0 items-center gap-2">
-              <Bot className="size-4 shrink-0 text-[var(--accent-blue)]" />
+              <Bot className="size-4 shrink-0 text-[var(--color-primary)]" />
               <div className="min-w-0">
                 <div className="truncate text-xs font-semibold">AI-инспектор</div>
-                <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                <div className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
                   {entityLabel ? `${entityLabel} · ` : ""}
                   {pageRoute}
                 </div>
@@ -408,8 +408,8 @@ export function AiInspectorDrawer() {
                 onClick={() => setTab("chat")}
                 className={`rounded-[4px] px-2 py-1 text-[11px] font-medium ${
                   tab === "chat"
-                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)] ring-1 ring-[var(--border-active)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 Сводка
@@ -419,8 +419,8 @@ export function AiInspectorDrawer() {
                 onClick={() => setTab("history")}
                 className={`inline-flex items-center gap-1 rounded-[4px] px-2 py-1 text-[11px] font-medium ${
                   tab === "history"
-                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)] ring-1 ring-[var(--border-active)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <History className="size-3" />
@@ -429,7 +429,7 @@ export function AiInspectorDrawer() {
               <button
                 type="button"
                 onClick={close}
-                className="ht-pressable ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)]"
+                className="ht-pressable ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                 aria-label="Закрыть AI-инспектор"
                 title="Закрыть (Esc)"
               >
@@ -443,19 +443,19 @@ export function AiInspectorDrawer() {
               <div key="ai-chat" className="ht-tab-panel-enter pro-scroll flex-1 space-y-2.5 overflow-y-auto p-3 text-xs leading-relaxed select-text">
                 {/* Structured AI Price Forecast Block (AssetTerminalView) */}
                 {forecast ? (
-                  <div className="space-y-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-2.5">
+                  <div className="space-y-2 rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-workspace)] p-2.5">
                     <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
                       <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)]">
-                        <TrendingUp className="size-3.5 text-[var(--accent-blue)]" />
+                        <TrendingUp className="size-3.5 text-[var(--color-primary)]" />
                         <span>AI Прогноз цены — {forecast.symbol}</span>
                       </div>
                       <span
                         className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                           forecast.scenario_code === "BULLISH"
-                            ? "border-[var(--bull)]/40 bg-[var(--bull-bg)] text-[var(--bull)]"
+                            ? "border-[var(--color-profit)]/40 bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
                             : forecast.scenario_code === "BEARISH"
-                              ? "border-[var(--bear)]/40 bg-[var(--bear-bg)] text-[var(--bear)]"
-                              : "border-[var(--accent-amber)]/40 bg-amber-500/15 text-[var(--accent-amber)]"
+                              ? "border-[var(--color-loss)]/40 bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
+                              : "border-[var(--color-warning)]/40 bg-amber-500/15 text-[var(--color-warning)]"
                         }`}
                       >
                         {forecast.scenario} · {forecast.horizon}
@@ -463,30 +463,30 @@ export function AiInspectorDrawer() {
                     </div>
 
                     <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px] tabular-nums">
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
-                        <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">Поддержка (S1 / S2)</div>
-                        <div className="font-semibold text-[var(--bull)]">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
+                        <div className="font-sans text-[9.5px] uppercase text-[var(--text-secondary)]">Поддержка (S1 / S2)</div>
+                        <div className="font-semibold text-[var(--color-profit)]">
                           {forecast.support_levels.length > 0 ? forecast.support_levels.join(" / ") : "—"}
                         </div>
                       </div>
-                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5">
-                        <div className="font-sans text-[9.5px] uppercase text-[var(--text-muted)]">Сопротивление (R1 / R2)</div>
-                        <div className="font-semibold text-[var(--bear)]">
+                      <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
+                        <div className="font-sans text-[9.5px] uppercase text-[var(--text-secondary)]">Сопротивление (R1 / R2)</div>
+                        <div className="font-semibold text-[var(--color-loss)]">
                           {forecast.resistance_levels.length > 0 ? forecast.resistance_levels.join(" / ") : "—"}
                         </div>
                       </div>
                     </div>
 
                     {forecast.invalidation_level !== null ? (
-                      <div className="flex items-center justify-between rounded-[4px] border border-[var(--bear)]/30 bg-[var(--bear-bg)] px-2 py-1 font-mono text-[10.5px] tabular-nums">
-                        <span className="font-sans text-[10px] font-medium text-[var(--bear)]">Уровень отмены (Invalidation)</span>
-                        <span className="font-bold text-[var(--bear)]">{forecast.invalidation_level}</span>
+                      <div className="flex items-center justify-between rounded-[4px] border border-[var(--color-loss)]/30 bg-[var(--bg-flash-down)] px-2 py-1 font-mono text-[10.5px] tabular-nums">
+                        <span className="font-sans text-[10px] font-medium text-[var(--color-loss)]">Уровень отмены (Invalidation)</span>
+                        <span className="font-bold text-[var(--color-loss)]">{forecast.invalidation_level}</span>
                       </div>
                     ) : null}
 
                     {forecast.zones.length > 0 ? (
                       <div className="space-y-0.5 text-[10.5px] text-[var(--text-secondary)]">
-                        <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Зоны MT5 / VWAP / GEX / COMEX</div>
+                        <div className="text-[9.5px] font-semibold uppercase text-[var(--text-secondary)]">Зоны MT5 / VWAP / GEX / COMEX</div>
                         {forecast.zones.map((z, i) => (
                           <div key={i} className="font-mono text-[10.5px] tabular-nums">
                             • {z}
@@ -497,14 +497,14 @@ export function AiInspectorDrawer() {
 
                     {forecast.macro_drivers.length > 0 ? (
                       <div className="space-y-0.5 text-[10.5px] text-[var(--text-secondary)]">
-                        <div className="text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Макро-драйверы</div>
+                        <div className="text-[9.5px] font-semibold uppercase text-[var(--text-secondary)]">Макро-драйверы</div>
                         {forecast.macro_drivers.map((d, i) => (
                           <div key={i}>• {d}</div>
                         ))}
                       </div>
                     ) : null}
 
-                    <div className="border-t border-[var(--border-subtle)] pt-1 text-[9.5px] leading-snug text-[var(--text-muted)]">
+                    <div className="border-t border-[var(--border-subtle)] pt-1 text-[9.5px] leading-snug text-[var(--text-secondary)]">
                       {forecast.disclaimer}
                     </div>
                   </div>
@@ -518,16 +518,16 @@ export function AiInspectorDrawer() {
                     <TerminalSkeleton className="h-3.5 w-2/3" />
                   </div>
                 ) : errorText ? (
-                  <div className="rounded-[4px] border border-[var(--bear)]/50 bg-[var(--bear-bg)] p-2.5 text-xs text-[var(--bear)]">
+                  <div className="rounded-[4px] border border-[var(--color-loss)]/50 bg-[var(--bg-flash-down)] p-2.5 text-xs text-[var(--color-loss)]">
                     {errorText}
                   </div>
                 ) : responseText ? (
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between font-mono text-[10px] text-[var(--text-muted)]">
+                    <div className="flex items-center justify-between font-mono text-[10px] text-[var(--text-secondary)]">
                       <span>{modelName || "FreeLLMAPI"}</span>
-                      {streaming ? <span className="text-[var(--accent-blue)]">стриминг…</span> : <span>готово</span>}
+                      {streaming ? <span className="text-[var(--color-primary)]">стриминг…</span> : <span>готово</span>}
                     </div>
-                    <div className="whitespace-pre-wrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[12px] leading-5 text-[var(--text-primary)]">
+                    <div className="whitespace-pre-wrap rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-3 text-[12px] leading-5 text-[var(--text-primary)]">
                       {responseText}
                     </div>
                     {lastInteractionId && !streaming ? (
@@ -535,7 +535,7 @@ export function AiInspectorDrawer() {
                         <button
                           type="button"
                           onClick={() => void handleTelegram(lastInteractionId)}
-                          className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] hover:border-[var(--border-strong)]"
+                          className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-1 text-[11px] hover:border-[var(--border-active)]"
                         >
                           В Telegram
                         </button>
@@ -548,7 +548,7 @@ export function AiInspectorDrawer() {
                               "text/markdown;charset=utf-8",
                             )
                           }
-                          className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] hover:border-[var(--border-strong)]"
+                          className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-1 text-[11px] hover:border-[var(--border-active)]"
                         >
                           <Download className="size-3" />
                           Markdown
@@ -557,14 +557,14 @@ export function AiInspectorDrawer() {
                     ) : null}
                   </div>
                 ) : (
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-[11px] text-[var(--text-secondary)]">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] p-3 text-[11px] text-[var(--text-secondary)]">
                     Нажмите кнопку ниже или задайте уточняющий вопрос — ИИ получает полный срез текущей страницы
                     (графики, таблицы, открытые позиции, роботы, макро-календарь и новости).
                     <div className="mt-2.5 flex flex-wrap gap-1.5">
                       <button
                         type="button"
                         onClick={() => sendOverWs(buildRequestPayload(""))}
-                        className="rounded-[4px] bg-[var(--accent-blue)] px-2.5 py-1 text-[11px] font-medium text-white"
+                        className="rounded-[4px] bg-[var(--color-primary)] px-2.5 py-1 text-[11px] font-medium text-white"
                       >
                         Собрать AI Сводку
                       </button>
@@ -579,7 +579,7 @@ export function AiInspectorDrawer() {
                               ),
                             )
                           }
-                          className="rounded-[4px] border border-[var(--accent-blue)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-blue)]"
+                          className="rounded-[4px] border border-[var(--color-primary)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-primary)]"
                         >
                           AI Прогноз ({effectiveSymbol})
                         </button>
@@ -591,7 +591,7 @@ export function AiInspectorDrawer() {
 
           <form
             onSubmit={handleAsk}
-            className="flex shrink-0 items-center gap-1.5 border-t border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5"
+            className="flex shrink-0 items-center gap-1.5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
           >
             <input
               type="text"
@@ -599,12 +599,12 @@ export function AiInspectorDrawer() {
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Уточняющий вопрос по этой странице…"
               disabled={streaming}
-              className="h-8 min-w-0 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+              className="h-8 min-w-0 flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
             />
             <button
               type="submit"
               disabled={streaming || !question.trim()}
-              className="inline-flex h-8 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-medium text-white disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1 rounded-[4px] bg-[var(--color-primary)] px-2.5 text-xs font-medium text-white disabled:opacity-50"
             >
               <Send className="size-3.5" />
             </button>
@@ -619,8 +619,8 @@ export function AiInspectorDrawer() {
                 onClick={() => setHistoryScope("page")}
                 className={`flex-1 rounded-[4px] border px-2 py-1 text-[11px] font-medium ${
                   historyScope === "page"
-                    ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                    : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                    ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                    : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
                 }`}
               >
                 Только эта страница
@@ -630,21 +630,21 @@ export function AiInspectorDrawer() {
                 onClick={() => setHistoryScope("all")}
                 className={`flex-1 rounded-[4px] border px-2 py-1 text-[11px] font-medium ${
                   historyScope === "all"
-                    ? "border-[var(--accent-blue)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                    : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                    ? "border-[var(--color-primary)] bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                    : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
                 }`}
               >
                 Вся история
               </button>
             </div>
             <div className="relative">
-              <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-[var(--text-muted)]" />
+              <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-[var(--text-secondary)]" />
               <input
                 type="text"
                 value={historyQuery}
                 onChange={(e) => setHistoryQuery(e.target.value)}
                 placeholder="Поиск по истории ИИ…"
-                className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2.5 pl-8 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2.5 pl-8 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               />
             </div>
           </div>
@@ -656,14 +656,14 @@ export function AiInspectorDrawer() {
                 <TerminalSkeleton className="h-20 w-full" />
               </div>
             ) : historyRows.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[var(--text-muted)]">История ИИ пуста</div>
+              <div className="py-8 text-center text-xs text-[var(--text-secondary)]">История ИИ пуста</div>
             ) : (
               historyRows.map((row) => (
                 <div
                   key={row.id}
-                  className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-xs"
+                  className="space-y-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 text-xs"
                 >
-                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--text-muted)]">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--text-secondary)]">
                     <span className="truncate">
                       {row.entity_label || row.page_route} · {row.provider_model}
                     </span>
@@ -679,8 +679,8 @@ export function AiInspectorDrawer() {
                       onClick={() => void handlePin(row.id)}
                       className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 text-[10px] ${
                         row.is_pinned
-                          ? "border-[var(--accent-amber)] text-[var(--accent-amber)]"
-                          : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                          ? "border-[var(--color-warning)] text-[var(--color-warning)]"
+                          : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
                       }`}
                     >
                       <Pin className="size-2.5" />
@@ -689,7 +689,7 @@ export function AiInspectorDrawer() {
                     <button
                       type="button"
                       onClick={() => handleExportMd(row)}
-                      className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
                       <Download className="size-2.5" />
                       MD
@@ -697,14 +697,14 @@ export function AiInspectorDrawer() {
                     <button
                       type="button"
                       onClick={() => void handleTelegram(row.id)}
-                      className="rounded-[3px] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      className="rounded-[3px] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
                       Telegram
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleDelete(row.id)}
-                      className="ml-auto rounded-[3px] p-1 text-[var(--text-muted)] hover:text-[var(--bear)]"
+                      className="ml-auto rounded-[3px] p-1 text-[var(--text-secondary)] hover:text-[var(--color-loss)]"
                       aria-label="Удалить"
                     >
                       <Trash2 className="size-3" />

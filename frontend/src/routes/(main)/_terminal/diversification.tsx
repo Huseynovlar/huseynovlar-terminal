@@ -405,7 +405,7 @@ function DiversificationPage() {
         render: (r) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={r.ticker} size="xs" />
-            <span className="font-mono font-semibold text-[var(--accent-blue)]">{r.ticker}</span>
+            <span className="font-mono font-semibold text-[var(--color-primary)]">{r.ticker}</span>
           </div>
         ),
       },
@@ -420,7 +420,7 @@ function DiversificationPage() {
         sortable: true,
         accessor: (r) => r.overlap_weight,
         render: (r) => (
-          <span className={`font-mono tabular-nums ${r.is_shared ? "font-semibold text-[var(--accent-amber)]" : "text-[var(--text-muted)]"}`}>
+          <span className={`font-mono tabular-nums ${r.is_shared ? "font-semibold text-[var(--color-warning)]" : "text-[var(--text-secondary)]"}`}>
             {r.overlap_weight.toFixed(2)}%
           </span>
         ),
@@ -451,8 +451,8 @@ function DiversificationPage() {
           <div className="flex items-center gap-2">
             <AssetIcon symbol={fc.symbol} size="xs" />
             <div className="min-w-0">
-              <div className="font-mono font-semibold text-[var(--accent-blue)]">{fc.symbol}</div>
-              <div className="truncate font-sans text-[10px] font-normal text-[var(--text-muted)]">{fc.fund_name}</div>
+              <div className="font-mono font-semibold text-[var(--color-primary)]">{fc.symbol}</div>
+              <div className="truncate font-sans text-[10px] font-normal text-[var(--text-secondary)]">{fc.fund_name}</div>
             </div>
           </div>
         ),
@@ -460,9 +460,9 @@ function DiversificationPage() {
       { id: "aum_usd", header: "AUM", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.aum_usd, render: (fc) => <span className="font-mono tabular-nums">${(fc.aum_usd / 1e9).toFixed(1)}B</span> },
       { id: "expense_ratio_pct", header: "ER %", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.expense_ratio_pct, render: (fc) => <span className="font-mono tabular-nums">{fc.expense_ratio_pct.toFixed(2)}%</span> },
       { id: "top10_pct", header: "Top-10 %", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.top10_pct, render: (fc) => <span className="font-mono tabular-nums">{fc.top10_pct.toFixed(1)}%</span> },
-      { id: "sharpe", header: "Sharpe", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.sharpe, render: (fc) => <span className="font-mono text-[var(--bull)] tabular-nums">{fc.sharpe.toFixed(2)}</span> },
-      { id: "max_dd_pct", header: "Max DD", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.max_dd_pct, render: (fc) => <span className="font-mono text-[var(--bear)] tabular-nums">{fc.max_dd_pct.toFixed(1)}%</span> },
-      { id: "as_of_date", header: "As of", align: "right", sortable: true, accessor: (fc) => fc.as_of_date, render: (fc) => <span className="font-mono text-[var(--text-muted)] tabular-nums">{fc.as_of_date}</span> },
+      { id: "sharpe", header: "Sharpe", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.sharpe, render: (fc) => <span className="font-mono text-[var(--color-profit)] tabular-nums">{fc.sharpe.toFixed(2)}</span> },
+      { id: "max_dd_pct", header: "Max DD", numeric: true, align: "right", sortable: true, accessor: (fc) => fc.max_dd_pct, render: (fc) => <span className="font-mono text-[var(--color-loss)] tabular-nums">{fc.max_dd_pct.toFixed(1)}%</span> },
+      { id: "as_of_date", header: "As of", align: "right", sortable: true, accessor: (fc) => fc.as_of_date, render: (fc) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{fc.as_of_date}</span> },
     ],
     [],
   );
@@ -477,15 +477,15 @@ function DiversificationPage() {
         render: (c) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={c.ticker} size="xs" />
-            <span className="font-mono font-semibold text-[var(--accent-blue)]">{c.ticker}</span>
+            <span className="font-mono font-semibold text-[var(--color-primary)]">{c.ticker}</span>
           </div>
         ),
       },
       { id: "name", header: "Компания", sortable: true, accessor: (c) => c.name },
-      { id: "sector", header: "Сектор", sortable: true, accessor: (c) => c.sector, render: (c) => <span className="text-[var(--text-muted)]">{c.sector}</span> },
+      { id: "sector", header: "Сектор", sortable: true, accessor: (c) => c.sector, render: (c) => <span className="text-[var(--text-secondary)]">{c.sector}</span> },
       { id: "weight_pct", header: "Вес %", numeric: true, align: "right", sortable: true, accessor: (c) => c.weight_pct, render: (c) => <span className="font-mono tabular-nums">{c.weight_pct.toFixed(2)}%</span> },
       { id: "value_usd", header: "Стоимость ($)", numeric: true, align: "right", sortable: true, accessor: (c) => c.value_usd, render: (c) => <span className="font-mono tabular-nums">{formatUsd(c.value_usd)}</span> },
-      { id: "sources", header: "Источники", align: "right", sortable: true, accessor: (c) => c.sources.join(", "), render: (c) => <span className="font-mono text-[var(--text-muted)]">{c.sources.join(", ")}</span> },
+      { id: "sources", header: "Источники", align: "right", sortable: true, accessor: (c) => c.sources.join(", "), render: (c) => <span className="font-mono text-[var(--text-secondary)]">{c.sources.join(", ")}</span> },
     ],
     [],
   );
@@ -500,13 +500,13 @@ function DiversificationPage() {
         render: (rc) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={rc.symbol} size="xs" />
-            <span className="font-mono font-semibold text-[var(--accent-blue)]">{rc.symbol}</span>
+            <span className="font-mono font-semibold text-[var(--color-primary)]">{rc.symbol}</span>
           </div>
         ),
       },
       { id: "weight_pct", header: "Вес капитала %", numeric: true, align: "right", sortable: true, accessor: (rc) => rc.weight_pct, render: (rc) => <span className="font-mono tabular-nums">{rc.weight_pct.toFixed(1)}%</span> },
-      { id: "risk_contrib_pct", header: "Вклад в риск %", numeric: true, align: "right", sortable: true, accessor: (rc) => rc.risk_contrib_pct, render: (rc) => <span className="font-mono text-[var(--accent-amber)] tabular-nums">{rc.risk_contrib_pct.toFixed(1)}%</span> },
-      { id: "cvar_contrib_usd", header: "CVaR вклад ($)", numeric: true, align: "right", sortable: true, accessor: (rc) => rc.cvar_contrib_usd, render: (rc) => <span className="font-mono text-[var(--bear)] tabular-nums">{formatUsd(rc.cvar_contrib_usd)}</span> },
+      { id: "risk_contrib_pct", header: "Вклад в риск %", numeric: true, align: "right", sortable: true, accessor: (rc) => rc.risk_contrib_pct, render: (rc) => <span className="font-mono text-[var(--color-warning)] tabular-nums">{rc.risk_contrib_pct.toFixed(1)}%</span> },
+      { id: "cvar_contrib_usd", header: "CVaR вклад ($)", numeric: true, align: "right", sortable: true, accessor: (rc) => rc.cvar_contrib_usd, render: (rc) => <span className="font-mono text-[var(--color-loss)] tabular-nums">{formatUsd(rc.cvar_contrib_usd)}</span> },
     ],
     [],
   );
@@ -514,8 +514,8 @@ function DiversificationPage() {
   const stressTestColumns: DataTableColumn<LookthroughResponse["stress_tests"][number]>[] = useMemo(
     () => [
       { id: "scenario", header: "Сценарий шока", sortable: true, accessor: (st) => st.scenario, render: (st) => <span className="font-medium text-[var(--text-primary)]">{st.scenario}</span> },
-      { id: "drawdown_pct", header: "Просадка %", numeric: true, align: "right", sortable: true, accessor: (st) => st.drawdown_pct, render: (st) => <span className="font-mono font-semibold text-[var(--bear)] tabular-nums">{st.drawdown_pct.toFixed(2)}%</span> },
-      { id: "drawdown_usd", header: "Убыток ($)", numeric: true, align: "right", sortable: true, accessor: (st) => st.drawdown_usd, render: (st) => <span className="font-mono text-[var(--bear)] tabular-nums">{formatUsd(st.drawdown_usd)}</span> },
+      { id: "drawdown_pct", header: "Просадка %", numeric: true, align: "right", sortable: true, accessor: (st) => st.drawdown_pct, render: (st) => <span className="font-mono font-semibold text-[var(--color-loss)] tabular-nums">{st.drawdown_pct.toFixed(2)}%</span> },
+      { id: "drawdown_usd", header: "Убыток ($)", numeric: true, align: "right", sortable: true, accessor: (st) => st.drawdown_usd, render: (st) => <span className="font-mono text-[var(--color-loss)] tabular-nums">{formatUsd(st.drawdown_usd)}</span> },
       { id: "recovery_months", header: "Восстановление", numeric: true, align: "right", sortable: true, accessor: (st) => st.recovery_months, render: (st) => <span className="font-mono text-[var(--text-secondary)] tabular-nums">{st.recovery_months} мес.</span> },
       {
         id: "most_vulnerable_asset",
@@ -526,7 +526,7 @@ function DiversificationPage() {
         render: (st) => (
           <div className="inline-flex items-center justify-end gap-1.5">
             <AssetIcon symbol={st.most_vulnerable_asset} size="xs" />
-            <span className="font-mono text-[var(--accent-amber)] tabular-nums">
+            <span className="font-mono text-[var(--color-warning)] tabular-nums">
               {st.most_vulnerable_asset} ({st.most_vulnerable_impact_pct.toFixed(1)}%)
             </span>
           </div>
@@ -546,7 +546,7 @@ function DiversificationPage() {
         render: (t) => (
           <div className="flex items-center gap-1.5">
             <AssetIcon symbol={t.symbol} size="xs" />
-            <span className="font-mono font-semibold text-[var(--accent-blue)]">{t.symbol}</span>
+            <span className="font-mono font-semibold text-[var(--color-primary)]">{t.symbol}</span>
           </div>
         ),
       },
@@ -559,10 +559,10 @@ function DiversificationPage() {
           <span
             className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
               t.action === "BUY"
-                ? "bg-[var(--bull-bg)] text-[var(--bull)]"
+                ? "bg-[var(--bg-flash-up)] text-[var(--color-profit)]"
                 : t.action === "SELL"
-                  ? "bg-[var(--bear-bg)] text-[var(--bear)]"
-                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                  ? "bg-[var(--bg-flash-down)] text-[var(--color-loss)]"
+                  : "bg-[var(--bg-toolbar)] text-[var(--text-secondary)]"
             }`}
           >
             {t.action === "BUY" ? "КУПИТЬ" : t.action === "SELL" ? "ПРОДАТЬ" : "ДЕРЖАТЬ"}
@@ -622,7 +622,7 @@ function DiversificationPage() {
             <button
               type="button"
               onClick={() => setCsvModalOpen(true)}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
             >
               <Upload className="size-3.5" />
               Импорт CSV (UCITS)
@@ -630,7 +630,7 @@ function DiversificationPage() {
             <button
               type="button"
               onClick={() => void downloadPdf()}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-3 text-[11px] font-medium text-white"
+              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--color-primary)] px-3 text-[11px] font-medium text-white"
             >
               <Download className="size-3.5" />
               Скачать PDF-отчёт
@@ -640,9 +640,9 @@ function DiversificationPage() {
       />
 
       {/* Fund selector pills (2–6 funds) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
             Фонды ({selectedFunds.length}/6):
           </span>
           {AVAILABLE_FUNDS.map((sym) => {
@@ -654,8 +654,8 @@ function DiversificationPage() {
                 onClick={() => toggleFund(sym)}
                 className={`h-6 rounded-[3px] border px-2 font-mono text-[11px] font-semibold transition-colors ${
                   active
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:border-[var(--border-active)]"
                 }`}
               >
                 {sym}
@@ -664,14 +664,14 @@ function DiversificationPage() {
           })}
         </div>
         <div className="flex items-center gap-2 text-[11px]">
-          <span className="text-[var(--text-muted)]">Капитал ($):</span>
+          <span className="text-[var(--text-secondary)]">Капитал ($):</span>
           <input
             type="number"
             min={1000}
             step={5000}
             value={capitalUsd}
             onChange={(e) => setCapitalUsd(Math.max(1000, Number(e.target.value) || 100000))}
-            className="h-7 w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[11px] text-[var(--text-primary)] tabular-nums outline-none"
+            className="h-[var(--control-sm)] w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] text-[var(--text-primary)] tabular-nums outline-none"
           />
         </div>
       </div>
@@ -703,38 +703,38 @@ function DiversificationPage() {
       {activeTab === "overlap" && overlap ? (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Среднее пересечение</div>
-              <div className="mt-1 font-mono text-[20px] font-bold text-[var(--accent-amber)] tabular-nums">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-secondary)]">Среднее пересечение</div>
+              <div className="mt-1 font-mono text-[20px] font-bold text-[var(--color-warning)] tabular-nums">
                 {overlap.average_overlap_pct.toFixed(2)}%
               </div>
               <div className="text-[11px] text-[var(--text-secondary)]">{overlap.redundancy_label}</div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Общие бумаги</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-secondary)]">Общие бумаги</div>
               <div className="mt-1 font-mono text-[20px] font-bold text-[var(--text-primary)] tabular-nums">
                 {overlap.shared_holdings_count}
               </div>
-              <div className="text-[11px] text-[var(--text-muted)]">Уникальных: {overlap.unique_holdings_count}</div>
+              <div className="text-[11px] text-[var(--text-secondary)]">Уникальных: {overlap.unique_holdings_count}</div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Diversification Score</div>
-              <div className="mt-1 font-mono text-[20px] font-bold text-[var(--bull)] tabular-nums">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-secondary)]">Diversification Score</div>
+              <div className="mt-1 font-mono text-[20px] font-bold text-[var(--color-profit)] tabular-nums">
                 {lt?.scorecard.score ?? "—"}/100
               </div>
-              <div className="text-[11px] text-[var(--text-muted)]">
+              <div className="text-[11px] text-[var(--text-secondary)]">
                 Effective N: {lt?.scorecard.effective_n ?? "—"} · HHI: {lt?.scorecard.hhi ?? "—"}
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Дивиденды портфеля</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-secondary)]">Дивиденды портфеля</div>
               <div className="mt-1 font-mono text-[20px] font-bold text-[var(--text-primary)] tabular-nums">
                 {formatUsd(lt?.lookthrough.estimated_annual_dividend_usd ?? 0)}/год
               </div>
               <button
                 type="button"
                 onClick={() => void navigate({ to: "/dividends" as never })}
-                className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-[var(--accent-blue)] hover:underline"
+                className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-[var(--color-primary)] hover:underline"
               >
                 Открыть дивидендный терминал <ArrowRight className="size-3" />
               </button>
@@ -743,8 +743,8 @@ function DiversificationPage() {
 
           {/* Heatmap + Side-by-Side Fund Cards */}
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
-              <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            <div className="min-w-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 Матрица попарного пересечения N×N (Σ min(w_A, w_B))
               </div>
               <div className="w-full min-w-0 overflow-x-auto">
@@ -783,7 +783,7 @@ function DiversificationPage() {
                 searchable
                 searchPlaceholder="Поиск фонда…"
                 toolbarLeft={
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                     Сравнение фондов бок-о-бок (SEC N-PORT)
                   </span>
                 }
@@ -843,26 +843,26 @@ function DiversificationPage() {
       {activeTab === "lookthrough" && lt ? (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Beta к S&P 500</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-secondary)]">Beta к S&P 500</div>
               <div className="mt-1 font-mono text-[18px] font-bold text-[var(--text-primary)] tabular-nums">
                 {lt.lookthrough.beta_spy.toFixed(2)}
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Дюрация облигаций</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-secondary)]">Дюрация облигаций</div>
               <div className="mt-1 font-mono text-[18px] font-bold text-[var(--text-primary)] tabular-nums">
                 {lt.lookthrough.bond_duration_years.toFixed(1)} лет
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Див. доходность</div>
-              <div className="mt-1 font-mono text-[18px] font-bold text-[var(--bull)] tabular-nums">
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-secondary)]">Див. доходность</div>
+              <div className="mt-1 font-mono text-[18px] font-bold text-[var(--color-profit)] tabular-nums">
                 {lt.lookthrough.portfolio_dividend_yield_pct.toFixed(2)}%
               </div>
             </div>
-            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-              <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Ожидаемый кэшфлоу</div>
+            <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <div className="text-[10px] font-semibold uppercase text-[var(--text-secondary)]">Ожидаемый кэшфлоу</div>
               <div className="mt-1 font-mono text-[18px] font-bold text-[var(--text-primary)] tabular-nums">
                 {formatUsd(lt.lookthrough.estimated_annual_dividend_usd)}/год
               </div>
@@ -875,8 +875,8 @@ function DiversificationPage() {
               { title: "Классы активов", rows: lt.lookthrough.asset_classes },
               { title: "Страны и Валюты", rows: lt.lookthrough.countries },
             ].map((block) => (
-              <div key={block.title} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <div key={block.title} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                   {block.title}
                 </div>
                 <div className="space-y-1.5">
@@ -888,8 +888,8 @@ function DiversificationPage() {
                           {r.weight_pct.toFixed(1)}% · {formatUsd(r.value_usd)}
                         </span>
                       </div>
-                      <div className="h-1.5 w-full rounded-[2px] bg-[var(--bg-canvas)]">
-                        <div className="ht-bar-fill h-full rounded-[2px] bg-[var(--accent-blue)]" style={{ width: `${Math.min(100, r.weight_pct)}%` }} />
+                      <div className="h-1.5 w-full rounded-[2px] bg-[var(--bg-workspace)]">
+                        <div className="ht-bar-fill h-full rounded-[2px] bg-[var(--color-primary)]" style={{ width: `${Math.min(100, r.weight_pct)}%` }} />
                       </div>
                     </div>
                   ))}
@@ -909,7 +909,7 @@ function DiversificationPage() {
             exportFilename="huseynovlar-lookthrough-companies.csv"
             maxHeight={420}
             toolbarLeft={
-              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 Истинная суммарная экспозиция по компаниям (прямая + через ETF)
               </span>
             }
@@ -929,8 +929,8 @@ function DiversificationPage() {
               { label: "Diversification Ratio", val: lt.scorecard.diversification_ratio.toFixed(2) },
               { label: "CVaR (95%)", val: `${lt.scorecard.cvar_95_pct.toFixed(2)}%` },
             ].map((k) => (
-              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">{k.label}</div>
+              <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                <div className="text-[10px] font-semibold uppercase text-[var(--text-secondary)]">{k.label}</div>
                 <div className="mt-1 font-mono text-[18px] font-bold text-[var(--text-primary)] tabular-nums">{k.val}</div>
               </div>
             ))}
@@ -941,9 +941,9 @@ function DiversificationPage() {
               {lt.scorecard.warnings.map((w) => (
                 <div
                   key={w.title}
-                  className="flex items-start gap-2 rounded-[4px] border border-[var(--accent-amber)] bg-[var(--bg-panel)] p-2.5 text-[11px]"
+                  className="flex items-start gap-2 rounded-[4px] border border-[var(--color-warning)] bg-[var(--bg-surface)] p-2.5 text-[11px]"
                 >
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--accent-amber)]" />
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--color-warning)]" />
                   <div>
                     <div className="font-semibold text-[var(--text-primary)]">{w.title}</div>
                     <div className="text-[var(--text-secondary)]">{w.detail}</div>
@@ -958,8 +958,8 @@ function DiversificationPage() {
               { title: "Обычная корреляция (Normal)", mat: lt.scorecard.normal_correlation },
               { title: "Кризисная корреляция (Downside / S&P < -1.5%)", mat: lt.scorecard.downside_correlation },
             ].map((cm) => (
-              <div key={cm.title} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
-                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <div key={cm.title} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                   {cm.title}
                 </div>
                 <EChartBox
@@ -989,7 +989,7 @@ function DiversificationPage() {
             searchable
             searchPlaceholder="Поиск актива…"
             toolbarLeft={
-              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 Risk Contribution (вклад актива в волатильность и CVaR)
               </span>
             }
@@ -1001,12 +1001,12 @@ function DiversificationPage() {
       {/* TAB 4: WHAT-IF, HEDGING FINDER & EFFICIENT FRONTIER */}
       {activeTab === "whatif" && lt ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-5">
+          <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 Симулятор весов What-If
               </span>
-              <span className="font-mono text-[11px] text-[var(--bull)] tabular-nums">
+              <span className="font-mono text-[11px] text-[var(--color-profit)] tabular-nums">
                 Sharpe {lt.scorecard.sharpe.toFixed(2)} · Vol {lt.scorecard.annual_volatility_pct.toFixed(1)}%
               </span>
             </div>
@@ -1024,7 +1024,7 @@ function DiversificationPage() {
                   key={key}
                   type="button"
                   onClick={() => setWeights(lt.optimizer[key])}
-                  className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)]"
+                  className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)]"
                 >
                   {label}
                 </button>
@@ -1037,7 +1037,7 @@ function DiversificationPage() {
                 return (
                   <div key={sym} className="space-y-0.5">
                     <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-blue)]">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--color-primary)]">
                         <AssetIcon symbol={sym} size="xs" />
                         {sym}
                       </span>
@@ -1050,7 +1050,7 @@ function DiversificationPage() {
                       step={1}
                       value={w}
                       onChange={(e) => setWeights((prev) => ({ ...prev, [sym]: Number(e.target.value) }))}
-                      className="w-full accent-[var(--accent-blue)]"
+                      className="w-full accent-[var(--color-primary)]"
                     />
                   </div>
                 );
@@ -1058,27 +1058,27 @@ function DiversificationPage() {
             </div>
 
             <div className="border-t border-[var(--border-subtle)] pt-3">
-              <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase text-[var(--accent-blue)]">
+              <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase text-[var(--color-primary)]">
                 <Sparkles className="size-3.5" />
                 Hedging Finder (Топ-5 анти-коррелируемых активов)
               </div>
               <div className="space-y-1.5">
                 {filteredHedgingCandidates.length === 0 ? (
-                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 text-[11px] text-[var(--text-muted)]">
+                  <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 py-2 text-[11px] text-[var(--text-secondary)]">
                     Все доступные анти-коррелируемые кандидаты уже добавлены в портфель.
                   </div>
                 ) : (
                   filteredHedgingCandidates.map((h) => (
                     <div
                       key={h.symbol}
-                      className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px]"
+                      className="flex items-center justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 py-1.5 text-[11px]"
                     >
                       <div className="flex items-center gap-2">
                         <AssetIcon symbol={h.symbol} size="xs" />
                         <div>
                           <span className="font-mono font-semibold text-[var(--text-primary)]">{h.symbol}</span>{" "}
-                          <span className="text-[var(--text-muted)]">({h.asset_class})</span>
-                          <div className="font-mono text-[10px] text-[var(--bull)] tabular-nums">
+                          <span className="text-[var(--text-secondary)]">({h.asset_class})</span>
+                          <div className="font-mono text-[10px] text-[var(--color-profit)] tabular-nums">
                             Downside Corr: {h.downside_corr.toFixed(2)} · Yield {h.dividend_yield_pct.toFixed(2)}%
                           </div>
                         </div>
@@ -1086,7 +1086,7 @@ function DiversificationPage() {
                       <button
                         type="button"
                         onClick={() => toggleFund(h.symbol)}
-                        className="h-6 rounded-[3px] border border-[var(--accent-blue)] px-2 text-[10px] text-[var(--accent-blue)] hover:bg-[var(--accent-blue)] hover:text-white"
+                        className="h-6 rounded-[3px] border border-[var(--color-primary)] px-2 text-[10px] text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
                       >
                         + Добавить
                       </button>
@@ -1097,8 +1097,8 @@ function DiversificationPage() {
             </div>
           </div>
 
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 lg:col-span-7">
-            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 lg:col-span-7">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
               Граница эффективности (Efficient Frontier — Return % vs Volatility %)
             </div>
             <EChartBox
@@ -1141,7 +1141,7 @@ function DiversificationPage() {
           enableExport
           exportFilename="huseynovlar-stress-tests.csv"
           toolbarLeft={
-            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
               Исторические стресс-тесты портфеля (Капитал {formatUsd(capitalUsd)})
             </span>
           }
@@ -1188,40 +1188,40 @@ function DiversificationPage() {
       {/* TAB 6: PORTFOLIO BACKTESTER */}
       {activeTab === "backtest" ? (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[11px]">
+          <div className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[11px]">
             <label className="flex items-center gap-1.5">
-              <span className="text-[var(--text-muted)]">Старт ($):</span>
+              <span className="text-[var(--text-secondary)]">Старт ($):</span>
               <input
                 type="number"
                 value={btInitial}
                 onChange={(e) => setBtInitial(Math.max(100, Number(e.target.value) || 10000))}
-                className="h-7 w-24 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono tabular-nums"
+                className="h-[var(--control-sm)] w-24 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono tabular-nums"
               />
             </label>
             <label className="flex items-center gap-1.5">
-              <span className="text-[var(--text-muted)]">DCA/мес ($):</span>
+              <span className="text-[var(--text-secondary)]">DCA/мес ($):</span>
               <input
                 type="number"
                 value={btDca}
                 onChange={(e) => setBtDca(Math.max(0, Number(e.target.value) || 0))}
-                className="h-7 w-20 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono tabular-nums"
+                className="h-[var(--control-sm)] w-20 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono tabular-nums"
               />
             </label>
             <label className="flex items-center gap-1.5">
-              <span className="text-[var(--text-muted)]">Горизонт (лет):</span>
+              <span className="text-[var(--text-secondary)]">Горизонт (лет):</span>
               <input
                 type="number"
                 min={1}
                 max={15}
                 value={btYears}
                 onChange={(e) => setBtYears(Math.max(1, Math.min(15, Number(e.target.value) || 5)))}
-                className="h-7 w-16 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono tabular-nums"
+                className="h-[var(--control-sm)] w-16 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono tabular-nums"
               />
             </label>
             <select
               value={btRebal}
               onChange={(e) => setBtRebal(e.target.value)}
-              className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11px]"
+              className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px]"
             >
               <option value="monthly">Ребаланс: Ежемесячно</option>
               <option value="quarterly">Ребаланс: Квартально</option>
@@ -1231,7 +1231,7 @@ function DiversificationPage() {
             <select
               value={btBench}
               onChange={(e) => setBtBench(e.target.value)}
-              className="h-7 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[11px]"
+              className="h-[var(--control-sm)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px]"
             >
               <option value="SPY">Бенчмарк: SPY</option>
               <option value="60/40">Бенчмарк: 60/40</option>
@@ -1253,14 +1253,14 @@ function DiversificationPage() {
                   { label: "Sharpe", val: backtest.portfolio.sharpe.toFixed(2) },
                   { label: "Sortino", val: backtest.portfolio.sortino.toFixed(2) },
                 ].map((k) => (
-                  <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
-                    <div className="text-[10px] uppercase text-[var(--text-muted)]">{k.label}</div>
+                  <div key={k.label} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                    <div className="text-[10px] uppercase text-[var(--text-secondary)]">{k.label}</div>
                     <div className="mt-1 font-mono text-[15px] font-bold text-[var(--text-primary)] tabular-nums">{k.val}</div>
                   </div>
                 ))}
               </div>
 
-              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3">
+              <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                 <EChartBox
                   height={320}
                   option={{
@@ -1294,19 +1294,19 @@ function DiversificationPage() {
       {/* TAB 7: REBALANCE TRADE LIST (BUY-ONLY) */}
       {activeTab === "rebalance" ? (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[11px]">
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-1.5">
-                <span className="text-[var(--text-muted)]">Новое пополнение ($):</span>
+                <span className="text-[var(--text-secondary)]">Новое пополнение ($):</span>
                 <input
                   type="number"
                   step={500}
                   value={newCash}
                   onChange={(e) => setNewCash(Math.max(0, Number(e.target.value) || 0))}
-                  className="h-7 w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono tabular-nums"
+                  className="h-[var(--control-sm)] w-28 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono tabular-nums"
                 />
               </label>
-              <label className="inline-flex items-center gap-1.5 font-medium text-[var(--bull)]">
+              <label className="inline-flex items-center gap-1.5 font-medium text-[var(--color-profit)]">
                 <input type="checkbox" checked={buyOnly} onChange={(e) => setBuyOnly(e.target.checked)} />
                 <span>Только покупками (Buy-Only — без продаж и налогов)</span>
               </label>
@@ -1324,7 +1324,7 @@ function DiversificationPage() {
                 void exportFile(csv, "rebalance-orders.csv", "text/csv");
                 notify.success("CSV ордеров сохранён");
               }}
-              className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] hover:border-[var(--accent-blue)]"
+              className="inline-flex h-[var(--control-sm)] items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] hover:border-[var(--color-primary)]"
             >
               <FileSpreadsheet className="size-3.5" />
               Экспорт CSV
@@ -1362,9 +1362,9 @@ function DiversificationPage() {
                 {inspectedItem.metrics.map((m) => (
                   <div
                     key={m.label}
-                    className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2"
+                    className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2"
                   >
-                    <div className="font-sans text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                    <div className="font-sans text-[10px] text-[var(--text-secondary)]">{m.label}</div>
                     <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">{m.value}</div>
                   </div>
                 ))}
@@ -1388,38 +1388,38 @@ function DiversificationPage() {
         <form onSubmit={(e) => void handleCsvImport(e)} className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block text-[10px] uppercase text-[var(--text-muted)]">Тикер фонда</label>
+              <label className="mb-1 block text-[10px] uppercase text-[var(--text-secondary)]">Тикер фонда</label>
               <input
                 type="text"
                 value={csvSym}
                 onChange={(e) => setCsvSym(e.target.value.toUpperCase())}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-[12px]"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-[12px]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] uppercase text-[var(--text-muted)]">Название</label>
+              <label className="mb-1 block text-[10px] uppercase text-[var(--text-secondary)]">Название</label>
               <input
                 type="text"
                 value={csvName}
                 onChange={(e) => setCsvName(e.target.value)}
-                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[12px]"
+                className="h-8 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px]"
               />
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-[10px] uppercase text-[var(--text-muted)]">
+            <label className="mb-1 block text-[10px] uppercase text-[var(--text-secondary)]">
               CSV (колонки: ticker, name, weight, sector, country)
             </label>
             <textarea
               rows={6}
               value={csvText}
               onChange={(e) => setCsvText(e.target.value)}
-              className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2 font-mono text-[11px]"
+              className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 font-mono text-[11px]"
             />
           </div>
           <button
             type="submit"
-            className="h-8 w-full rounded-[4px] bg-[var(--accent-blue)] text-[12px] font-medium text-white"
+            className="h-8 w-full rounded-[4px] bg-[var(--color-primary)] text-[12px] font-medium text-white"
           >
             Сохранить состав ETF в базу (⌘↵)
           </button>

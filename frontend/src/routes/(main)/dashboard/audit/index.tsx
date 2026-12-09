@@ -135,7 +135,7 @@ function AllLogsAndAuditPage() {
         label: "ID",
         defaultWidth: 84,
         render: (r) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             {String(r.id).slice(0, 8)}
           </span>
         ),
@@ -147,7 +147,7 @@ function AllLogsAndAuditPage() {
         label: "Время (UTC)",
         sortable: true,
         render: (r) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             {r.created_at ? formatTerminalDateTime(r.created_at, { timezone: "UTC" }) : "—"}
           </span>
         ),
@@ -203,7 +203,7 @@ function AllLogsAndAuditPage() {
         header: "IP / Клиент",
         label: "IP / Клиент",
         render: (r) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             {r.ip_address || "—"} · {r.client_type || "Сайт"}
           </span>
         ),
@@ -221,8 +221,8 @@ function AllLogsAndAuditPage() {
             <span
               className="inline-block rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold"
               style={{
-                color: denied ? "var(--bear)" : "var(--bull)",
-                backgroundColor: denied ? "var(--bear-bg)" : "var(--bull-bg)",
+                color: denied ? "var(--color-loss)" : "var(--color-profit)",
+                backgroundColor: denied ? "var(--bg-flash-down)" : "var(--bg-flash-up)",
               }}
             >
               {denied ? "Отклонено" : r.status || "Успешно"}
@@ -243,7 +243,7 @@ function AllLogsAndAuditPage() {
         label: "ID",
         defaultWidth: 88,
         render: (e) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">{e.id.slice(0, 10)}</span>
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">{e.id.slice(0, 10)}</span>
         ),
         exportValue: (e) => e.id,
       },
@@ -253,7 +253,7 @@ function AllLogsAndAuditPage() {
         label: "Время (UTC)",
         sortable: true,
         render: (e) => (
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
             {formatTerminalDateTime(e.timestamp_utc, { timezone: "UTC" })}
           </span>
         ),
@@ -267,7 +267,7 @@ function AllLogsAndAuditPage() {
         render: (e) => (
           <span
             className="rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase"
-            style={{ backgroundColor: "var(--bear-bg)", color: "var(--bear)" }}
+            style={{ backgroundColor: "var(--bg-flash-down)", color: "var(--color-loss)" }}
           >
             {e.category}
           </span>
@@ -297,7 +297,7 @@ function AllLogsAndAuditPage() {
         header: "Контекст",
         label: "Контекст",
         render: (e) => (
-          <span className="font-mono text-[10.5px] text-[var(--text-muted)]">{e.context || "—"}</span>
+          <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">{e.context || "—"}</span>
         ),
         exportValue: (e) => e.context || "",
       },
@@ -317,7 +317,7 @@ function AllLogsAndAuditPage() {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="ht-pressable inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+            className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)]"
           >
             <Download className="size-3.5" />
             Экспорт CSV
@@ -344,8 +344,8 @@ function AllLogsAndAuditPage() {
           ]}
         />
 
-        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)]">
-          <ShieldCheck className="size-3 text-[var(--bull)]" /> APPEND-ONLY
+        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-secondary)]">
+          <ShieldCheck className="size-3 text-[var(--color-profit)]" /> APPEND-ONLY
         </span>
       </div>
 
@@ -360,13 +360,13 @@ function AllLogsAndAuditPage() {
           emptyText="Ошибок не зафиксировано"
           toolbarLeft={
             <div className="relative w-72 max-w-full">
-              <Search className="pointer-events-none absolute top-1.5 left-2.5 size-3.5 text-[var(--text-muted)]" />
+              <Search className="pointer-events-none absolute top-1.5 left-2.5 size-3.5 text-[var(--text-secondary)]" />
               <input
                 type="text"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Поиск по ошибкам, маршрутам, контексту…"
-                className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
               />
             </div>
           }
@@ -386,7 +386,7 @@ function AllLogsAndAuditPage() {
               toolbarLeft={
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative w-64 max-w-full">
-                    <Search className="pointer-events-none absolute top-1.5 left-2.5 size-3.5 text-[var(--text-muted)]" />
+                    <Search className="pointer-events-none absolute top-1.5 left-2.5 size-3.5 text-[var(--text-secondary)]" />
                     <input
                       type="text"
                       value={q}
@@ -395,7 +395,7 @@ function AllLogsAndAuditPage() {
                         setPage(1);
                       }}
                       placeholder="Поиск по пользователю, действию, IP…"
-                      className="h-7 w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] pr-2 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                      className="h-[var(--control-sm)] w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pr-2 pl-8 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
                     />
                   </div>
                   {activeTab === "audit" ? (
@@ -413,7 +413,7 @@ function AllLogsAndAuditPage() {
                             { value: "2FA TOTP", label: "2FA TOTP" },
                             { value: "Password", label: "Password" },
                           ]}
-                          className="h-7 text-[11px]"
+                          className="h-[var(--control-sm)] text-[11px]"
                         />
                       </div>
                       <div className="w-36">
@@ -428,7 +428,7 @@ function AllLogsAndAuditPage() {
                             { value: "Успешно", label: "Успешно" },
                             { value: "Отклонено", label: "Отклонено" },
                           ]}
-                          className="h-7 text-[11px]"
+                          className="h-[var(--control-sm)] text-[11px]"
                         />
                       </div>
                     </>
@@ -447,34 +447,34 @@ function AllLogsAndAuditPage() {
                 title={selectedEntry.action_label?.[language] || selectedEntry.action_label?.ru || selectedEntry.action}
                 subtitle={selectedEntry.created_at ? formatTerminalDateTime(selectedEntry.created_at) : undefined}
                 badge={selectedEntry.status || "Успешно"}
-                icon={<ShieldCheck className="size-3.5 text-[var(--accent-blue)]" />}
+                icon={<ShieldCheck className="size-3.5 text-[var(--color-primary)]" />}
               >
                 <div className="space-y-3 text-[11.5px]">
-                  <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                  <div className="divide-y divide-[var(--border-subtle)] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)]">
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">Пользователь</span>
+                      <span className="text-[var(--text-secondary)]">Пользователь</span>
                       <span className="font-medium text-[var(--text-primary)]">
                         {selectedEntry.user_name || selectedEntry.username || "System"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">Действие</span>
+                      <span className="text-[var(--text-secondary)]">Действие</span>
                       <span className="font-mono text-[11px] text-[var(--text-primary)]">{selectedEntry.action}</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">IP-адрес</span>
+                      <span className="text-[var(--text-secondary)]">IP-адрес</span>
                       <span className="font-mono tabular-nums text-[var(--text-primary)]">
                         {selectedEntry.ip_address || "—"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">Клиент / Метод</span>
+                      <span className="text-[var(--text-secondary)]">Клиент / Метод</span>
                       <span className="font-mono text-[11px] text-[var(--text-secondary)]">
                         {selectedEntry.client_type || "Сайт"} · {selectedEntry.verification_method || "Password"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">Объект</span>
+                      <span className="text-[var(--text-secondary)]">Объект</span>
                       <span className="font-mono text-[11px] text-[var(--text-secondary)]">
                         {selectedEntry.target_entity ||
                           [selectedEntry.resource_type, selectedEntry.resource_id].filter(Boolean).join(" · ") ||
@@ -482,7 +482,7 @@ function AllLogsAndAuditPage() {
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                      <span className="text-[var(--text-muted)]">Время (UTC)</span>
+                      <span className="text-[var(--text-secondary)]">Время (UTC)</span>
                       <span className="font-mono tabular-nums text-[var(--text-secondary)]">
                         {selectedEntry.created_at ? formatTerminalDateTime(selectedEntry.created_at) : "—"}
                       </span>
@@ -492,20 +492,20 @@ function AllLogsAndAuditPage() {
                   {selectedEntry.user_agent ||
                   (selectedEntry.details && typeof selectedEntry.details.user_agent === "string") ? (
                     <div className="space-y-1">
-                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                         User-Agent
                       </div>
-                      <div className="break-all rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                      <div className="break-all rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2 font-mono text-[10.5px] text-[var(--text-secondary)]">
                         {selectedEntry.user_agent || String(selectedEntry.details?.user_agent || "")}
                       </div>
                     </div>
                   ) : null}
 
                   <div className="space-y-1">
-                    <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                       Payload / Детали события
                     </div>
-                    <pre className="max-h-72 overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[10.5px] text-[var(--text-primary)]">
+                    <pre className="max-h-72 overflow-auto rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2.5 font-mono text-[10.5px] text-[var(--text-primary)]">
                       {JSON.stringify(
                         selectedEntry.details && Object.keys(selectedEntry.details).length > 0
                           ? selectedEntry.details

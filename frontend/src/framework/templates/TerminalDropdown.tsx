@@ -110,7 +110,7 @@ export function TerminalDropdown({
                 left: coords.left,
                 opacity: coords.ready ? 1 : 0,
               }}
-              className={`z-[9999] rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1 text-[11px] text-[var(--text-primary)] ${widthClassName}`}
+              className={`z-[9999] rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] p-1 text-[11px] text-[var(--text-primary)] ${widthClassName}`}
             >
               {children}
             </div>,
