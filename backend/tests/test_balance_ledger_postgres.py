@@ -287,3 +287,67 @@ async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
         assert await db.scalar(select(monitor.historical_orders.c.details)) == {"symbol": "XAUm"}
         with pytest.raises(HTTPException, match="Sequence gap"):
             await ingress.accept_batch(db, grant, batch.model_copy(update={"seq": 3}), settings)
+
+
+@pytest.mark.asyncio
+async def test_bridge_tick_waits_for_atomic_source_transfer(pg_engine, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.modules.ingest import router as ingest
+    from app.modules.mt5_monitor.schema_v1 import connections, metadata
+
+    monkeypatch.setattr(ingest, "get_settings", lambda: SimpleNamespace(mt5_monitor_enabled=True))
+    factory = async_sessionmaker(pg_engine)
+    async with pg_engine.begin() as db:
+        await db.run_sync(metadata.create_all)
+        await db.execute(connections.insert().values(
+            id=str(uuid4()), account_id="account", login="123", server="demo", name="demo",
+            epoch=2, credential_version=1, desired="RUNNING", actual="LIVE",
+            source_override="MT5_MONITORING", pending_source="TRADING_BRIDGE",
+        ))
+    full = ingest.SnapshotPayload(balance=100, equity=99, open_positions=[])
+    partial = ingest.SnapshotPayload(balance=100, equity=99)
+    async with factory.begin() as publisher, factory.begin() as tick:
+        assert not await ingest.bridge_can_project(publisher, "account", partial)
+        assert await ingest.bridge_can_project(publisher, "account", full)
+        waiting = asyncio.create_task(ingest.bridge_can_project(tick, "account"))
+        assert not (await asyncio.wait({waiting}, timeout=0.1))[0]
+        await publisher.rollback()
+        assert not await asyncio.wait_for(waiting, 2)
+    async with factory.begin() as publisher:
+        assert await ingest.bridge_can_project(publisher, "account", full)
+    async with factory.begin() as tick:
+        assert await ingest.bridge_can_project(tick, "account")
+        assert await tick.scalar(select(connections.c.pending_source)) is None
+
+
+@pytest.mark.asyncio
+async def test_financial_projection_cursor_survives_reconnect_and_rollback(pg_engine):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.modules.mt5_monitor.router import financial_snapshot
+    from app.modules.mt5_monitor.schema_v1 import connections, metadata, store_projection
+
+    factory = async_sessionmaker(pg_engine)
+    async with pg_engine.begin() as db:
+        await db.run_sync(metadata.create_all)
+        await db.execute(connections.insert().values(
+            id=str(uuid4()), account_id="account", login="123", server="demo", name="demo",
+            epoch=1, credential_version=1, desired="RUNNING", actual="LIVE",
+        ))
+    async with factory.begin() as db:
+        await store_projection(db, "account", {"account_id": "account", "balance_usd": 12})
+    async with factory.begin() as writer, factory.begin() as reader:
+        await store_projection(writer, "account", {"account_id": "account", "balance_usd": 14})
+        snapshot = await financial_snapshot(db=reader)
+        assert snapshot["accounts"] == [{"account_id": "account", "balance_usd": 12, "financial_cursor": 1}]
+        await writer.rollback()
+    async with factory.begin() as writer:
+        delta = {"account_id": "account", "balance_usd": 13}
+        await store_projection(writer, "account", delta)
+        assert delta["financial_cursor"] == 2
+    async with factory.begin() as new_window:
+        assert (await financial_snapshot(db=new_window))["accounts"] == [delta]

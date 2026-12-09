@@ -274,10 +274,12 @@ export interface ChartBundleResponse {
     time_msc?: number;
     net_profit_usd: number;
   }>;
+  broker_symbols?: string[];
   open_positions?: ChartOpenPosition[];
 }
 
 interface ChartOpenPosition {
+  magic_number?: number;
   ticket?: number;
   position_ticket: number;
   account_id: string;
@@ -660,6 +662,7 @@ export function KLineChartPro({
   }, [mode]);
   const [staleZonesInfo, setStaleZonesInfo] = useState<{ hiddenLabels: string[]; refPrice: number } | null>(null);
   const [bundleDeals, setBundleDeals] = useState<NonNullable<ChartBundleResponse["deals"]>>([]);
+  const confirmedSymbols = useRef<{chart: string; symbols: Set<string>} | null>(null);
   const [openPositions, setOpenPositions] = useState<ChartOpenPosition[]>([]);
   const [resolvedSource, setResolvedSource] = useState<string>("");
   const [bundleLatencyMs, setBundleLatencyMs] = useState<number | null>(null);
@@ -743,9 +746,12 @@ export function KLineChartPro({
     const evtAccountId = d.account_id;
     setOpenPositions((prev) => [
       ...prev.filter((p) => p.account_id !== evtAccountId),
-      ...(d.positions as ChartOpenPosition[]).filter((p) => canonicalMarketSymbol(p.symbol) === canonicalMarketSymbol(symbol)),
+      ...(d.positions as ChartOpenPosition[]).filter((p) =>
+        (!accountId || p.account_id === accountId) && (magicNumber == null || p.magic_number === magicNumber) &&
+        (p.symbol === symbol || (confirmedSymbols.current?.chart === symbol && confirmedSymbols.current.symbols.has(p.symbol)))
+      ),
     ]);
-  }, [mode, symbol]));
+  }, [mode, symbol, accountId, magicNumber]));
 
   const canonicalBarListener = useRef(onCanonicalBar);
   canonicalBarListener.current = onCanonicalBar;
@@ -1241,6 +1247,7 @@ export function KLineChartPro({
             setResolvedSource(bundle.market_stats?.provider || bundle.source || "market_ws");
             setBundleLatencyMs(bundle.market_stats?.latency_ms ?? null);
             setBundleDeals((prev) => mergeChartMarkerDeals(prev, bundle.deals ?? [], { accountId, magicNumber }));
+            confirmedSymbols.current = { chart: symbol, symbols: new Set(bundle.broker_symbols ?? [symbol]) };
             setOpenPositions(Array.isArray(bundle.open_positions) ? bundle.open_positions : []);
             onBundleLoadedRef.current?.(bundle);
           } else if (Array.isArray(bundle.deals) && bundle.deals.length > 0) {

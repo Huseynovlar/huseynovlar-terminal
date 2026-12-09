@@ -7,9 +7,10 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.crypto import hash_api_key
 from app.core.database import get_db, get_session_factory
 from app.core.deps import verify_account_api_key
@@ -38,6 +39,7 @@ from app.modules.balance_ledger import history_sync
 from app.modules.balance_ledger.domain import money
 from app.modules.balance_ledger.flags import capture
 from app.modules.balance_ledger.service import event_payload, legacy_raw, record, record_anchor
+from app.modules.mt5_monitor.schema_v1 import connections, store_projection
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
 
@@ -589,6 +591,25 @@ async def ingest_bootstrap(
     }
 
 
+async def bridge_can_project(db, account_id, snapshot=None):
+    if not get_settings().mt5_monitor_enabled:
+        return True
+    row = (await db.execute(
+        select(connections.c.id, connections.c.source_override, connections.c.pending_source)
+        .where(connections.c.account_id == account_id).with_for_update()
+    )).one_or_none()
+    if row is None:
+        return True
+    if row.pending_source == "TRADING_BRIDGE" and snapshot is not None:
+        if not snapshot.terminal_connected or "open_positions" not in snapshot.model_fields_set:
+            return False
+        await db.execute(update(connections).where(connections.c.id == row.id).values(
+            source_override="TRADING_BRIDGE", pending_source=None
+        ))
+        return True
+    return row.source_override != "MT5_MONITORING"
+
+
 @router.post("/snapshot")
 async def ingest_snapshot(
     body: SnapshotPayload,
@@ -596,6 +617,8 @@ async def ingest_snapshot(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
+    if not await bridge_can_project(db, account.id, body):
+        return {"pending_commands": []}
     div = account.currency_divisor or 1.0
     if capture(account.id):
         await record_anchor(db, account, body)
@@ -787,7 +810,7 @@ async def ingest_snapshot(
     for c in cmds:
         c.consumed = True
 
-    await db.commit()
+    await db.flush()
 
     position_payload = [
         {
@@ -838,9 +861,13 @@ async def ingest_snapshot(
         "open_count": len(body.open_positions),
         "ts": now.isoformat(),
     }
+    if get_settings().mt5_monitor_enabled:
+        await store_projection(db, account.id, snapshot_data)
+    await db.commit()
     await ws_hub.broadcast("snapshot", snapshot_data)
     await ws_hub.broadcast("account_update", snapshot_data)
-    await ws_hub.broadcast("positions_update", {"account_id": account.id, "positions": position_payload})
+    await ws_hub.broadcast("positions_update", {"account_id": account.id, "positions": position_payload,
+        "financial_cursor": snapshot_data.get("financial_cursor")})
 
     if body.symbol.strip() and body.bid > 0:
         canon_sym = canonical_asset_code(body.symbol) or body.symbol.strip().upper()
@@ -1254,10 +1281,11 @@ async def _process_mt5_ticks(symbol: str, ticks: list[TickItem]) -> int:
 async def ingest_ticks(
     body: TicksPayload,
     account: TradingAccount = Depends(verify_account_api_key),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Ingest sub-second / 1-second millisecond CopyTicks batches from ExnessPanelBridge.mq5."""
     recorded = await _process_mt5_ticks(body.symbol, body.ticks)
-    if body.position_pnl:
+    if body.position_pnl and await bridge_can_project(db, account.id):
         await ws_hub.broadcast("position_tick", _position_tick_event(body, account))
     return {"status": "ok", "recorded": recorded}
 
@@ -1412,7 +1440,10 @@ async def ingest_ws_stream(ws: WebSocket) -> None:
                     parsed = TicksPayload.model_validate(msg)
                     await _process_mt5_ticks(parsed.symbol, parsed.ticks)
                     if parsed.position_pnl:
-                        await ws_hub.broadcast("position_tick", _position_tick_event(parsed, account))
+                        async def publish_position_tick(db, ticks=parsed):
+                            if await bridge_can_project(db, acc_id):
+                                await ws_hub.broadcast("position_tick", _position_tick_event(ticks, account))
+                        await _with_db(publish_position_tick)
                 elif mtype == "snapshot":
 
                     async def _do_snap(db: AsyncSession, payload_dict: dict[str, Any] = msg) -> dict[str, Any]:

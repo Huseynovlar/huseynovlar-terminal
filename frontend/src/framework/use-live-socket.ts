@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import {
+  apiRequest,
   getAccessToken,
   handleWsRpcResponse,
   invalidateApiCache,
@@ -19,6 +20,7 @@ import {
   markWsRpcConnecting,
   registerWsRpcSocket,
 } from "@/framework/api-client";
+import { FinancialCursors } from "@/framework/financial-cursor";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
@@ -350,7 +352,35 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
 
     const isAuthRoute = () => window.location.pathname.startsWith("/auth");
 
-    const processIncomingEvent = (raw: LiveWsEvent, fromRelay: boolean) => {
+    const financialCursors = new FinancialCursors();
+    let recovering = false;
+    const recoverFinancialState = async () => {
+      if (recovering || disposed || isAuthRoute()) return;
+      recovering = true;
+      try {
+        const snapshot = await apiRequest<{ accounts: Record<string, unknown>[] }>(
+          "/accounts/monitoring/financial-snapshot", { cache: "no-store" }
+        );
+        if (disposed) return;
+        for (const data of snapshot.accounts) {
+          processIncomingEvent({ type: "account_update", data }, true, true);
+        }
+      } catch {
+        // The endpoint is unavailable while monitoring is disabled or transport is offline.
+      } finally {
+        recovering = false;
+      }
+    };
+
+    const processIncomingEvent = (raw: LiveWsEvent, fromRelay: boolean, recovery = false) => {
+      if ((raw.type === "snapshot" || raw.type === "positions_update") && typeof raw.data?.financial_cursor === "number") return;
+      if (raw.type === "account_update" && typeof raw.data?.financial_cursor === "number") {
+        const id = String(raw.data.account_id);
+        const cursor = raw.data.financial_cursor;
+        const decision = financialCursors.accept(id, cursor);
+        if (decision === "ignore") return;
+        if (!recovery && decision === "gap") void recoverFinancialState();
+      }
       if ((raw.type as string) === "app.frontend_updated" || (raw as { event?: string }).event === "app.frontend_updated") {
         window.dispatchEvent(new CustomEvent("ht:frontend-updated", { detail: raw }));
       }
@@ -470,6 +500,10 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
       }
 
       liveEventBus.publish(evt);
+      if (evt.type === "account_update" && typeof evt.data?.financial_cursor === "number") {
+        liveEventBus.publish({ ...evt, type: "snapshot" });
+        liveEventBus.publish({ ...evt, type: "positions_update" });
+      }
     };
 
     const connect = () => {
@@ -492,6 +526,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
             socket.close();
             return;
           }
+          void recoverFinancialState();
           const wasReconnect = attempt > 0;
           attempt = 0;
           registerWsRpcSocket(socket);
@@ -677,6 +712,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
     const onForceReconnect = () => {
       if (!isOwner) {
         desktopTransportCoordinator.requestSnapshot();
+        void recoverFinancialState();
         return;
       }
       attempt = 0;
@@ -701,6 +737,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
         setConnected(st.connected);
         setStatus(st.connected ? "live" : st.status);
         desktopTransportCoordinator.requestSnapshot();
+        void recoverFinancialState();
       }
     });
 

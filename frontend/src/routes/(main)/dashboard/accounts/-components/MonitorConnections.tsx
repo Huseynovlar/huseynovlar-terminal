@@ -18,6 +18,7 @@ interface Connection {
   captured_at_ms: number | null;
   desired: string;
   history_until: number | null;
+  pending_source: string | null;
   primary_source: string | null;
 }
 
@@ -40,6 +41,8 @@ const actions = {
   start: "Запустить",
   stop: "Остановить",
   reconnect: "Переподключить",
+  "prefer-monitor": "Переключить на MT5 Monitoring",
+  "prefer-bridge": "Переключить на Trading Bridge",
   resync: "Сверить историю",
   rotate: "Заменить пароль",
   disconnect: "Отключить",
@@ -142,6 +145,7 @@ export function MonitorConnections({ servers }: { servers: string[] }) {
             <p>
               Основной источник: {current.primary_source === "TRADING_BRIDGE" ? "Trading Bridge" : current.primary_source === "MT5_MONITORING" ? "MT5 Monitoring" : "—"}
               <br />
+              {current.pending_source && <>Ожидается снимок {current.pending_source === "TRADING_BRIDGE" ? "Trading Bridge" : "MT5 Monitoring"}<br /></>}
               История проверена до: {current.history_until == null ? "—" : new Date(current.history_until * 1000).toLocaleString()}
             </p>
             <FormField label="Действие" htmlFor="monitor-action">

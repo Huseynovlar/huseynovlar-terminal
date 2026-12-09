@@ -41,12 +41,14 @@ public = tuple(
         "account_id",
         "captured_at_ms",
         "history_until",
+        "pending_source",
     )
 )
 
 
 def status_query():
     source = case(
+        (connections.c.source_override.is_not(None), connections.c.source_override),
         (TradingAccount.api_key_prefix == "monitor-only", "MT5_MONITORING"),
         (TradingAccount.id.is_not(None), "TRADING_BRIDGE"),
         else_=None,
@@ -224,6 +226,14 @@ async def register(
     return await finish(db, user, idempotency_key, intent, "register", cid)
 
 
+@router.get("/financial-snapshot")
+async def financial_snapshot(_=Depends(get_current_user), db=Depends(get_db)):
+    rows = await db.execute(select(connections.c.projection, connections.c.projection_cursor).where(
+        connections.c.projection.is_not(None)
+    ))
+    return {"accounts": [dict(payload, financial_cursor=cursor) for payload, cursor in rows]}
+
+
 @router.get("/{connection_id}/status")
 async def status(connection_id: UUID, _=Depends(get_current_user), db=Depends(get_db)):
     query = status_query().add_columns(connections.c.snapshot).where(connections.c.id == str(connection_id))
@@ -243,7 +253,7 @@ async def status(connection_id: UUID, _=Depends(get_current_user), db=Depends(ge
 @router.post("/{connection_id}/{action}", status_code=202, dependencies=[Depends(secure_request)])
 async def operate(
     connection_id: UUID,
-    action: Literal["start", "stop", "reconnect", "resync", "rotate", "disconnect"],
+    action: Literal["start", "stop", "reconnect", "resync", "rotate", "disconnect", "prefer-monitor", "prefer-bridge"],
     request: Request,
     idempotency_key: UUID = Header(),
     user=Depends(require_admin),
@@ -264,7 +274,21 @@ async def operate(
     if row is None:
         raise HTTPException(404)
     changes = {}
-    if action == "rotate":
+    if action in {"prefer-monitor", "prefer-bridge"}:
+        if row["account_id"] is None:
+            raise HTTPException(409, "Canonical account unavailable")
+        account = await db.scalar(
+            select(TradingAccount).where(TradingAccount.id == row["account_id"]).with_for_update()
+        )
+        if account is None or (action == "prefer-bridge" and account.api_key_prefix == "monitor-only"):
+            raise HTTPException(409, "Bridge credential unavailable")
+        if action == "prefer-monitor" and describe_connection(row)["actual"] != "LIVE":
+            raise HTTPException(409, "Fresh attested session required")
+        changes.update(
+            pending_source="MT5_MONITORING" if action == "prefer-monitor" else "TRADING_BRIDGE",
+            actual="PROVISIONING" if row["desired"] == "RUNNING" else "STOPPED",
+        )
+    elif action == "rotate":
         version = row["credential_version"] + 1
         changes.update(
             credential_version=version,
@@ -273,7 +297,10 @@ async def operate(
         )
     elif action in {"stop", "disconnect"}:
         if row["desired"] != "STOPPED":
-            changes.update(desired="STOPPED", actual="STOPPED")
+            changes.update(
+                desired="STOPPED", actual="STOPPED",
+                pending_source="TRADING_BRIDGE" if row["source_override"] == "MT5_MONITORING" else None,
+            )
         if action == "disconnect" and row["credential"] is not None:
             changes.update(credential=None)
     elif row["credential"] is None:

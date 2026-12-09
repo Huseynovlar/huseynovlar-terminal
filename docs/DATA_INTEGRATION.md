@@ -99,3 +99,5 @@ The account list includes ledger_enabled only for accounts visible under both le
 ### Stage 7 MT5 monitoring gateway
 
 The disabled-by-default monitoring control plane uses HTTPS for password registration and replacement. Durable history uses a separate worker WSS on the backend and Stage 6 ledger evidence. See the [gateway contract, feature flags and outstanding runtime checks](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md).
+
+Stage 7 source selection and cursor recovery use migration 0012. See [gateway contracts and rollback](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md).

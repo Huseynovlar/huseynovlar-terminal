@@ -1268,6 +1268,7 @@ async def get_asset_chart_bundle(
         }
         if saved_state
         else None,
+        "broker_symbols": sorted({code, *broker_syms}),
         "open_positions": [
             {
                 "position_ticket": p.position_ticket,
@@ -1287,7 +1288,7 @@ async def get_asset_chart_bundle(
                 "mfe_usd": p.mfe_usd,
                 "open_time": p.open_time,
             }
-            for p in open_positions
+            for p in open_positions if p.symbol in {code, *broker_syms}
         ],
         "deals": [
             {

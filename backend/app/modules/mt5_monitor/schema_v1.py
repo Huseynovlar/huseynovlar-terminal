@@ -10,6 +10,10 @@ connections = Table(
     Column("login", String(20), nullable=False),
     Column("server", String(128), nullable=False),
     Column("name", String(120), nullable=False),
+    Column("projection_cursor", BigInteger, nullable=False, server_default="0"),
+    Column("projection", JSON(none_as_null=True)),
+    Column("pending_source", String(24)),
+    Column("source_override", String(24)),
     Column("desired", String(16), nullable=False),
     Column("actual", String(32), nullable=False),
     Column("epoch", BigInteger, nullable=False),
@@ -61,3 +65,12 @@ historical_orders = Table(
     Column("time_done_msc", BigInteger, nullable=False),
     Column("details", JSON, nullable=False),
 )
+
+
+async def store_projection(db, account_id, payload):
+    """Assign a per-account cursor atomically with the canonical balance and positions."""
+    revision = await db.scalar(connections.update().where(connections.c.account_id == account_id).values(
+        projection=payload, projection_cursor=connections.c.projection_cursor + 1
+    ).returning(connections.c.projection_cursor))
+    if revision is not None:
+        payload["financial_cursor"] = revision

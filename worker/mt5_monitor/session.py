@@ -162,7 +162,7 @@ def main():
     with build_opener(NoRedirect()).open(diagnostic, timeout=5) as response:
         if response.status != 204:
             return 1
-    if state == "DISCONNECTED":
+    if state in {"DISCONNECTED", "SPOOL_FULL", "ERROR"}:
         return 1
     while desired() == identity:
         time.sleep(1)

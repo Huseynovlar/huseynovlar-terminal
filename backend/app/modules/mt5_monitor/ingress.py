@@ -25,7 +25,7 @@ from app.modules.balance_ledger.flags import capture
 from app.modules.balance_ledger.history_sync import HistoryEvent
 from app.modules.balance_ledger.service import digest, event_payload, record, record_observed_anchor
 from app.modules.mt5_monitor.router import vault_key
-from app.modules.mt5_monitor.schema_v1 import connections, historical_orders, permits, receipts
+from app.modules.mt5_monitor.schema_v1 import connections, historical_orders, permits, receipts, store_projection
 from app.modules.mt5_monitor.vault import unseal
 
 router = APIRouter(tags=["monitor-worker"])
@@ -262,8 +262,11 @@ async def accept_snapshot(db, grant, snapshot, settings):
             credit=snapshot.credit,
         )
         await record_observed_anchor(db, account, observation)
-    # Issuing a Bridge key replaces the marker and gives the Bridge precedence.
-    if account.api_key_prefix == "monitor-only":
+    promoting = row["pending_source"] == "MT5_MONITORING"
+    primary = ("MT5_MONITORING" if promoting else row["source_override"]) or (
+        "MT5_MONITORING" if account.api_key_prefix == "monitor-only" else "TRADING_BRIDGE"
+    )
+    if primary == "MT5_MONITORING":
         account.last_seen_at = datetime.fromtimestamp(snapshot.captured_at_ms / 1000, UTC)
         account.last_heartbeat_at = account.last_seen_at
         account.terminal_connected = True
@@ -300,13 +303,14 @@ async def accept_snapshot(db, grant, snapshot, settings):
         .where(connections.c.id == row["id"])
         .values(
             account_id=account.id,
+            **({"source_override": primary, "pending_source": None} if promoting else {}),
             snapshot=snapshot.model_dump(mode="json"),
             actual="LIVE",
             captured_at_ms=snapshot.captured_at_ms,
         )
     )
-    await db.commit()
-    if account.api_key_prefix == "monitor-only":
+    await db.flush()
+    if primary == "MT5_MONITORING":
         from app.modules.ingest.router import _live_portfolio
 
         stamp = datetime.fromtimestamp(snapshot.captured_at_ms / 1000, UTC)
@@ -325,6 +329,9 @@ async def accept_snapshot(db, grant, snapshot, settings):
                 "sl": p.sl,
                 "tp": p.tp,
                 "profit": p.profit,
+                "profit_usd": account_amount_to_usd(
+                    p.profit + p.swap, account.currency, account.currency_divisor, decimals=4
+                ),
                 "swap": p.swap,
                 "open_time": p.time,
             }
@@ -340,12 +347,21 @@ async def accept_snapshot(db, grant, snapshot, settings):
             "positions": positions,
             "open_count": len(positions),
             "source": "MT5_MONITORING",
+            "margin_level": float(snapshot.margin_level),
+            "margin_usd": account_amount_to_usd(snapshot.margin, account.currency, account.currency_divisor),
+            "free_margin_usd": account_amount_to_usd(snapshot.margin_free, account.currency, account.currency_divisor),
             "balance_usd": account_amount_to_usd(snapshot.balance, account.currency, account.currency_divisor),
             "equity_usd": account_amount_to_usd(snapshot.equity, account.currency, account.currency_divisor),
             "floating_pnl_usd": account_amount_to_usd(snapshot.profit, account.currency, account.currency_divisor),
         }
+        await store_projection(db, account.id, payload)
+    await db.commit()
+    if primary == "MT5_MONITORING":
         await ws_hub.broadcast("account_update", payload)
-        await ws_hub.broadcast("positions_update", {"account_id": account.id, "positions": positions})
+        await ws_hub.broadcast(
+            "positions_update",
+            {"account_id": account.id, "positions": positions, "financial_cursor": payload["financial_cursor"]},
+        )
     await ws_hub.broadcast_entity_changed("account", "updated", account.id, {"id": account.id})
     return {"type": "state.accepted", "captured_at_ms": snapshot.captured_at_ms}
 
@@ -403,8 +419,11 @@ async def project_history(db, account, item):
                 tags=[f"mt5-reason:{item.reason}"] if item.reason is not None else [],
             )
         )
-    elif item.deal_type == 2 and components["profit"] is not None:
-        from app.modules.ingest.router import _classify_balance_op
+    elif components["profit"] is not None:
+        from app.modules.ingest.router import BALANCE_DEAL_TYPES, _classify_balance_op
+
+        if item.deal_type not in BALANCE_DEAL_TYPES:
+            return
 
         if await db.scalar(
             select(BalanceOperation.id).where(
@@ -519,8 +538,8 @@ async def accept_batch(db, grant, batch, settings):
         if batch.seq != await watermark(db, grant) + 1:
             raise HTTPException(409, "Sequence gap")
         for item in batch.events:
-            await project_history(db, account, item)
             await record(db, account, event_payload(item), origin="mt5-monitor", reference=str(item.mt5_deal_ticket))
+            await project_history(db, account, item)
         for order in batch.orders:
             match = (historical_orders.c.account_id == account.id, historical_orders.c.ticket == order.ticket)
             values = dict(time_done_msc=order.time_done_msc, details=order.details)
