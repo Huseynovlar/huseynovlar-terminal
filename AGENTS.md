@@ -6,7 +6,9 @@ Entry point and operational contract for AI coding agents and engineers working 
 
 ## 1. Mandatory Reading Order
 
-Before modifying code, verify `git status` and `origin/main` (`git fetch origin`), then read in this order:
+At the start of every new task or session, before inspecting or modifying project code, verify `git branch --show-current` is `main` and run `git status --short`. If the working tree is clean, run `git pull --ff-only origin main` and verify the result. If the tree is dirty, the pull fails, or local and remote history diverge, stop and report the issue without discarding changes, auto-stashing, rebasing, or force-pushing. Work only on `main`; never create branches or worktrees. Recheck remote changes before pushing; never overwrite concurrent changes.
+
+After successful synchronization, read in this order:
 
 1. [`docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`](./docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md) — **Self-contained master guide** (architecture, design system v1.4, real imports/props, layouts, CRUD, API/WSS, Motion System, testing, rules).
 2. [`docs/TERMINAL_DESIGN_SYSTEM.md`](./docs/TERMINAL_DESIGN_SYSTEM.md) — Normative UI/UX specification (**v1.0, rev 1.4**).
