@@ -110,7 +110,6 @@ def capture(mt5, request):
         raise ValueError("INVESTOR_ACCESS_UNVERIFIED")
     positions = mt5.positions_get()
     orders = mt5.orders_get()
-    history = capture_history(mt5, request["history_window"])
     account = check_identity(mt5, expected)
     if positions is None or orders is None:
         raise ValueError("SNAPSHOT_UNAVAILABLE")
@@ -120,10 +119,9 @@ def capture(mt5, request):
         if not value.is_finite():
             raise ValueError("SNAPSHOT_UNAVAILABLE")
         amounts[name] = format(value, "f")
-    return {
+    yield {
         "type": "account.state",
         "challenge": request["challenge"],
-        "history": history,
         "captured_at_ms": time.time_ns() // 1000000,
         "currency": account.currency,
         "is_demo": account.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO,
@@ -131,6 +129,15 @@ def capture(mt5, request):
         **amounts,
         "positions": [item._asdict() for item in positions],
         "orders": [item._asdict() for item in orders],
+    }
+
+    history = capture_history(mt5, request["history_window"])
+    check_identity(mt5, expected)
+    yield {
+        "type": "history.window",
+        "challenge": request["challenge"],
+        "history": history,
+        "captured_at_ms": time.time_ns() // 1000000,
     }
 
 
@@ -141,8 +148,8 @@ def main():
         data = sys.stdin.buffer.readline(4097)
         if len(data) > 4096 or not data.endswith(b"\n"):
             return 2
-        result = capture(mt5, json.loads(data))
-        print(json.dumps(result, allow_nan=False), flush=True)
+        for result in capture(mt5, json.loads(data)):
+            print(json.dumps(result, allow_nan=False), flush=True)
         return 0
     except ValueError as exc:
         code = str(exc)

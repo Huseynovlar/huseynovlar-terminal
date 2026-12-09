@@ -8,6 +8,7 @@ import socket
 import sqlite3
 import subprocess
 import time
+from contextlib import ExitStack, suppress
 from pathlib import Path
 from urllib.request import Request, build_opener
 
@@ -15,7 +16,19 @@ from manager import NoRedirect
 from supervisor import ASSIGNMENT, desired
 
 
-def capture_once(runner, stream, assignment):
+async def read_frame(process):
+    data = await asyncio.wait_for(process.stdout.readline(), timeout=65)
+    return json.loads(data)
+
+
+async def close_capture(process):
+    if process.returncode is None:
+        with suppress(ProcessLookupError):
+            process.kill()
+    await asyncio.wait_for(process.communicate(), timeout=10)
+
+
+def capture_once(runner, stream, assignment, resources):
     identity = (assignment["connection_id"], assignment["epoch"])
     origin = os.environ["MONITOR_BACKEND_ORIGIN"]
     if desired() != identity or not origin.startswith("https://"):
@@ -60,16 +73,26 @@ def capture_once(runner, stream, assignment):
     )
     start = max(0, min(cursor, now) - 120)
     packet["history_window"] = None if assignment.get("history_paused") else [start, min(now, start + 86400)]
-    child = subprocess.run(
-        ["xvfb-run", "-a", "wine", str(python), r"C:\monitor-tools\collector.py"],
-        input=json.dumps(packet).encode() + b"\n",
-        capture_output=True,
-        timeout=65,
+    child = runner.run(
+        asyncio.create_subprocess_exec(
+            "xvfb-run",
+            "-a",
+            "wine",
+            str(python),
+            r"C:\monitor-tools\collector.py",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            limit=8 * 1024 * 1024,
+        )
     )
+    resources.callback(lambda: runner.run(close_capture(child)))
+    child.stdin.write(json.dumps(packet).encode() + b"\n")
+    child.stdin.close()
     if desired() != identity:
         return 1
     # A diagnostic capture alone cannot authorize a snapshot or a history permit.
-    result = json.loads(child.stdout)
+    result = runner.run(read_frame(child))
     state = "INVESTOR_ACCESS_UNVERIFIED" if result.get("type") == "account.state" else result.get("code")
     if result.get("type") == "account.state" and result.pop("challenge", None) == challenge:
         # A private, operator-provisioned verifier may issue a grant only after runtime acceptance.
@@ -77,8 +100,6 @@ def capture_once(runner, stream, assignment):
         verifier_socket = Path("/run/monitor-verifier/service.sock")
         if verifier_socket.is_socket():
             from attestation import capture_digest, verify_capture
-
-            history = result.pop("history")
 
             def permit(scope, capture):
                 evidence = {
@@ -110,12 +131,16 @@ def capture_once(runner, stream, assignment):
                 return 1
             endpoint = "wss://" + origin.removeprefix("https://").rstrip("/") + "/api/v1/ws/account-monitor"
             runner.run(stream.publish(endpoint, token, assignment, result))
+            frame = runner.run(read_frame(child))
+            if frame.get("type") != "history.window" or frame.get("challenge") != challenge or desired() != identity:
+                return 1
+            history = frame["history"]
             if history is None:
                 return 0
             from spool import Spool
             from transport import replay
 
-            evidence = {"captured_at_ms": result["captured_at_ms"], **history}
+            evidence = {"captured_at_ms": frame["captured_at_ms"], **history}
             history_token = permit("investor-history", evidence)
             spool = Spool.resume(
                 Path("/state/checkpoints/events.sqlite"),
@@ -149,6 +174,7 @@ def capture_once(runner, stream, assignment):
                     temporary.write_text(str(history["end"]))
                     temporary.replace(checkpoint)
                 return 0
+    resources.close()
     if state not in {"AUTH_FAILED", "INVESTOR_ACCESS_UNVERIFIED", "IDENTITY_MISMATCH", "DISCONNECTED", "SPOOL_FULL"}:
         state = "ERROR"
     current = json.loads(ASSIGNMENT.read_text())
@@ -184,7 +210,8 @@ def main():
                     time.sleep(0.25)
                     continue
                 previous = current
-                status = capture_once(runner, stream, assignment)
+                with ExitStack() as resources:
+                    status = capture_once(runner, stream, assignment, resources)
                 if status:
                     return status
         finally:
