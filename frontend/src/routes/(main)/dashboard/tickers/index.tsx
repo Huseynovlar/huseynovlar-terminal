@@ -14,7 +14,7 @@ import {
 import { EtfDirectoryPanel } from "@/components/pro/EtfDirectoryPanel";
 import { MarketScannerPanel } from "@/components/pro/MarketScannerPanel";
 import { formatDynamicVolume } from "@/components/terminal/MicrostructurePanel";
-import { DEFAULT_PAGE_SIZE, PagerBar } from "@/components/ui/pager-bar";
+import { PagerBar } from "@/components/ui/pager-bar";
 import { SearchSelect } from "@/components/ui/search-select";
 import { notify } from "@/components/ui/toast";
 import { apiRequest, apiRequestPaged } from "@/framework/api-client";
@@ -109,6 +109,7 @@ function MarketTickersPage() {
   const [items, setItems] = useState<MarketTickerItem[]>([]);
   const [portfolioSet, setPortfolioSet] = useState<Set<string>>(new Set());
   const [total, setTotal] = useState(0);
+  const [pageSize, setPageSize] = useState<25 | 50 | 100>(50);
   const [loading, setLoading] = useState(true);
 
   // Manual ticker add inline modal state
@@ -135,7 +136,7 @@ function MarketTickersPage() {
       if (search.trim()) params.set("q", search.trim());
       if (assetClass !== "all") params.set("asset_class", assetClass);
       const qs = params.toString() ? `?${params.toString()}` : "";
-      const res = await apiRequestPaged<MarketTickerItem>(`/assets/tickers${qs}`, page, DEFAULT_PAGE_SIZE);
+      const res = await apiRequestPaged<MarketTickerItem>(`/assets/tickers${qs}`, page, pageSize);
       setItems(res.items);
       setTotal(res.total);
     } catch (e) {
@@ -143,7 +144,7 @@ function MarketTickersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, assetClass]);
+  }, [page, pageSize, search, assetClass]);
 
   useEffect(() => {
     void load();
@@ -706,11 +707,14 @@ function MarketTickersPage() {
       </div>
 
       {assetClass === "etf" ? (
-        <EtfDirectoryPanel search={search} />
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <EtfDirectoryPanel search={search} />
+        </div>
       ) : (
-        <div className="space-y-2">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
           <DataTable
             tableId="markets-directory-v1"
+            className="min-h-0 flex-1 rounded-none border-0"
             columns={tickerColumns}
             data={sortedItems}
             getRowId={(tk) => tk.symbol}
@@ -725,8 +729,31 @@ function MarketTickersPage() {
             enableColumnManager
             onRowClick={(tk) => void navigate({ to: "/markets/$symbol", params: { symbol: tk.symbol } })}
           />
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5">
-            <PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />
+          <div
+            data-ds-pagination="true"
+            className="flex min-h-[var(--table-footer-height)] shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] text-[var(--text-secondary)]"
+          >
+            <div className="inline-flex h-[var(--control-xs)] items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-toolbar)] p-[2px] text-[11px]">
+              {([25, 50, 100] as const).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  data-no-press="true"
+                  onClick={() => {
+                    setPageSize(sz);
+                    setPage(1);
+                  }}
+                  className={`inline-flex h-full items-center rounded-[2px] px-1.5 font-medium tabular-nums transition-colors duration-[var(--motion-micro)] ${
+                    pageSize === sz
+                      ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {sz}
+                </button>
+              ))}
+            </div>
+            <PagerBar page={page} pageSize={pageSize} total={total} onPage={setPage} />
           </div>
         </div>
       )}

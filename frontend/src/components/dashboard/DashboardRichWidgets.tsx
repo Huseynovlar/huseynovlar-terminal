@@ -965,15 +965,15 @@ export function Mt5HealthWidget({ customTitle }: { customTitle?: string }) {
   return (
     <Link
       to="/infrastructure"
-      className="flex h-full flex-col justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--color-primary)]"
+      className="flex h-full flex-col justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 transition-colors duration-[var(--motion-micro)] hover:border-[var(--color-primary)]"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-primary)]">
+        <div className="flex items-center gap-1.5 text-[var(--font-panel)] font-semibold text-[var(--text-primary)]">
           <Cpu className="size-3.5 text-[var(--color-primary)]" />
           <span>{customTitle || "Здоровье MT5 и Docker"}</span>
         </div>
         <span
-          className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold ${
+          className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
             health.bridgeConnected ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
           }`}
         >
@@ -982,30 +982,36 @@ export function Mt5HealthWidget({ customTitle }: { customTitle?: string }) {
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
-          <div className="text-[9.5px] text-[var(--text-secondary)]">Контейнеры</div>
-          <div className="font-semibold text-[var(--text-primary)] tabular-nums">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+          <div className="text-[11px] text-[var(--text-secondary)]">Контейнеры</div>
+          <div className="financial-number text-[13px] font-semibold text-[var(--text-primary)]">
             {health.containersRunning}/{health.containersTotal}
           </div>
         </div>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
-          <div className="text-[9.5px] text-[var(--text-secondary)]">Роботы EA</div>
-          <div className="font-semibold text-[var(--color-profit)] tabular-nums">{health.activeRobots} акт.</div>
-        </div>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
-          <div className="text-[9.5px] text-[var(--text-secondary)]">Host CPU</div>
+        <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+          <div className="text-[11px] text-[var(--text-secondary)]">MT5-мосты</div>
           <div
-            className="font-semibold tabular-nums"
+            className={`text-[13px] font-semibold ${
+              health.bridgeConnected ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
+            }`}
+          >
+            {health.bridgeConnected ? "Подключены" : "Нет связи"}
+          </div>
+        </div>
+        <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+          <div className="text-[11px] text-[var(--text-secondary)]">Host CPU</div>
+          <div
+            className="financial-number text-[13px] font-semibold"
             style={{ color: health.cpuPct === null ? "var(--text-secondary)" : "var(--color-primary)" }}
           >
             {health.cpuPct === null ? "—" : `${health.cpuPct.toFixed(1)}%`}
           </div>
         </div>
-        <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
-          <div className="text-[9.5px] text-[var(--text-secondary)]">Host RAM</div>
+        <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1.5">
+          <div className="text-[11px] text-[var(--text-secondary)]">Host RAM</div>
           <div
-            className="font-semibold tabular-nums"
+            className="financial-number text-[13px] font-semibold"
             style={{ color: health.ramPct === null ? "var(--text-secondary)" : "var(--color-warning)" }}
           >
             {health.ramPct === null ? "—" : `${health.ramPct.toFixed(1)}%`}

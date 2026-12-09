@@ -19,12 +19,13 @@ import {
   Pencil,
   Star,
   Trash2,
-  TrendingUp,
   X,
 } from "lucide-react";
 
 import {
   IconButton,
+  type MultiChartSlotLayout,
+  PageTabs,
   PanelHeader,
   useWorkspaceLayout,
   type ViewMode,
@@ -34,6 +35,17 @@ import {
 import type { WorkspaceFocusTarget } from "@/framework/templates/TerminalWorkspaceShell";
 
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
+import {
+  ChartCell,
+  type ChartCellConfig,
+  type ChartTimeframe,
+  type CrosshairSyncEvent,
+  type ZoomSyncEvent,
+} from "@/components/multichart/ChartCell";
+import {
+  filterRoundTripDeals,
+  formatDealsCounterLabel,
+} from "@/components/terminal/asset-deals-sync";
 import {
   type ChartBundleResponse,
   type ChartMarketStats,
@@ -407,6 +419,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [switcherQuery, setSwitcherQuery] = useState("");
   const [switcherOptions, setSwitcherOptions] = useState<Array<{ code: string; name: string; group: string }>>([]);
+  const [portfolioWatchlist, setPortfolioWatchlist] = useState<Array<{ code: string; name: string; group: string }>>([]);
+  const [watchlistLoading, setWatchlistLoading] = useState(true);
+  const [watchlistError, setWatchlistError] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [addingPortfolio, setAddingPortfolio] = useState(false);
@@ -416,7 +431,121 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       ? "portfolio"
       : "market";
 
-  // Load quick switcher options when opened
+  // Multi View state (reuses MultiChart ChartCell engine — 2, 3, or 4 independent charts)
+  const MULTI_STORAGE_KEY = "ht_asset_multi_view_v1";
+  const [multiLayout, setMultiLayout] = useState<MultiChartSlotLayout>(() => {
+    if (typeof window === "undefined") return "2x1";
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(MULTI_STORAGE_KEY) || "null") as {
+        layout?: MultiChartSlotLayout;
+      } | null;
+      if (saved?.layout === "2x1" || saved?.layout === "3" || saved?.layout === "2x2") return saved.layout;
+    } catch {
+      // ignore
+    }
+    return "2x1";
+  });
+  const [multiSlots, setMultiSlots] = useState<ChartCellConfig[]>(() => {
+    const primarySym = canonicalMarketSymbol(symbol) || symbol.toUpperCase();
+    const fallbackSymbols = [primarySym, "USTEC", "US500", "BTCUSD"].map((s, idx) =>
+      idx === 0 ? primarySym : s === primarySym ? "XAUUSD" : s,
+    );
+    if (typeof window !== "undefined") {
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(MULTI_STORAGE_KEY) || "null") as {
+          slots?: ChartCellConfig[];
+        } | null;
+        if (Array.isArray(saved?.slots) && saved.slots.length >= 2) {
+          return saved.slots.slice(0, 4).map((slot, idx) => ({
+            id: slot.id || `slot-${idx + 1}`,
+            symbol: idx === 0 ? primarySym : slot.symbol || fallbackSymbols[idx] || "USTEC",
+            timeframe: slot.timeframe || (idx === 0 ? "M5" : "M15"),
+            indicators: Array.isArray(slot.indicators) ? slot.indicators : [],
+            showMt5Zones: Boolean(slot.showMt5Zones),
+          }));
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return fallbackSymbols.map((sym, idx) => ({
+      id: `slot-${idx + 1}`,
+      symbol: sym,
+      timeframe: (idx === 0 ? "M5" : idx === 1 ? "M15" : idx === 2 ? "H1" : "H4") as ChartTimeframe,
+      indicators: [],
+      showMt5Zones: idx === 0,
+    }));
+  });
+  const [activeMultiSlotId, setActiveMultiSlotId] = useState<string>("slot-1");
+  const [maximizedMultiSlotId, setMaximizedMultiSlotId] = useState<string | null>(null);
+  const [multiCrosshairEvent, setMultiCrosshairEvent] = useState<CrosshairSyncEvent | null>(null);
+  const [multiZoomEvent, setMultiZoomEvent] = useState<ZoomSyncEvent | null>(null);
+
+  const visibleMultiSlotCount = multiLayout === "2x1" ? 2 : multiLayout === "3" ? 3 : 4;
+  const visibleMultiSlots = useMemo(
+    () => multiSlots.slice(0, visibleMultiSlotCount),
+    [multiSlots, visibleMultiSlotCount],
+  );
+  const activeMultiSlot = useMemo(
+    () => visibleMultiSlots.find((s) => s.id === activeMultiSlotId) ?? visibleMultiSlots[0] ?? null,
+    [visibleMultiSlots, activeMultiSlotId],
+  );
+
+  // Persist Multi View layout & slots
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(MULTI_STORAGE_KEY, JSON.stringify({ layout: multiLayout, slots: multiSlots }));
+    } catch {
+      // ignore
+    }
+  }, [multiLayout, multiSlots]);
+
+  // Keep slot-1 synced when route symbol changes directly
+  useEffect(() => {
+    const nextSym = canonicalMarketSymbol(symbol) || symbol.toUpperCase();
+    setMultiSlots((prev) => {
+      if (prev.length === 0) return prev;
+      if (prev[0]?.symbol === nextSym) return prev;
+      return prev.map((s, idx) => (idx === 0 ? { ...s, symbol: nextSym } : s));
+    });
+  }, [symbol]);
+
+  // Auto-load authorized portfolio assets for Watchlist panel by default (§3.22)
+  useEffect(() => {
+    let active = true;
+    setWatchlistLoading(true);
+    setWatchlistError(null);
+    apiRequestPaged<{ code: string; name: string; group?: string; asset_class?: string }>("/assets", 1, 100)
+      .then((res) => {
+        if (!active) return;
+        const seen = new Set<string>();
+        const deduped: Array<{ code: string; name: string; group: string }> = [];
+        for (const item of res.items ?? []) {
+          if (!item?.code) continue;
+          const canon = canonicalMarketSymbol(item.code) || item.code.toUpperCase();
+          const group = item.group || item.asset_class || "";
+          const key = `${canon}::${group.toUpperCase()}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          deduped.push({ code: item.code, name: item.name || item.code, group });
+        }
+        setPortfolioWatchlist(deduped);
+        setSwitcherOptions((prev) => (prev.length > 0 ? prev : deduped));
+      })
+      .catch((err) => {
+        if (!active) return;
+        setWatchlistError(err instanceof Error ? err.message : "Не удалось загрузить портфель");
+      })
+      .finally(() => {
+        if (active) setWatchlistLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Load quick switcher options when dropdown is opened
   useEffect(() => {
     if (!switcherOpen) return;
     let active = true;
@@ -1606,12 +1735,79 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
   const optionsTabLabel = optionsCount !== null ? `Опционы (${optionsCount})` : "Опционы";
 
+  const filteredDeals = useMemo(
+    () => filterRoundTripDeals(deals, { symbol: canonSym, accountId: selectedAccountId }),
+    [deals, canonSym, selectedAccountId],
+  );
+
+  const filteredRobotsList = useMemo(
+    () => robots.filter((r) => selectedAccountId === "ALL" || r.account_id === selectedAccountId),
+    [robots, selectedAccountId],
+  );
+
+  const activeWorkspaceSymbol =
+    workspace.state.mode === "multi" && activeMultiSlot ? activeMultiSlot.symbol : displayCode;
+
+  // Register contextual AI actions (AI Прогноз + AI Обзор) under single global Topbar AI Сводка (§1.4, §3.22)
+  useEffect(() => {
+    useTerminalStore.getState().setAiContextActions([
+      {
+        id: "asset-ai-forecast",
+        label: `AI Прогноз — ${activeWorkspaceSymbol}`,
+        description: "Структурированный прогноз движения цены и уровней",
+        onSelect: () => {
+          useTerminalStore.getState().openAiDrawer(
+            {
+              pageRoute: typeof window !== "undefined" ? window.location.pathname : `/markets/${activeWorkspaceSymbol}`,
+              symbol: activeWorkspaceSymbol,
+              entityLabel: `${activeWorkspaceSymbol} — Прогноз`,
+              initialQuestion: `Построй структурированный AI-прогноз движения цены по ${activeWorkspaceSymbol} на основе текущих данных, MTF-конфлюэнса и зон EA.`,
+              autoRun: true,
+              includePriceForecast: true,
+              pageContext: {
+                symbol: activeWorkspaceSymbol,
+                price: displayPrice ?? 0,
+                change_pct: marketStats?.change_pct ?? 0,
+                high_24h: marketStats?.high_24h ?? 0,
+                low_24h: marketStats?.low_24h ?? 0,
+                spread_bps: marketStats?.spread_bps ?? 0,
+                mtf_confluence: mtfConfluence?.timeframes ?? [],
+                mt5_zones: mt5Zones
+                  ? {
+                      sell_zone: mt5Zones.sellZone,
+                      fair: mt5Zones.fair,
+                      mean: mt5Zones.mean,
+                      buy_zone: mt5Zones.buyZone,
+                    }
+                  : undefined,
+                open_positions_count: filteredOpenPositions.length,
+                robots_count: filteredRobotsList.length,
+              },
+            },
+            "chat",
+          );
+        },
+      },
+      {
+        id: "asset-ai-brief",
+        label: aiLoading ? "AI Обзор (анализ…)" : `AI Обзор — ${activeWorkspaceSymbol}`,
+        description: "Краткая сводка по активу за 24 часа",
+        disabled: aiLoading,
+        onSelect: () => void handleAiBrief(),
+      },
+    ]);
+    return () => {
+      useTerminalStore.getState().setAiContextActions([]);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWorkspaceSymbol, aiLoading, displayPrice, filteredOpenPositions.length, filteredRobotsList.length]);
+
   const dockTabs: Array<{ id: DockTab; label: string }> =
     effectiveMode === "portfolio"
       ? [
-          { id: "robots", label: `Роботы (${robots.length})` },
-          { id: "positions", label: `Открытые позиции (${openPositions.length})` },
-          { id: "deals", label: `Сделки (${deals.length})` },
+          { id: "robots", label: `Роботы (${filteredRobotsList.length})` },
+          { id: "positions", label: `Открытые позиции (${filteredOpenPositions.length})` },
+          { id: "deals", label: formatDealsCounterLabel(filteredDeals.length, loadingMeta || dealsLoading) },
           { id: "liquidity", label: "Ликвидность и сессии" },
           { id: "news", label: `Новости (${marketNews.length})` },
           { id: "calendar", label: `Календарь (${marketCalendar.length})` },
@@ -1639,11 +1835,14 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
 
   const filteredWatchlist = useMemo(() => {
     const q = watchlistFilter.trim().toLowerCase();
-    if (!q) return switcherOptions;
-    return switcherOptions.filter(
-      (opt) => opt.code.toLowerCase().includes(q) || opt.name.toLowerCase().includes(q),
+    if (!q) return portfolioWatchlist;
+    return portfolioWatchlist.filter(
+      (opt) =>
+        opt.code.toLowerCase().includes(q) ||
+        opt.name.toLowerCase().includes(q) ||
+        opt.group.toLowerCase().includes(q),
     );
-  }, [switcherOptions, watchlistFilter]);
+  }, [portfolioWatchlist, watchlistFilter]);
 
   return (
     <TerminalWorkspaceShell
@@ -1662,6 +1861,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         <WorkspaceToolbar
           mode={workspace.state.mode}
           onModeChange={handleWorkspaceModeChange}
+          multiLayout={multiLayout}
+          onMultiLayoutChange={setMultiLayout}
           panels={workspace.state.panels}
           onTogglePanel={workspace.togglePanel}
           focusedPanelId={workspace.state.focusedPanelId}
@@ -1678,7 +1879,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
         <div className="flex h-full min-h-0 flex-1 flex-col">
           <PanelHeader
             title="Watchlist"
-            meta={`${filteredWatchlist.length}`}
+            meta={watchlistLoading ? "…" : `Портфель · ${filteredWatchlist.length}`}
             focused={workspace.state.focusedPanelId === "watchlist"}
             onToggleFocus={() => workspace.focusPanel("watchlist")}
             onClose={() => {
@@ -1691,45 +1892,75 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               type="search"
               value={watchlistFilter}
               onChange={(e) => setWatchlistFilter(e.target.value)}
-              placeholder="Поиск тикера…"
+              placeholder="Поиск в портфеле…"
               className="h-[var(--control-sm)] w-full rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none focus:border-[var(--focus-ring)]"
             />
           </div>
           <div className="scroll-owner min-h-0 flex-1 overflow-y-auto">
-            {filteredWatchlist.map((opt) => {
-              const isCurrent = canonicalMarketSymbol(opt.code) === canonSym;
-              return (
-                <button
-                  key={opt.code}
-                  type="button"
-                  onClick={() => {
-                    if (mode === "portfolio") {
-                      void navigate({ to: "/dashboard/hubs/$code", params: { code: opt.code } });
-                    } else {
-                      void navigate({ to: "/dashboard/tickers/$symbol", params: { symbol: opt.code } });
-                    }
-                  }}
-                  className={`flex h-[var(--table-row-compact)] w-full items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-2 text-left text-[11px] transition-colors duration-[var(--motion-micro)] ${
-                    isCurrent
-                      ? "bg-[var(--bg-selected)] font-semibold text-[var(--text-primary)]"
-                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <AssetLogo symbol={opt.code} size={14} />
-                    <span className="truncate font-semibold text-[var(--text-primary)]">{opt.code}</span>
-                  </span>
-                  <span className="max-w-[90px] truncate text-[10px] text-[var(--text-secondary)]">
-                    {opt.name}
-                  </span>
-                </button>
-              );
-            })}
-            {filteredWatchlist.length === 0 ? (
-              <div className="px-2 py-4 text-center text-[11px] text-[var(--text-secondary)]">
-                Нет инструментов
+            {watchlistLoading ? (
+              <div className="space-y-1 p-2">
+                <TerminalSkeleton className="h-6 w-full" />
+                <TerminalSkeleton className="h-6 w-full" />
+                <TerminalSkeleton className="h-6 w-full" />
               </div>
-            ) : null}
+            ) : watchlistError ? (
+              <div className="px-2 py-4 text-center text-[11px] text-[var(--color-loss)]">{watchlistError}</div>
+            ) : filteredWatchlist.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 px-2 py-4 text-center text-[11px] text-[var(--text-secondary)]">
+                <span>
+                  {portfolioWatchlist.length === 0
+                    ? "В портфеле пока нет отслеживаемых инструментов"
+                    : "По фильтру ничего не найдено"}
+                </span>
+                {portfolioWatchlist.length === 0 ? (
+                  <Link
+                    to="/portfolio"
+                    className="inline-flex h-[var(--control-xs)] items-center rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--color-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    Открыть портфель
+                  </Link>
+                ) : null}
+              </div>
+            ) : (
+              filteredWatchlist.map((opt) => {
+                const isCurrent =
+                  canonicalMarketSymbol(opt.code) === canonicalMarketSymbol(activeWorkspaceSymbol);
+                return (
+                  <button
+                    key={`${opt.code}:${opt.group}`}
+                    type="button"
+                    onClick={() => {
+                      if (workspace.state.mode === "multi" && activeMultiSlot) {
+                        setMultiSlots((prev) =>
+                          prev.map((slot) =>
+                            slot.id === activeMultiSlot.id ? { ...slot, symbol: opt.code } : slot,
+                          ),
+                        );
+                        return;
+                      }
+                      if (mode === "portfolio") {
+                        void navigate({ to: "/dashboard/hubs/$code", params: { code: opt.code } });
+                      } else {
+                        void navigate({ to: "/dashboard/tickers/$symbol", params: { symbol: opt.code } });
+                      }
+                    }}
+                    className={`flex h-[var(--table-row-compact)] w-full items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-2 text-left text-[11px] transition-colors duration-[var(--motion-micro)] ${
+                      isCurrent
+                        ? "bg-[var(--bg-selected)] font-semibold text-[var(--text-primary)]"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <AssetLogo symbol={opt.code} size={14} />
+                      <span className="truncate font-semibold text-[var(--text-primary)]">{opt.code}</span>
+                    </span>
+                    <span className="max-w-[90px] truncate text-[10px] text-[var(--text-secondary)]">
+                      {opt.name}
+                    </span>
+                  </button>
+                );
+              })
+            )}
           </div>
         </div>
       }
@@ -1739,7 +1970,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             <button
               type="button"
               onClick={handleBackNavigation}
-              className="flex size-7 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
+              className="flex size-[var(--control-sm)] shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--border-active)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               title="Назад (с сохранением фильтров)"
             >
               <ArrowLeft className="size-3.5" />
@@ -1909,58 +2140,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             )}
           </div>
 
-          {/* Right Actions */}
+          {/* Right Actions (AI Прогноз & AI Обзор consolidated under global Topbar AI Сводка per §1.4) */}
           <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-            <button
-              type="button"
-              onClick={() =>
-                useTerminalStore.getState().openAiDrawer(
-                  {
-                    pageRoute: typeof window !== "undefined" ? window.location.pathname : `/markets/${displayCode}`,
-                    entityLabel: displayCode,
-                    symbol: displayCode,
-                    includePriceForecast: true,
-                    initialQuestion: `Сформируй структурированный прогноз движения цены по ${displayCode} (базовый сценарий Intraday / 1–3 дня, уровни поддержки/сопротивления, зоны MT5/VWAP/GEX/COMEX, макро-драйверы и уровень отмены).`,
-                    autoRun: true,
-                    pageContext: {
-                      symbol: displayCode,
-                      mode,
-                      price: livePriceRef.current ?? marketStats?.price ?? 0,
-                      change_24h_pct: marketStats?.change_pct ?? 0,
-                      high_24h: marketStats?.high_24h ?? 0,
-                      low_24h: marketStats?.low_24h ?? 0,
-                      spread_bps: marketStats?.spread_bps ?? 0,
-                      mtf_confluence: mtfConfluence?.timeframes ?? [],
-                      mt5_zones: mt5Zones
-                        ? {
-                            sell_zone: mt5Zones.sellZone,
-                            fair: mt5Zones.fair,
-                            mean: mt5Zones.mean,
-                            buy_zone: mt5Zones.buyZone,
-                          }
-                        : undefined,
-                      open_positions_count: openPositions.length,
-                      robots_count: robots.length,
-                    },
-                  },
-                  "chat",
-                )
-              }
-              className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--color-primary)]/50 bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--color-primary)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white"
-              title="Структурированный AI Прогноз движения цены (/ws/ai)"
-            >
-              <TrendingUp className="size-3 shrink-0" />
-              AI Прогноз
-            </button>
-            <button
-              type="button"
-              disabled={aiLoading}
-              onClick={() => void handleAiBrief()}
-              className="inline-flex h-[var(--control-sm)] shrink-0 items-center whitespace-nowrap rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-toolbar)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:opacity-60"
-            >
-              {aiLoading ? "Анализ..." : "AI Обзор"}
-            </button>
-
             {mode === "market" ? (
               inPortfolio ? (
                 <Link
@@ -2155,21 +2336,107 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             ) : null}
           </div>
 
-          <div className="min-h-0 flex-1">
-            <KLineChartPro
-              symbol={displayCode}
-              mode={effectiveMode}
-              mt5Zones={mt5Zones}
-              focusedTrade={sideInspector?.kind === "trade" ? sideInspector.trade : null}
-              feedHealth={feedHealth}
-              feedProvider={feedProvider}
-              feedLatencyMs={feedLatencyMs}
-              initialBundle={bootstrapBars}
-              initialProviders={bootstrapProviders}
-              bootstrapLoading={bootstrapLoading}
-              onBundleLoaded={handleBundleLoaded}
-              onProviderChange={handleProviderChange}
-            />
+          <div className="min-h-0 flex-1 overflow-hidden">
+            {workspace.state.mode === "multi" ? (
+              <div
+                data-multi-view-grid={multiLayout}
+                className={`grid h-full min-h-0 w-full gap-1 bg-[var(--bg-workspace)] p-1 ${
+                  maximizedMultiSlotId
+                    ? "grid-cols-1 grid-rows-1"
+                    : multiLayout === "2x1"
+                      ? "grid-cols-1 md:grid-cols-2 grid-rows-1"
+                      : multiLayout === "3"
+                        ? "grid-cols-1 md:grid-cols-2 grid-rows-2"
+                        : "grid-cols-1 md:grid-cols-2 grid-rows-2"
+                }`}
+              >
+                {visibleMultiSlots
+                  .filter((slot) => !maximizedMultiSlotId || slot.id === maximizedMultiSlotId)
+                  .map((slot, idx) => (
+                    <div
+                      key={slot.id}
+                      className={`min-h-0 min-w-0 ${
+                        !maximizedMultiSlotId && multiLayout === "3" && idx === 0 ? "md:col-span-2" : ""
+                      }`}
+                    >
+                      <ChartCell
+                        cell={slot}
+                        isActive={activeMultiSlot?.id === slot.id}
+                        isMaximized={maximizedMultiSlotId === slot.id}
+                        canClose={visibleMultiSlots.length > 2}
+                        syncCrosshair={true}
+                        syncZoom={false}
+                        crosshairEvent={multiCrosshairEvent}
+                        zoomEvent={multiZoomEvent}
+                        onBroadcastCrosshair={setMultiCrosshairEvent}
+                        onBroadcastZoom={setMultiZoomEvent}
+                        replayActive={false}
+                        replayPickingStart={false}
+                        replayStartTs={null}
+                        replayCursorTs={null}
+                        paperTrade={null}
+                        onSelect={() => setActiveMultiSlotId(slot.id)}
+                        onChangeSymbol={(nextSym) =>
+                          setMultiSlots((prev) =>
+                            prev.map((item) => (item.id === slot.id ? { ...item, symbol: nextSym } : item)),
+                          )
+                        }
+                        onChangeTimeframe={(nextTf) =>
+                          setMultiSlots((prev) =>
+                            prev.map((item) => (item.id === slot.id ? { ...item, timeframe: nextTf } : item)),
+                          )
+                        }
+                        onToggleIndicator={(ind) =>
+                          setMultiSlots((prev) =>
+                            prev.map((item) =>
+                              item.id === slot.id
+                                ? {
+                                    ...item,
+                                    indicators: item.indicators.includes(ind)
+                                      ? item.indicators.filter((x) => x !== ind)
+                                      : [...item.indicators, ind],
+                                  }
+                                : item,
+                            ),
+                          )
+                        }
+                        onToggleMt5Zones={() =>
+                          setMultiSlots((prev) =>
+                            prev.map((item) =>
+                              item.id === slot.id ? { ...item, showMt5Zones: !item.showMt5Zones } : item,
+                            ),
+                          )
+                        }
+                        onToggleMaximize={() =>
+                          setMaximizedMultiSlotId((prev) => (prev === slot.id ? null : slot.id))
+                        }
+                        onClose={() => {
+                          if (multiLayout === "2x2") setMultiLayout("3");
+                          else if (multiLayout === "3") setMultiLayout("2x1");
+                        }}
+                      />
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <KLineChartPro
+                symbol={displayCode}
+                mode={effectiveMode}
+                accountId={selectedAccountId === "ALL" ? null : selectedAccountId}
+                totalDealsCount={filteredDeals.length}
+                dealsLoading={loadingMeta || dealsLoading}
+                mt5Zones={mt5Zones}
+                focusedTrade={sideInspector?.kind === "trade" ? sideInspector.trade : null}
+                feedHealth={feedHealth}
+                feedProvider={feedProvider}
+                feedLatencyMs={feedLatencyMs}
+                initialBundle={bootstrapBars}
+                initialProviders={bootstrapProviders}
+                bootstrapLoading={bootstrapLoading}
+                onBundleLoaded={handleBundleLoaded}
+                onProviderChange={handleProviderChange}
+              />
+            )}
           </div>
 
           {/* Full ep_ipc Inspector Modal */}
@@ -2480,7 +2747,11 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           <div key="microstructure" className="ht-inspector-content-swap flex h-full min-h-0 flex-1 flex-col">
             <PanelHeader
               title="DOM / Tick Tape"
-              meta={displayCode}
+              meta={
+                <span className="text-[12px] font-normal text-[var(--text-secondary)]">
+                  {activeWorkspaceSymbol}
+                </span>
+              }
               focused={workspace.state.focusedPanelId === "microstructure"}
               onToggleFocus={() => workspace.focusPanel("microstructure")}
               onClose={() => {
@@ -2490,8 +2761,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             />
             <div className="min-h-0 flex-1 overflow-hidden">
               <MicrostructurePanel
-                symbol={displayCode}
-                initialPrice={displayPrice}
+                symbol={activeWorkspaceSymbol}
+                initialPrice={activeWorkspaceSymbol === displayCode ? displayPrice : null}
                 liquidations={liquidations}
                 feedHealth={feedHealth}
                 feedProvider={feedProvider}
@@ -2500,7 +2771,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 resolvedProvider={marketStats?.provider || undefined}
                 sourceSwitchKey={sourceSwitchKey}
                 sourceSwitching={sourceSwitching}
-                initialTicks={bootstrapTicks}
+                initialTicks={activeWorkspaceSymbol === displayCode ? bootstrapTicks : null}
                 bootstrapLoading={bootstrapLoading}
               />
             </div>
@@ -2510,29 +2781,22 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       strip={null}
       bottomDock={
         <>
-          {/* Dock Tab Bar (36px) */}
-          <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
-          <div className="flex h-full items-center gap-4 overflow-x-auto">
-            {dockTabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setDockTab(tab.id);
-                  setDockCollapsed(false);
-                }}
-                className={`flex h-full shrink-0 items-center border-b-2 text-[11px] font-medium transition-colors duration-[var(--motion-fast)] ${
-                  dockTab === tab.id && !dockCollapsed
-                    ? "border-[var(--color-primary)] text-[var(--text-primary)]"
-                    : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          {/* Dock Tab Bar (v1.4: white surface + compact blue active panel tabs) */}
+          <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2">
+            <PageTabs<DockTab>
+              variant="panel"
+              fullWidth={false}
+              aria-label="Вкладки нижней панели актива"
+              items={dockTabs}
+              value={dockTab}
+              onChange={(next) => {
+                setDockTab(next);
+                setDockCollapsed(false);
+              }}
+              className="border-0 bg-transparent px-0"
+            />
 
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <IconButton
               size="xs"
               variant="ghost"
@@ -2568,14 +2832,26 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           </div>
         </div>
 
-        {/* Dock Content */}
+        {/* Dock Content: table tabs own internal row scroll with sticky thead & white footer; analytics tabs scroll independently */}
         {!dockCollapsed ? (
-          <div key={dockTab} className="ht-tab-panel-enter pro-scroll min-h-0 flex-1 overflow-auto bg-[var(--bg-workspace)] p-1.5">
+          <div
+            key={dockTab}
+            className={
+              dockTab === "robots" ||
+              dockTab === "positions" ||
+              dockTab === "deals" ||
+              dockTab === "news" ||
+              dockTab === "calendar"
+                ? "ht-tab-panel-enter flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg-surface)]"
+                : "ht-tab-panel-enter pro-scroll min-h-0 flex-1 overflow-y-auto bg-[var(--bg-workspace)] p-2"
+            }
+          >
             {dockTab === "robots" && effectiveMode === "portfolio" ? (
               <DataTable
                 key="asset-robots-v1"
                 tableId="asset-robots-v1"
-                data={robots}
+                data={filteredRobotsList}
+                className="h-full rounded-none border-0"
                 loading={loadingMeta}
                 skeletonRows={5}
                 getRowId={(r) => r.id}
@@ -2741,6 +3017,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 key="asset-positions-v1"
                 tableId="asset-positions-v1"
                 data={filteredOpenPositions}
+                className="h-full rounded-none border-0"
                 loading={loadingMeta}
                 skeletonRows={5}
                 getRowId={(p) => String(p.position_ticket)}
@@ -2863,7 +3140,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               <DataTable<RoundTripTrade>
                 key="asset-deals-v2"
                 tableId="asset-deals-v2"
-                data={deals}
+                data={filteredDeals}
+                className="h-full rounded-none border-0"
                 loading={loadingMeta || dealsLoading}
                 skeletonRows={5}
                 getRowId={(d) => d.id}
@@ -3031,6 +3309,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 key="asset-news-v2"
                 tableId="asset-news-v2"
                 data={marketNews}
+                className="h-full rounded-none border-0"
                 loading={loadingMeta}
                 skeletonRows={5}
                 getRowId={(n) => n.id}
@@ -3140,6 +3419,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                 key="asset-calendar-v2"
                 tableId="asset-calendar-v2"
                 data={marketCalendar}
+                className="h-full rounded-none border-0"
                 loading={loadingMeta}
                 skeletonRows={5}
                 getRowId={(ev) => ev.id}
@@ -3282,18 +3562,18 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               />
             ) : dockTab === "derivatives" ? (
               <div className="flex flex-col gap-2 px-1.5 py-1.5 font-sans">
-                {/* Clean Header with Full (Non-Truncated) Source Badges & Report Date */}
+                {/* Compact metadata bar with report date and sources (no repeated title per §3.22) */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[12px] font-semibold text-[var(--text-primary)]">
-                      Деривативы и позиционирование — {displayCode}
+                    <span className="financial-number text-[11px] font-medium text-[var(--text-secondary)]">
+                      {displayCode}
                     </span>
                     {derivativesData?.cot?.report_date ? (
-                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)] tabular-nums">
                         Отчёт от {derivativesData.cot.report_date}
                       </span>
                     ) : derivativesData?.treasury?.[0]?.date ? (
-                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] tabular-nums">
+                      <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)] tabular-nums">
                         Данные от {derivativesData.treasury[0].date}
                       </span>
                     ) : null}

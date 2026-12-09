@@ -1,48 +1,46 @@
-# Huseynovlar Terminal — Design Migration Progress & Stage 5 Closure
+# Huseynovlar Terminal — Design Migration Progress & Stage 5.1 Closure
 
-**Current Stage:** **Stage 5 — Independent Final Review, Bug Fix & Data Integrity (COMPLETED)**  
+**Current Stage:** **Stage 5.1 — Final UI Consistency & ASSET-04 (COMPLETED at code/test/build level)**  
 **Date:** 2026-12-09  
 **Branch:** `main` (strict direct commits, zero extra branches, zero PRs)  
 **Stage 1 Baseline SHA:** `d3cf6743dfc1c9785d124f7eb19c5efb2916d325`  
 **Stage 2 Baseline SHA:** `0f285b5`  
 **Stage 3 Baseline SHA:** `b1af273`  
 **Stage 4 Baseline SHA:** `17156a5e6f398afea2c25550cff9cd1e59a5edee`  
-**Stage 5 Baseline SHA:** `525f6c9e7cf9d392d8d65909f875eb699383b44f`
+**Stage 5 Baseline SHA:** `525f6c9e7cf9d392d8d65909f875eb699383b44f`  
+**Stage 5.1 Baseline SHA:** `420e6d22c584c120edf57e82c08f4c3017dc0eb0`
 
-> **Honest Acceptance Status:** Stages 1–5 are **COMPLETE at code, automated unit/governance (90/90 tests across 23 suites), backend static/logic (`ruff` + AST/config/TWR matrix), production build (`vite` + Nitro), and Playwright/Chromium 158 CDP runtime verification levels**. Physical macOS/Windows Tauri desktop hardware checks (60/120/144 Hz GPU FPS, WKWebView/WebView2 multi-window, live WSS soak) and full PostgreSQL/Redis `pytest` remain **`BLOCKED` (Environment)** in the headless Linux VM.
+> **Honest Acceptance Status:** Stages 1–5.1 are **COMPLETE at code, automated unit/governance/regression tests, backend static `ruff` checks, and production build (`vite` + Nitro) levels**. Physical macOS/Windows Tauri desktop hardware checks (60/120/144 Hz GPU FPS, WKWebView/WebView2 multi-window, live WSS soak) and full PostgreSQL/Redis `pytest` remain **`BLOCKED` (Environment)** in the headless Linux VM.
 
 ---
 
-## 1. Stage 5 Gate Status Summary
+## 0. Stage 5.1 Gate Status Summary (Design System v1.4 + ASSET-04)
+
+| Gate | Status | Evidence / Notes |
+|---|---|---|
+| **5.1A. Unified Visual Standard v1.4** | **PASS** | White `PageTabs` & `SegmentedTabs` (`--bg-surface`, exact `40px` bar, `32px` tabs, solid `#2563EB` active tab with white text, horizontal scroll, keyboard nav); `32px` `SegmentedControl` (`--bg-toolbar` track, blue active) including `EnvModeSwitcher`; white `36px` `DataTable` pagination (`--bg-surface`, `24px` controls, `25/50/100`, explicit `0 записей`); `DropSelect` in `WorkspaceToolbar`. |
+| **5.1B. Markets Directory P0 & All Pages Consistency** | **PASS** | Fixed `tickers/index.tsx` `FixedLayout` scroll ownership (`flex min-h-0 flex-1 flex-col overflow-hidden`) + white `25/50/100` footer; unified `Accounts & Brokers` (`PageTabs` + `paginate` + `SegmentedControl`), `Treasury` (`paginate` + `SegmentedControl`), `Journal`, `Containers`, `Robots`, `Dividends`, `Calendars` (white footer), `EOD Briefs` (removed marketing subtitle), `Profile Popover` (removed duplicate `STALE`, `SoundEngine` label, unified `SegmentedControl` theme). |
+| **5.1C. Dashboard 12-Widget Default Preset** | **PASS** | Updated `FALLBACK_DEFAULT_WIDGETS` and backend `DEFAULT_DASHBOARD_WIDGETS` (`CURRENT_DASHBOARD_GRID_VERSION = 4`) to exact 12 widgets across 6 full 12-column rows without gaps; adapted `Mt5HealthWidget` into compact 4-column strip without duplicate robot metric; cleaned raw paths from catalog descriptions; custom user presets preserved. |
+| **5.1D. Asset Terminal (Watchlist, Multi View, AI, Dock, Derivatives)** | **PASS** | Auto-loaded deduplicated portfolio Watchlist (`/assets`); implemented real Multi View (`2/3/4` independent `ChartCell` slots with persisted symbols/timeframes/indicators, Watchlist slot assignment, DOM active-slot sync); consolidated `AI Прогноз` & `AI Обзор` into single global Topbar `AI Сводка` menu (`TopbarAiEntrypoint`); normalized DOM title (`13/600`) & symbol (`12/400`); upgraded Bottom Dock tabs to `PageTabs variant="panel"` + fixed table scroll ownership; removed repeated Derivatives title line. |
+| **5.1E. ASSET-04 Deal Counter & Chart Marker Sync** | **PASS** | Separated total round-trip count (`filterRoundTripDeals` shared between top button and Bottom Dock tab, `Сделки (…)` while loading) from range-based chart marker loading; fixed `market_only` on timeframe switch, historical marker auto-fetch on `isOlderChunk`, and `account_id`/`magic_number` preservation on WSS `trade_event` & filter switch. Covered by regression tests (0 / 1 / many / multi-account / symbol switch / WSS / loading). |
+| **5.1F. Documentation v1.4 & Reference Templates** | **PASS** | Updated `TERMINAL_DESIGN_SYSTEM.md`, `TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`, `UI_COMPONENTS.md`, `TERMINAL_BUG_REGISTRY.md`, `DESIGN_MIGRATION_PROGRESS.md`, `AGENTS.md`, `frontend/AGENTS.md`, and `ReferenceTemplates.tsx` to rev 1.4. |
+| **5.1G. Physical Tauri Desktop QA & Full DB `pytest`** | **BLOCKED (Env)** | Headless Linux VM cannot run physical macOS WKWebView / Windows WebView2 or full PostgreSQL/Redis DB `pytest`. |
+
+---
+
+## 1. Stage 5 Gate Status Summary (Historical Baseline `420e6d22`)
 
 | Gate | Status | Evidence / Notes |
 |---|---|---|
 | **5A. Sidebar Overlap & Smooth Motion (`BUG-01`, §8)** | **PASS** | Fixed cyclic `--sidebar-width` in `TerminalShellLayout.tsx` and overrode `[data-slot="sidebar-gap"]` / `[data-slot="sidebar-container"]` transitions in `motion.css` (`200ms` `--motion-panel --ease-layout`). Playwright verified `216px ↔ 48px`, `0px` overlap, `0.2s` computed transition. |
 | **5B. Navigation, Loading Races & Error Classification (`BUG-02`, `BUG-03`, `MAP-01`, `ERR-01`)** | **PASS** | Fixed `&& !silent` infinite-skeleton race in 5 pages (`analytics`, `treasury`, `treemap`, `journal`, `news`); hardened `config.py` `load_yaml_config()` for `treemap.yaml` (`sp500_top`); removed fake `fx_metals` fallback; added `classifyRuntimeError()` in `error-logger.ts`. |
 | **5C. Unified Route-Aware Skeleton System (`SKEL-01`, `NAV-04`)** | **PASS** | Added `RouteSkeleton`, `resolveRouteSkeletonKind` (`route-skeleton-kind.ts`), `FixedTableSkeleton`, `DashboardSkeleton`, `AnalyticsSkeleton`, `AssetTerminalSkeleton`, `MultiChartSkeleton`, `InspectorSkeleton`, `FormSkeleton`, `MapSkeleton`, `TreemapSkeleton`. Asset Terminal & MultiChart never flash table skeletons. |
-| **5D. Dashboard Preset, Single AI Summary, UI Unification & Asset Terminal (`DASH-01`, `AI-01`, `TAB-01`, `CAL-01`, `ASSET-01..03`)** | **PASS** | Curated 5-row default Dashboard preset (removed duplicate macro widget, preserved catalog & saved user layouts); unified single global `AI Сводка` in Topbar (`PageHeader` `showAiButton = false`); unified `PageTabs` across Portfolio, Analytics, Dividends, Treasury, Calendars, Robots; added `FixedLayout` + sticky headers + `25/50/100` pagination on Calendars; compact `IconButton` + Popover preset save in `WorkspaceToolbar`; `ChartCell` right-axis offset `52px`; `CompetingRisksPanel` legend/axis fix; RU pluralization & signed-zero helpers (`pluralize.ts`). |
+| **5D. Dashboard Preset, Single AI Summary, UI Unification & Asset Terminal (`DASH-01`, `AI-01`, `TAB-01`, `CAL-01`, `ASSET-01..03`)** | **PASS** | Curated default Dashboard preset; unified single global `AI Сводка` in Topbar; unified `PageTabs`; added `FixedLayout` + sticky headers + `25/50/100` pagination on Calendars; compact `IconButton` + Popover preset save in `WorkspaceToolbar`; `ChartCell` right-axis offset `52px`; `CompetingRisksPanel` legend/axis fix; RU pluralization & signed-zero helpers (`pluralize.ts`). |
 | **5E. Financial Data Integrity (`FIN-01..08`)** | **PASS** | Empty external portfolios return `twr_pct: null` (`—`) while preserving real `-100%` loss; `FearGreedGaugeWidget` reads backend `label` (no fake `50 Neutral`); nullable `changePct` across market stream & widgets (no fake `+0.00%`); nullable CPU/RAM in `Mt5HealthWidget` (no fake `0.0%`); `ANT` provenance audited clean; separated Account WS / Market / News / MT5 Bridge statuses. |
 | **5F. Stage 4 FPS Regression & Playwright Runtime QA (`PERF-01`)** | **PASS** | Migrated `.ht-tick-*` flashes to compositor-only `::after` `opacity` + `contain: layout paint style`. Chrome 158 CDP headless software FPS recovered from `10.6 FPS` → **`16.10–18.92 FPS`** (`quote_flash=on`) and **`54.07–60.46 FPS`** (`quote_flash=off`), `LayoutCount = 90–91`, zero `page_errors`, `0px` horizontal overflow across `1280×720..3440×1440`. |
-| **5G. Documentation & Traceability Sync (§10)** | **PASS** | Created `TERMINAL_BUG_REGISTRY.md`, `UI_RUNTIME_AUDIT.md`, `TERMINAL_UI_UX_IMPROVEMENT_PLAN.md`; updated `TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`, `TERMINAL_DESIGN_SYSTEM.md`, `TERMINAL_DEVELOPMENT_STANDARD.md`, `MOTION_SYSTEM.md`, `TESTING_STANDARD.md`, `UI_COMPONENTS.md`, `PAGE_REGISTRY.md`, `DESIGN_MIGRATION_PROGRESS.md`, `REQUIREMENTS_TRACEABILITY_MATRIX.md`. |
-| **5H. Hardware Desktop Tauri QA & Full DB `pytest`** | **BLOCKED (Env)** | Physical macOS/Windows WKWebView/WebView2 60/120/144 Hz + GPU + multi-window soak and full PostgreSQL/Redis `pytest` marked `BLOCKED (Env)`. |
 
 ---
 
-## 2. Final Verification Results (Stage 5)
-
-| Command | Exit Code | Result |
-|---|---|---|
-| `frontend/`: `npm run lint:safety` | `0` | **PASS** — 381 files checked, 0 errors |
-| `frontend/`: `npm run typecheck` | `0` | **PASS** — `tsc --noEmit`, 0 errors |
-| `frontend/`: `node --experimental-strip-types --test src/__tests__/*.test.ts` | `0` | **PASS** — **90/90 tests passed, 23 suites, 0 failed** |
-| `frontend/`: `npm run build:vite` | `0` | **PASS** — Client + SSR + Nitro bundle built cleanly |
-| `backend/`: `ruff check app tests ../worker` | `0` | **PASS** — All checks passed (0 errors) |
-| `backend/`: AST + `config/treemap.yaml` + TWR decision matrix | `0` | **PASS** — All assertions passed |
-| Playwright + Chrome 158 Runtime QA & CDP Benchmark | `0` | **PASS** — Sidebar `0px` overlap & `0.2s` transition, 1 `AI Сводка` button, 14 routes / 4 viewports `0px` overflow, Light/Dark exact, FPS `16.10–18.92` (`on`) / `54.07–60.46` (`off`) |
-| Physical Desktop Tauri WKWebView/WebView2 + Full DB `pytest` | — | **BLOCKED (Env)** |
-
----
-
-## 3. Next Roadmap Stages (Out of Scope for Stage 5)
+## 2. Next Roadmap Stages (Out of Scope for Stage 5.1)
 - **Stage 5H:** Balance Ledger
 - **Stage 5I:** Exness MT5 Monitoring Only & Broker Gateway

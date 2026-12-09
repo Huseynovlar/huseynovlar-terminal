@@ -982,7 +982,10 @@ function CalendarsHubPage() {
           )}
           </ScrollArea>
           {!loading && activeTotalCount > 0 ? (
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-1.5 text-[11px] text-[var(--text-secondary)]">
+            <div
+              data-ds-pagination="true"
+              className="flex min-h-[var(--table-footer-height)] shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] text-[var(--text-secondary)]"
+            >
               <div className="flex items-center gap-2 font-mono tabular-nums">
                 <span>
                   {pageStart + 1}–{Math.min(pageEnd, activeTotalCount)} из {activeTotalCount}

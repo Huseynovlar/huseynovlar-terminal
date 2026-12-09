@@ -125,7 +125,7 @@ export function PageHeader({
       </div>
 
       {toolbar ? (
-        <div className="flex min-h-[var(--page-toolbar-height)] flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-[3px]">
+        <div className="flex min-h-[var(--page-toolbar-height)] flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-[3px]">
           {toolbar}
         </div>
       ) : null}

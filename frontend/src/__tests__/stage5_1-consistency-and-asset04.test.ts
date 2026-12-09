@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+
+import {
+  buildChartMarkersQuery,
+  filterRoundTripDeals,
+  formatDealsCounterLabel,
+  mergeChartMarkerDeals,
+  type RoundTripDealLike,
+} from "../components/terminal/asset-deals-sync.ts";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+
+function readSrc(relPath: string): string {
+  return fs.readFileSync(path.join(ROOT, relPath), "utf8");
+}
+
+describe("Stage 5.1 — Design System v1.4 Unified Standard", () => {
+  it("tokens.css declares v1.4 tokens including --page-tabs-height (40px) and --table-footer-height (36px)", () => {
+    const css = readSrc("styles/tokens.css");
+    assert.match(css, /rev 1\.4/);
+    assert.match(css, /--page-tabs-height:\s*40px;/);
+    assert.match(css, /--table-footer-height:\s*36px;/);
+    assert.match(css, /--control-sm:\s*32px;/);
+    assert.match(css, /--control-xs:\s*24px;/);
+  });
+
+  it("PageTabs and SegmentedTabs use white surface (--bg-surface), 40px bar, 32px tabs, solid blue active tab with white text", () => {
+    const pageTabs = readSrc("design-system/primitives/PageTabs.tsx");
+    assert.match(pageTabs, /bg-\[var\(--bg-surface\)\]/);
+    assert.match(pageTabs, /h-\[var\(--page-tabs-height\)\]/);
+    assert.match(pageTabs, /h-\[var\(--control-sm\)\]/);
+    assert.match(pageTabs, /bg-\[var\(--color-primary\)\].*text-\[var\(--text-on-primary\)\]/);
+    assert.match(pageTabs, /variant\?:\s*"page" \| "panel"/);
+
+    const segTabs = readSrc("components/core/SegmentedTabs.tsx");
+    assert.match(segTabs, /bg-\[var\(--bg-surface\)\]/);
+    assert.match(segTabs, /h-\[var\(--page-tabs-height\)\]/);
+    assert.match(segTabs, /bg-\[var\(--color-primary\)\].*text-\[var\(--text-on-primary\)\]/);
+    assert.match(segTabs, /flex-nowrap.*overflow-x-auto/);
+  });
+
+  it("EnvModeSwitcher uses normative 32px SegmentedControl (not xs tabs)", () => {
+    const env = readSrc("components/core/EnvModeSwitcher.tsx");
+    assert.match(env, /<SegmentedControl<EnvMode>/);
+    assert.match(env, /size="sm"/);
+  });
+
+  it("DataTable pagination uses white surface (--bg-surface), 36px min height, 24px controls, and explicit 0 records label", () => {
+    const dt = readSrc("components/core/DataTable.tsx");
+    assert.match(dt, /data-ds-pagination="true"/);
+    assert.match(dt, /min-h-\[var\(--table-footer-height\)\].*bg-\[var\(--bg-surface\)\]/);
+    assert.match(dt, /0 записей/);
+  });
+
+  it("WorkspaceToolbar uses DropSelect (not native <select>) and supports Multi View 2/3/4 slot selector", () => {
+    const lt = readSrc("design-system/layout/LayoutTemplates.tsx");
+    assert.doesNotMatch(lt, /<select\b/);
+    assert.match(lt, /<DropSelect/);
+    assert.match(lt, /MULTI_LAYOUT_ITEMS/);
+  });
+});
+
+describe("Stage 5.1 — Dashboard 12-Widget Default Preset (§2)", () => {
+  it("frontend FALLBACK_DEFAULT_WIDGETS has exactly 12 widgets across 6 full 12-column rows without gaps", () => {
+    const src = readSrc("components/dashboard/DashboardWidgetBuilder.tsx");
+    const blockMatch = src.match(/export const FALLBACK_DEFAULT_WIDGETS[\s\S]*?=\s*\[([\s\S]*?)\];/);
+    assert.ok(blockMatch, "FALLBACK_DEFAULT_WIDGETS must exist");
+    const entries = [...blockMatch[1]!.matchAll(/widget_type:\s*"([^"]+)"[^}]*y:\s*(\d+),\s*w:\s*(\d+)/g)];
+    assert.equal(entries.length, 12, "Default Dashboard must contain exactly 12 widgets");
+
+    const rowWidths = new Map<number, number>();
+    const types: string[] = [];
+    for (const m of entries) {
+      types.push(m[1]!);
+      const y = Number(m[2]);
+      const w = Number(m[3]);
+      rowWidths.set(y, (rowWidths.get(y) ?? 0) + w);
+    }
+    assert.equal(rowWidths.size, 6, "Default Dashboard must have exactly 6 rows (A..F)");
+    for (const [y, sumW] of rowWidths.entries()) {
+      assert.equal(sumW, 12, `Row y=${y} must sum to 12 columns, got ${sumW}`);
+    }
+    const expected = [
+      "kpi_strip",
+      "equity_curve",
+      "accounts_pulse",
+      "net_worth_dd",
+      "open_risk_guard",
+      "robots_pulse",
+      "sessions_timeline",
+      "market_treemap",
+      "macro_events",
+      "breaking_news",
+      "active_alerts",
+      "mt5_health",
+    ];
+    assert.deepEqual(types, expected);
+  });
+
+  it("backend DEFAULT_DASHBOARD_WIDGETS matches the exact 12 widgets and grid_version >= 4", () => {
+    const bePath = path.resolve(ROOT, "../../backend/app/modules/analytics/router.py");
+    const be = fs.readFileSync(bePath, "utf8");
+    assert.match(be, /CURRENT_DASHBOARD_GRID_VERSION\s*=\s*4/);
+    const blockMatch = be.match(/DEFAULT_DASHBOARD_WIDGETS:\s*list\[dict\[str,\s*Any\]\]\s*=\s*\[([\s\S]*?)\n\]/);
+    assert.ok(blockMatch, "DEFAULT_DASHBOARD_WIDGETS must exist in backend");
+    const types = [...blockMatch[1]!.matchAll(/"widget_type":\s*"([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(types.length, 12);
+    assert.equal(types[0], "kpi_strip");
+    assert.equal(types[11], "mt5_health");
+  });
+});
+
+describe("Stage 5.1 — ASSET-04 Deal Counter & Marker Sync Regressions", () => {
+  const sampleDeals: RoundTripDealLike[] = [
+    { id: "t1", symbol: "XAUUSDm", account_id: "acc-1", position_id: 101, magic_number: 701, close_time_msc: 1700000001000 },
+    { id: "t2", symbol: "XAUUSD", account_id: "acc-2", position_id: 102, magic_number: 702, close_time_msc: 1700000002000 },
+    { id: "t3", symbol: "EURUSD", account_id: "acc-1", position_id: 103, magic_number: 701, close_time_msc: 1700000003000 },
+    // Duplicate of t1 (e.g. from WSS reconnect / refetch)
+    { id: "t1", symbol: "XAUUSDm", account_id: "acc-1", position_id: 101, magic_number: 701, close_time_msc: 1700000001000 },
+  ];
+
+  it("zero deals: both counters resolve to 0 when loaded, and '…' (never fake 0) while loading", () => {
+    const zero = filterRoundTripDeals([], { symbol: "XAUUSD", accountId: "ALL" });
+    assert.equal(zero.length, 0);
+    assert.equal(formatDealsCounterLabel(0, false), "Сделки (0)");
+    assert.equal(formatDealsCounterLabel(0, true), "Сделки (…)");
+    assert.equal(formatDealsCounterLabel(null, true), "Сделки (…)");
+  });
+
+  it("single deal & multi-account filtering: top and bottom counters agree for single account vs ALL", () => {
+    const allXau = filterRoundTripDeals(sampleDeals, { symbol: "XAUUSD", accountId: "ALL" });
+    assert.equal(allXau.length, 2, "Deduplicated XAUUSD deals across acc-1 and acc-2");
+    assert.equal(formatDealsCounterLabel(allXau.length, false), "Сделки (2)");
+
+    const acc1Only = filterRoundTripDeals(sampleDeals, { symbol: "XAUUSD", accountId: "acc-1" });
+    assert.equal(acc1Only.length, 1, "Single deal for acc-1");
+    assert.equal(formatDealsCounterLabel(acc1Only.length, false), "Сделки (1)");
+
+    const acc2Only = filterRoundTripDeals(sampleDeals, { symbol: "XAUUSD", accountId: "acc-2" });
+    assert.equal(acc2Only.length, 1, "Single deal for acc-2");
+  });
+
+  it("symbol switch isolates deals by canonical symbol (broker suffix normalized)", () => {
+    const eurDeals = filterRoundTripDeals(sampleDeals, { symbol: "EURUSD.pro", accountId: "ALL" });
+    assert.equal(eurDeals.length, 1);
+    assert.equal(eurDeals[0]!.id, "t3");
+
+    const btcDeals = filterRoundTripDeals(sampleDeals, { symbol: "BTCUSD", accountId: "ALL" });
+    assert.equal(btcDeals.length, 0);
+  });
+
+  it("live WSS trade_event marker query preserves account_id, magic_number, and time range without duplication", () => {
+    const qs = buildChartMarkersQuery({
+      fromTs: 1700000000000,
+      toTs: 1700086400000,
+      accountId: "acc-1",
+      magicNumber: 701,
+      limit: 1000,
+    });
+    assert.equal(qs.get("account_id"), "acc-1");
+    assert.equal(qs.get("magic_number"), "701");
+    assert.equal(qs.get("from_ts"), "1700000000000");
+    assert.equal(qs.get("to_ts"), "1700086400000");
+
+    const merged = mergeChartMarkerDeals(
+      [{ id: "d1", account_id: "acc-1", magic_number: 701, position_id: 101 }],
+      [
+        { id: "d1", account_id: "acc-1", magic_number: 701, position_id: 101 },
+        { id: "d2", account_id: "acc-1", magic_number: 701, position_id: 104 },
+        { id: "d3", account_id: "acc-2", magic_number: 702, position_id: 105 },
+      ],
+      { accountId: "acc-1", magicNumber: 701 },
+    );
+    assert.equal(merged.length, 2);
+    assert.deepEqual(merged.map((m) => m.id), ["d1", "d2"]);
+  });
+});
+
+describe("Stage 5.1 — Asset Terminal, Markets Directory, AI Entrypoint & Profile Popover", () => {
+  it("AssetTerminalView consolidates AI actions into global Topbar, removes repeated Derivatives title, and wires Multi View ChartCell", () => {
+    const src = readSrc("components/terminal/AssetTerminalView.tsx");
+    assert.match(src, /setAiContextActions/);
+    assert.doesNotMatch(src, /Деривативы и позиционирование — \{displayCode\}/);
+    assert.match(src, /data-multi-view-grid=\{multiLayout\}/);
+    assert.match(src, /totalDealsCount=\{filteredDeals\.length\}/);
+    assert.match(src, /portfolioWatchlist/);
+  });
+
+  it("Markets Directory (P0) uses flex-1 min-h-0 scroll ownership and white 25/50/100 pagination footer", () => {
+    const src = readSrc("routes/(main)/dashboard/tickers/index.tsx");
+    assert.match(src, /flex min-h-0 flex-1 flex-col overflow-hidden/);
+    assert.match(src, /data-ds-pagination="true"/);
+    assert.match(src, /\[25, 50, 100\]/);
+  });
+
+  it("Profile Popover removes duplicate STALE label and technical SoundEngine string", () => {
+    const src = readSrc("routes/(main)/dashboard/-components/header/account-switcher.tsx");
+    assert.doesNotMatch(src, /SoundEngine/);
+    assert.match(src, /<SegmentedControl<ThemeMode>/);
+  });
+});

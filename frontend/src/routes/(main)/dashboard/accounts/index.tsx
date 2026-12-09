@@ -39,6 +39,7 @@ import {
   useContextMenu,
 } from "@/components/core";
 import { notify } from "@/components/ui/toast";
+import { PageTabs, SegmentedControl } from "@/design-system";
 import { apiRequest, apiRequestRaw } from "@/framework/api-client";
 import { formatAccountWithBroker } from "@/lib/account-label";
 import { useTerminalStore } from "@/framework/terminal-store";
@@ -693,59 +694,28 @@ function AccountsAndBrokersPage() {
         }
       />
 
-      {/* Page Tabs: Accounts vs Execution Quality vs Stop Out Stress Test */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
-        <div className="flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              setPageTab("accounts");
-              syncUrlParam("tab", "");
-            }}
-            className={`h-8 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
-              pageTab === "accounts"
-                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            Торговые счета ({accounts.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPageTab("execution");
-              syncUrlParam("tab", "execution");
-            }}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
-              pageTab === "execution"
-                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <Activity className="size-3.5" />
-            Качество исполнения (Execution Quality)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPageTab("stop_out");
-              syncUrlParam("tab", "stop_out");
-            }}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
-              pageTab === "stop_out"
-                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            Стресс-тест маржи / Stop Out
-          </button>
-        </div>
+      {/* Page Tabs: Accounts vs Execution Quality vs Stop Out Stress Test (v1.4 §3.1) */}
+      <div className="flex flex-col gap-2">
+        <PageTabs<"accounts" | "execution" | "stop_out">
+          fullWidth
+          aria-label="Разделы счетов и брокеров"
+          value={pageTab}
+          onChange={(next) => {
+            setPageTab(next);
+            syncUrlParam("tab", next === "accounts" ? "" : next);
+          }}
+          items={[
+            { id: "accounts", label: `Торговые счета (${accounts.length})` },
+            { id: "execution", label: "Качество исполнения (Execution Quality)", icon: <Activity className="size-3.5" /> },
+            { id: "stop_out", label: "Стресс-тест маржи / Stop Out" },
+          ]}
+        />
 
         {pageTab === "accounts" ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <div className="w-[175px]">
               <DropSelect
-                className="h-8 text-[12px]"
+                className="h-[var(--control-sm)] text-[12px]"
                 value={brokerFilter}
                 onValueChange={(val) => {
                   setBrokerFilter(val);
@@ -766,7 +736,7 @@ function AccountsAndBrokersPage() {
                 syncUrlParam("q", e.target.value);
               }}
               placeholder="Поиск по логину, серверу, имени..."
-              className="h-8 w-[220px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--color-primary)] focus:outline-none"
+              className="h-[var(--control-sm)] w-[220px] rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--focus-ring)] focus:outline-none"
             />
           </div>
         ) : null}
@@ -829,32 +799,18 @@ function AccountsAndBrokersPage() {
             skeletonRows={5}
             emptyText={showArchivedAccounts ? "Архив счетов пуст" : "Нет счетов по выбранному фильтру"}
             searchable={false}
+            paginate
             toolbarLeft={
-              <div className="inline-flex h-[var(--control-sm)] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setShowArchivedAccounts(false)}
-                  className={`h-6 rounded-[3px] px-2.5 font-medium transition-colors ${
-                    !showArchivedAccounts
-                      ? "bg-[var(--color-primary)] text-white"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  Активные ({activeAccounts.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowArchivedAccounts(true)}
-                  className={`inline-flex h-6 items-center gap-1 rounded-[3px] px-2.5 font-medium transition-colors ${
-                    showArchivedAccounts
-                      ? "bg-[var(--color-primary)] text-white"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <Archive className="size-3" />
-                  <span>Архив ({archivedAccounts.length})</span>
-                </button>
-              </div>
+              <SegmentedControl<"active" | "archive">
+                size="sm"
+                aria-label="Статус счетов"
+                value={showArchivedAccounts ? "archive" : "active"}
+                onChange={(next) => setShowArchivedAccounts(next === "archive")}
+                items={[
+                  { id: "active", label: `Активные (${activeAccounts.length})` },
+                  { id: "archive", label: `Архив (${archivedAccounts.length})`, icon: <Archive className="size-3" /> },
+                ]}
+              />
             }
             onRowClick={(acc) => setSelectedId(selectedId === acc.id ? null : acc.id)}
             rowClassName={(acc) => (selectedId === acc.id ? "bg-[var(--bg-toolbar)]" : "")}

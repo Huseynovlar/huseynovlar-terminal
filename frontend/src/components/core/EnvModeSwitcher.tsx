@@ -1,8 +1,7 @@
 import { useEffect } from "react";
 
+import { SegmentedControl } from "@/design-system/primitives/PageTabs";
 import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
-
-import { SegmentedTabs } from "./SegmentedTabs";
 
 export function DemoBadge({ className = "" }: { className?: string }) {
   return (
@@ -21,8 +20,8 @@ interface EnvModeSwitcherProps {
 }
 
 /**
- * Institutional LIVE | DEMO | ALL environment switcher (Section 10.3).
- * Uses unified `<SegmentedTabs />` tokens (zero ad-hoc orange active tab) and syncs with URL `?env=live|demo|all`.
+ * Institutional LIVE | DEMO | ALL environment switcher (MD v1.4 §1.1).
+ * Uses normative 32px `<SegmentedControl size="sm" />` with `--bg-toolbar` track and blue/white active state.
  */
 export function EnvModeSwitcher({ value, onChange, className = "" }: EnvModeSwitcherProps) {
   const storeEnv = useTerminalStore((s) => s.envMode);
@@ -51,8 +50,8 @@ export function EnvModeSwitcher({ value, onChange, className = "" }: EnvModeSwit
   };
 
   return (
-    <SegmentedTabs<EnvMode>
-      size="xs"
+    <SegmentedControl<EnvMode>
+      size="sm"
       value={current}
       onChange={handleSelect}
       aria-label="Среда счетов"

@@ -1272,48 +1272,58 @@ function DataTableInner<T>({
         </table>
       </div>
 
-      {paginate && totalCount > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
-          <span className="font-mono tabular-nums">
-            Показано {safePageIdx * pageSize + 1}–{Math.min(totalCount, (safePageIdx + 1) * pageSize)} из {totalCount}
+      {paginate ? (
+        <div
+          data-ds-pagination="true"
+          className="flex min-h-[var(--table-footer-height)] shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]"
+        >
+          <span className="financial-number tabular-nums">
+            {totalCount === 0
+              ? "0 записей"
+              : `Показано ${safePageIdx * pageSize + 1}–${Math.min(totalCount, (safePageIdx + 1) * pageSize)} из ${totalCount}`}
           </span>
           <div className="flex items-center gap-2">
-            <div className="inline-flex items-center gap-0.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 font-mono text-[10px]">
+            <div className="inline-flex h-[var(--control-xs)] items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-toolbar)] p-[2px] text-[11px]">
               {([25, 50, 100] as const).map((sz) => (
                 <button
                   key={sz}
                   type="button"
+                  data-no-press="true"
                   onClick={() => {
                     setPageSize(sz);
                     setPageIdx(0);
                   }}
-                  className={`rounded-[2px] px-1.5 py-0.5 tabular-nums transition-colors ${
+                  className={`inline-flex h-full items-center rounded-[2px] px-1.5 font-medium tabular-nums transition-colors duration-[var(--motion-micro)] ${
                     pageSize === sz
-                      ? "bg-[var(--color-primary)] text-white"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {sz}
                 </button>
               ))}
             </div>
-            <div className="inline-flex items-center gap-1 font-mono tabular-nums">
+            <div className="inline-flex items-center gap-1 tabular-nums">
               <button
                 type="button"
-                disabled={safePageIdx <= 0}
+                data-no-press="true"
+                aria-label="Предыдущая страница"
+                disabled={totalCount === 0 || safePageIdx <= 0}
                 onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
-                className="h-6 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[10.5px] text-[var(--text-primary)] disabled:opacity-40"
+                className="inline-flex h-[var(--control-xs)] min-w-[var(--control-xs)] items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-1.5 text-[11px] text-[var(--text-primary)] transition-colors duration-[var(--motion-micro)] hover:border-[var(--border-active)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 ←
               </button>
-              <span className="px-1 text-[10.5px]">
+              <span className="financial-number px-1.5 text-[11px] font-medium text-[var(--text-primary)]">
                 {safePageIdx + 1} / {totalPages}
               </span>
               <button
                 type="button"
-                disabled={safePageIdx >= totalPages - 1}
+                data-no-press="true"
+                aria-label="Следующая страница"
+                disabled={totalCount === 0 || safePageIdx >= totalPages - 1}
                 onClick={() => setPageIdx((p) => Math.min(totalPages - 1, p + 1))}
-                className="h-6 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[10.5px] text-[var(--text-primary)] disabled:opacity-40"
+                className="inline-flex h-[var(--control-xs)] min-w-[var(--control-xs)] items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-1.5 text-[11px] text-[var(--text-primary)] transition-colors duration-[var(--motion-micro)] hover:border-[var(--border-active)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 →
               </button>

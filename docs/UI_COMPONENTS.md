@@ -1,10 +1,10 @@
-# Huseynovlar Institutional Terminal UI — Component Catalog (v1.0, rev 1.3)
+# Huseynovlar Institutional Terminal UI — Component Catalog (v1.0, rev 1.4)
 
 **Canonical Import Path:** `import { ... } from "@/design-system";`  
-**Normative Specification:** [`docs/TERMINAL_DESIGN_SYSTEM.md`](./TERMINAL_DESIGN_SYSTEM.md) (**v1.0, rev 1.3**)  
+**Normative Specification:** [`docs/TERMINAL_DESIGN_SYSTEM.md`](./TERMINAL_DESIGN_SYSTEM.md) (**v1.0, rev 1.4**)  
 **Verified Reference Templates:** `frontend/src/design-system/examples/ReferenceTemplates.tsx` (8 compilable templates)
 
-> **v1.3 Normative Scale:** Control & input heights are strictly **`40 / 36 / 32 / 24 px`** (`--control-lg: 40px`, `--control-md: 36px`, `--control-sm: 32px`, `--control-xs: 24px`). Topbar (`44px`), PageHeader (`44px`), PageToolbar (`40px`), Sidebar (`216/48px`, row `32px`), and Table rows (`30px` standard / `24px` compact) remain unchanged.
+> **v1.4 Normative Scale:** Control & input heights are strictly **`40 / 36 / 32 / 24 px`** (`--control-lg: 40px`, `--control-md: 36px`, `--control-sm: 32px`, `--control-xs: 24px`). Primary `PageTabs` sit on a full-width white surface (`--bg-surface`, `40px` height, `32px` tabs, solid blue `#2563EB` active tab with white text). `SegmentedControl` uses `--bg-toolbar` track (`32px` standard / `24px` micro, solid blue active). Table pagination uses `--bg-surface` (`36px` height, `24px` controls, `25/50/100`).
 
 ---
 
@@ -22,16 +22,16 @@
 
 ---
 
-## 3. UI Primitives (v1.3: 40 / 36 / 32 / 24 px)
+## 3. UI Primitives (v1.4: 40 / 36 / 32 / 24 px)
 
 | Component | Exact Key Props | Spec Reference |
 |---|---|---|
-| `TerminalButton` | `variant` (`primary\|secondary\|ghost\|destructive\|trading-buy\|trading-sell`), `size` (`lg` 40 / `md` 36 / `sm` 32 / `xs` 24), `loading`, `leftIcon`, `rightIcon` | MD v1.3 §5 |
-| `IconButton` | `label` (required a11y + tooltip), `icon`, `size` (`lg\|md\|sm\|xs`), `variant`, `active`, `loading` | MD v1.3 §4, §5 |
-| `TerminalInput`, `TerminalNumberInput`, `TerminalSearchInput` | `size` (`lg` 40 / `md` 36 / `sm` 32 / `xs` 24), `invalid`, `suffix` (`NumberInput`), `value` + `onChange(string)` (`SearchInput`) | MD v1.3 §5 |
+| `TerminalButton` | `variant` (`primary\|secondary\|ghost\|destructive\|trading-buy\|trading-sell`), `size` (`lg` 40 / `md` 36 / `sm` 32 / `xs` 24), `loading`, `leftIcon`, `rightIcon` | MD v1.4 §1.1 |
+| `IconButton` | `label` (required a11y + tooltip), `icon`, `size` (`lg\|md\|sm\|xs`), `variant`, `active`, `loading` | MD v1.4 §1.1 |
+| `TerminalInput`, `TerminalNumberInput`, `TerminalSearchInput` | `size` (`lg` 40 / `md` 36 / `sm` 32 / `xs` 24), `invalid`, `suffix` (`NumberInput`), `value` + `onChange(string)` (`SearchInput`) | MD v1.4 §1.1 |
 | `TerminalCheckbox`, `TerminalSwitch`, `FormField` | 14×14 checkbox (`indeterminate`), 30×16 switch (`checked`, `onChange`), `FormField` (`label`, `htmlFor`, `error`, `hint`) | MD §5 |
-| `PageTabs` | `items: ReadonlyArray<TabOption>` (`{ id, label, icon?, badge?, disabled? }`), `value`, `onChange` — Variant A (`30px` inside `40px` PageToolbar) | MD §6 |
-| `SegmentedControl` | `items: ReadonlyArray<TabOption>`, `value`, `onChange`, `size` (`sm` 32px / `xs` 24px), `equalWidth` — Variant B | MD v1.3 §6 |
+| `PageTabs` | `items`, `value`, `onChange`, `variant` (`"page"` 40px white bar / 32px tabs, `"panel"` 32px white bar / 24px tabs), `fullWidth` — solid blue active tab with white text | MD v1.4 §1.1 |
+| `SegmentedControl` | `items`, `value`, `onChange`, `size` (`sm` 32px / `xs` 24px), `equalWidth` — `--bg-toolbar` track, solid blue active | MD v1.4 §1.1 |
 | `Panel`, `PanelHeader`, `PanelFooter`, `ScrollArea` | `Panel` (`docked`, `padded`, `scrollable`); `PanelHeader` (`title`, `icon`, `meta`, `actions`, `focused`, `onToggleFocus`, `onClose`); `ScrollArea` (`axis`) | MD §3, §10, §12 |
 | `StatusIndicator`, `DataSourceStatus` | 6px dot (zero pulse), 11 MD §16 states (`LIVE`, `DELAYED`, `SNAPSHOT`, `LATEST_RELEASE`, `HISTORICAL`, `DERIVED`, `ESTIMATED`, `STALE`, `UNAVAILABLE`, `MARKET_CLOSED`, `NO_DATA`) | MD §15, §16 |
 | `isLiveDataFresh`, `resolveLiveFreshnessState` | Pure freshness helpers (`DEFAULT_LIVE_FRESHNESS_MS = 30_000`): requires BOTH `connected === true` AND recent `lastUpdatedAt` for `LIVE` | MD §16 |

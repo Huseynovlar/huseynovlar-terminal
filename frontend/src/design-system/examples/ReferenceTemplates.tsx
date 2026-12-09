@@ -38,20 +38,20 @@ import {
 } from "@/design-system";
 
 /**
- * Huseynovlar Institutional Terminal UI v1.0 (rev 1.3) — Verified Reference Templates
+ * Huseynovlar Institutional Terminal UI v1.0 (rev 1.4) — Verified Reference Templates
  *
  * Non-routed, TypeScript-compiled reference implementations for the 8 canonical screen archetypes:
- *   1. FixedReferenceTemplate       — FixedLayout + MetricStrip + table scroll owner + RecordInspector
- *   2. AnalyticsReferenceTemplate   — AnalyticsLayout + PageTabs + MetricGrid + analytical panels
- *   3. MultiPaneReferenceTemplate   — MultiPaneLayout + WorkspaceToolbar + Splitter + Focus Mode
- *   4. DashboardReferenceTemplate   — DashboardLayout + widget grid (standalone KPI cards allowed here only)
+ *   1. FixedReferenceTemplate       — FixedLayout + MetricStrip + table scroll owner + white 36px pagination + RecordInspector
+ *   2. AnalyticsReferenceTemplate   — AnalyticsLayout + white 40px PageTabs (blue active) + MetricGrid + analytical panels
+ *   3. MultiPaneReferenceTemplate   — MultiPaneLayout + WorkspaceToolbar (DropSelect + Multi View) + Splitter + Focus Mode
+ *   4. DashboardReferenceTemplate   — DashboardLayout + 12-widget 6-row default grid (standalone KPI cards allowed here only)
  *   5. CrudReferenceTemplate        — RecordModal + RecordInspector + RecordEditor + validation/unsaved guard
  *   6. ChartReferenceTemplate       — Unified chart theme adapter + honest LIVE/STALE/SNAPSHOT freshness
  *   7. SettingsReferenceTemplate    — Immediate appearance controls + explicit-save account/system form
  *   8. MonitoringReferenceTemplate  — Live telemetry + DataSourceStatus + StaleState + functional StatusBar
  *
  * All templates inherit Light/Dark/System themes, RU/EN typography, 40/36/32/24px controls,
- * and Motion System tokens automatically without manual per-page styling.
+ * white PageTabs with solid blue active tab, white pagination footer, and Motion System tokens automatically.
  */
 
 /* ============================================================================

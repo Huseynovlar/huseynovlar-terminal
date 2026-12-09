@@ -31,6 +31,11 @@ import {
 
 import { useContextMenu } from "@/components/core/ContextMenu";
 import {
+  buildChartMarkersQuery,
+  formatDealsCounterLabel,
+  mergeChartMarkerDeals,
+} from "./asset-deals-sync";
+import {
   copyTextWithFeedback,
   triggerNewAlert,
   triggerOpenCalc,
@@ -474,6 +479,10 @@ function sanitizeChartBars(rawBars: ChartBundleResponse["bars"] | undefined): KL
 interface KLineChartProProps {
   symbol: string;
   mode: "portfolio" | "market";
+  accountId?: string | null;
+  magicNumber?: number | null;
+  totalDealsCount?: number | null;
+  dealsLoading?: boolean;
   mt5Zones?: Mt5ZoneLevels | null;
   mt5ZonesSeries?: Mt5ZonePoint[];
   focusedTrade?: FocusedTradeTarget | null;
@@ -500,6 +509,10 @@ type DrawingToolId =
 export function KLineChartPro({
   symbol,
   mode,
+  accountId = null,
+  magicNumber = null,
+  totalDealsCount,
+  dealsLoading = false,
   mt5Zones,
   focusedTrade = null,
   latestTick,
@@ -665,35 +678,69 @@ export function KLineChartPro({
     setStaleZonesInfo(null);
   }, [symbol]);
 
+  useEffect(() => {
+    if (mode !== "portfolio") return;
+    const bars = chartRef.current?.getDataList() ?? [];
+    if (bars.length === 0) return;
+    let active = true;
+    const qs = buildChartMarkersQuery({
+      limit: 1000,
+      fromTs: bars[0]!.timestamp,
+      toTs: bars[bars.length - 1]!.timestamp + 86_400_000,
+      accountId,
+      magicNumber,
+    });
+    void apiRequest<{ deals?: NonNullable<ChartBundleResponse["deals"]> }>(
+      `/charts/markers/${encodeURIComponent(symbol)}?${qs.toString()}`,
+    )
+      .then((res) => {
+        if (!active) return;
+        setBundleDeals(mergeChartMarkerDeals([], res.deals ?? [], { accountId, magicNumber }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [accountId, magicNumber, mode, symbol]);
+
   useLiveEvents(["positions_update", "position_tick", "snapshot", "trade_event"], useCallback((evt) => {
     if (mode !== "portfolio") return;
     const d = evt.data ?? {};
     if (evt.type === "trade_event") {
       const bars = chartRef.current?.getDataList() ?? [];
       if (bars.length === 0 || canonicalMarketSymbol(String(d.symbol ?? "")) !== canonicalMarketSymbol(symbol)) return;
-      const qs = new URLSearchParams({ limit: "1000", from_ts: String(bars[0]!.timestamp),
-        to_ts: String(bars[bars.length - 1]!.timestamp + 86_400_000) });
-      void apiRequest<{ deals: NonNullable<ChartBundleResponse["deals"]> }>(
-        `/charts/markers/${encodeURIComponent(symbol)}?${qs}`,
-      ).then((res) => setBundleDeals(res.deals ?? [])).catch(() => {});
+      const qs = buildChartMarkersQuery({
+        limit: 1000,
+        fromTs: bars[0]!.timestamp,
+        toTs: bars[bars.length - 1]!.timestamp + 86_400_000,
+        accountId,
+        magicNumber,
+      });
+      void apiRequest<{ deals?: NonNullable<ChartBundleResponse["deals"]> }>(
+        `/charts/markers/${encodeURIComponent(symbol)}?${qs.toString()}`,
+      )
+        .then((res) =>
+          setBundleDeals((prev) => mergeChartMarkerDeals(prev, res.deals ?? [], { accountId, magicNumber })),
+        )
+        .catch(() => {});
       return;
     }
     if (evt.type === "position_tick") {
-      const accountId = String(d.account_id ?? "");
+      const tickAccountId = String(d.account_id ?? "");
       const updates = new Map((Array.isArray(d.positions) ? d.positions : []).map((p) => {
         const row = p as { position_ticket: number; current_price: number; profit_usd: number };
         return [row.position_ticket, row] as const;
       }));
       setOpenPositions((prev) => prev.map((p) => {
-        const tick = p.account_id === accountId ? updates.get(p.position_ticket) : undefined;
+        const tick = p.account_id === tickAccountId ? updates.get(p.position_ticket) : undefined;
         return tick ? { ...p, current_price: tick.current_price, profit_usd: tick.profit_usd } : p;
       }));
       return;
     }
     if (typeof d.account_id !== "string" || !Array.isArray(d.positions)) return;
-    const accountId = d.account_id;
+    const evtAccountId = d.account_id;
     setOpenPositions((prev) => [
-      ...prev.filter((p) => p.account_id !== accountId),
+      ...prev.filter((p) => p.account_id !== evtAccountId),
       ...(d.positions as ChartOpenPosition[]).filter((p) => canonicalMarketSymbol(p.symbol) === canonicalMarketSymbol(symbol)),
     ]);
   }, [mode, symbol]));
@@ -1129,9 +1176,13 @@ export function KLineChartPro({
             const qs = new URLSearchParams({
               timeframe,
               limit: "1000",
-              market_only: "true",
+              market_only: mode === "portfolio" ? "false" : "true",
               provider,
             });
+            if (accountId && accountId !== "ALL") qs.set("account_id", accountId);
+            if (typeof magicNumber === "number" && Number.isFinite(magicNumber)) {
+              qs.set("magic_number", String(magicNumber));
+            }
             bundle = await apiRequest<ChartBundleResponse>(
               `/charts/${encodeURIComponent(cleanSym)}?${qs.toString()}`,
               { signal: controller.signal },
@@ -1185,19 +1236,28 @@ export function KLineChartPro({
             applyCandleYAxisAutoScale(chart);
             setResolvedSource(bundle.market_stats?.provider || bundle.source || "market_ws");
             setBundleLatencyMs(bundle.market_stats?.latency_ms ?? null);
-            setBundleDeals((prev) => {
-              const byId = new Map(prev.map((deal) => [deal.id, deal]));
-              for (const deal of bundle.deals ?? []) byId.set(deal.id, deal);
-              return [...byId.values()];
-            });
+            setBundleDeals((prev) => mergeChartMarkerDeals(prev, bundle.deals ?? [], { accountId, magicNumber }));
             setOpenPositions(Array.isArray(bundle.open_positions) ? bundle.open_positions : []);
             onBundleLoadedRef.current?.(bundle);
-          } else if (Array.isArray(bundle.deals)) {
-            setBundleDeals((prev) => {
-              const byId = new Map(prev.map((deal) => [deal.id, deal]));
-              for (const deal of bundle.deals ?? []) byId.set(deal.id, deal);
-              return [...byId.values()];
+          } else if (Array.isArray(bundle.deals) && bundle.deals.length > 0) {
+            setBundleDeals((prev) => mergeChartMarkerDeals(prev, bundle.deals ?? [], { accountId, magicNumber }));
+          } else if (mode === "portfolio" && klineBars.length > 0) {
+            const mQs = buildChartMarkersQuery({
+              limit: 1000,
+              fromTs: klineBars[0]!.timestamp,
+              toTs: klineBars[klineBars.length - 1]!.timestamp + 86_400_000,
+              accountId,
+              magicNumber,
             });
+            void apiRequest<{ deals?: NonNullable<ChartBundleResponse["deals"]> }>(
+              `/charts/markers/${encodeURIComponent(cleanSym)}?${mQs.toString()}`,
+              { signal: controller.signal },
+            )
+              .then((res) => {
+                if (controller.signal.aborted || seq !== requestSeqRef.current) return;
+                setBundleDeals((prev) => mergeChartMarkerDeals(prev, res.deals ?? [], { accountId, magicNumber }));
+              })
+              .catch(() => {});
           }
 
           const hasMore = Boolean((bundle.has_more ?? !isOlderChunk) && klineBars.length > 0);
@@ -2268,24 +2328,28 @@ export function KLineChartPro({
             <button
               type="button"
               onClick={() => setShowDealMarkers((v) => !v)}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-3 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-standard)] ${
                 showDealMarkers
                   ? "border-[var(--border-active)] bg-[var(--bg-toolbar)] text-[var(--color-profit)]"
                   : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:bg-[var(--bg-toolbar)] hover:text-[var(--text-primary)]"
               }`}
-              title="Показать / скрыть историю сделок на графике"
+              title="Показать / скрыть историю сделок на графике (счётчик синхронизирован с вкладкой Сделки)"
             >
-              Сделки (
               {(() => {
+                if (totalDealsCount !== undefined) {
+                  return formatDealsCounterLabel(totalDealsCount, dealsLoading);
+                }
                 const seen = new Set<string>();
                 for (let i = 0; i < bundleDeals.length; i += 1) {
                   const d = bundleDeals[i]!;
-                  const pid = d.position_id != null && Number(d.position_id) > 0 ? `${d.account_id ?? ""}:${d.position_id}` : `leg:${i}`;
+                  const pid =
+                    d.position_id != null && Number(d.position_id) > 0
+                      ? `${d.account_id ?? ""}:${d.position_id}`
+                      : `leg:${i}`;
                   seen.add(pid);
                 }
-                return seen.size;
+                return formatDealsCounterLabel(seen.size, dealsLoading);
               })()}
-              )
             </button>
           ) : null}
           {isCryptoGexEligible ? (

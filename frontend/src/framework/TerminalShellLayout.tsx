@@ -2,7 +2,7 @@ import { type CSSProperties, Suspense, useCallback, useEffect, useRef, useState 
 
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bot, Link2, PanelRight, Sun } from "lucide-react";
+import { Bot, ChevronDown, Link2, PanelRight, Sun } from "lucide-react";
 
 import { KpiGridSkeleton, RouteSkeleton, TerminalSkeleton } from "@/components/core";
 import { DesktopRuntimeBridge } from "@/components/desktop/DesktopRuntimeBridge";
@@ -652,32 +652,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                 >
                   <Sun className="size-3.5" />
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-[var(--control-sm)] gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium"
-                  onClick={() => {
-                    const activeCtx = getActiveAiPageContext();
-                    const fullRoute =
-                      typeof window !== "undefined"
-                        ? `${window.location.pathname}${window.location.search}`
-                        : routeLoc.pathname;
-                    useTerminalStore.getState().openAiDrawer(
-                      {
-                        pageRoute: fullRoute,
-                        symbol: activeCtx?.symbol,
-                        entityLabel: activeCtx?.entityLabel,
-                        autoRun: true,
-                      },
-                      "chat",
-                    );
-                  }}
-                  title="AI Сводка текущей страницы"
-                >
-                  <Bot className="size-3.5 text-[var(--text-secondary)]" />
-                  <span className="hidden md:inline">AI Сводка</span>
-                </Button>
+                <TopbarAiEntrypoint routePathname={routeLoc.pathname} />
                 <Button
                   type="button"
                   variant={dockOpen ? "secondary" : "ghost"}
@@ -716,5 +691,116 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
           <ResearchNotesModal />
         </SidebarInset>
       </SidebarProvider>
+  );
+}
+
+function TopbarAiEntrypoint({ routePathname }: { routePathname: string }) {
+  const aiContextActions = useTerminalStore((s) => s.aiContextActions);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    const onOutside = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onOutside);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onOutside);
+    };
+  }, [menuOpen]);
+
+  const openGlobalSummary = () => {
+    setMenuOpen(false);
+    const activeCtx = getActiveAiPageContext();
+    const fullRoute =
+      typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : routePathname;
+    useTerminalStore.getState().openAiDrawer(
+      {
+        pageRoute: fullRoute,
+        symbol: activeCtx?.symbol,
+        entityLabel: activeCtx?.entityLabel,
+        autoRun: true,
+      },
+      "chat",
+    );
+  };
+
+  if (aiContextActions.length === 0) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-[var(--control-sm)] gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium"
+        onClick={openGlobalSummary}
+        title="AI Сводка текущей страницы"
+      >
+        <Bot className="size-3.5 text-[var(--text-secondary)]" />
+        <span className="hidden md:inline">AI Сводка</span>
+      </Button>
+    );
+  }
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <Button
+        type="button"
+        variant={menuOpen ? "secondary" : "ghost"}
+        size="sm"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        className="h-[var(--control-sm)] gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium"
+        onClick={() => setMenuOpen((v) => !v)}
+        title="AI-инструменты текущей страницы"
+      >
+        <Bot className="size-3.5 text-[var(--text-secondary)]" />
+        <span className="hidden md:inline">AI Сводка</span>
+        <ChevronDown className="size-3 text-[var(--text-secondary)]" />
+      </Button>
+      {menuOpen ? (
+        <div
+          role="menu"
+          style={{ boxShadow: "var(--shadow-overlay)" }}
+          className="ht-menu-enter absolute right-0 top-[calc(var(--control-sm)+4px)] z-[var(--z-menu)] w-56 rounded-[var(--radius-menu)] border border-[var(--border-active)] bg-[var(--bg-surface)] p-1"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={openGlobalSummary}
+            className="flex w-full flex-col items-start rounded-[3px] px-2.5 py-1.5 text-left transition-colors duration-[var(--motion-micro)] hover:bg-[var(--bg-hover)]"
+          >
+            <span className="text-[12px] font-medium text-[var(--text-primary)]">AI Сводка</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">Контекстный анализ и чат по странице</span>
+          </button>
+          <div className="my-1 h-px bg-[var(--border-subtle)]" />
+          {aiContextActions.map((act) => (
+            <button
+              key={act.id}
+              type="button"
+              role="menuitem"
+              disabled={act.disabled}
+              onClick={() => {
+                setMenuOpen(false);
+                act.onSelect();
+              }}
+              className="flex w-full flex-col items-start rounded-[3px] px-2.5 py-1.5 text-left transition-colors duration-[var(--motion-micro)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <span className="text-[12px] font-medium text-[var(--text-primary)]">{act.label}</span>
+              {act.description ? (
+                <span className="text-[11px] text-[var(--text-secondary)]">{act.description}</span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }

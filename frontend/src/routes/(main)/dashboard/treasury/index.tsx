@@ -19,7 +19,7 @@ import {
   TreasuryCashflowChart,
 } from "@/components/treasury/TreasuryCashflowChart";
 import { notify } from "@/components/ui/toast";
-import { PageTabs } from "@/design-system";
+import { PageTabs, SegmentedControl } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
@@ -595,32 +595,22 @@ function TreasuryListPage() {
                 }}
                 enableExport
                 exportFilename="treasury_operations"
+                paginate
                 toolbarLeft={
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <div className="flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5 text-[11px]">
-                      {(
-                        [
-                          { id: "ALL", label: "Все" },
-                          { id: "DEPOSIT", label: "Пополнение" },
-                          { id: "WITHDRAWAL", label: "Вывод" },
-                          { id: "INTERNAL_TRANSFER", label: "Внутренний перевод" },
-                          { id: "REBATE", label: "Рибейт" },
-                        ] as const
-                      ).map((tab) => (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setKindFilter(tab.id)}
-                          className={`rounded-[2px] px-2 py-0.5 font-medium transition-colors ${
-                            kindFilter === tab.id
-                              ? "bg-[var(--bg-surface)] text-[var(--text-primary)]"
-                              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
+                    <SegmentedControl
+                      size="sm"
+                      aria-label="Тип казначейской операции"
+                      value={kindFilter}
+                      onChange={(next) => setKindFilter(next as typeof kindFilter)}
+                      items={[
+                        { id: "ALL", label: "Все" },
+                        { id: "DEPOSIT", label: "Пополнение" },
+                        { id: "WITHDRAWAL", label: "Вывод" },
+                        { id: "INTERNAL_TRANSFER", label: "Внутренний перевод" },
+                        { id: "REBATE", label: "Рибейт" },
+                      ]}
+                    />
 
                     <div className="w-36">
                       <DropSelect

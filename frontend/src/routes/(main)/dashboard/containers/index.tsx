@@ -984,6 +984,7 @@ function ContainersListPage() {
             loading={loading && containers.length === 0}
             skeletonRows={5}
             selectable={false}
+            paginate
             enableColumnManager
             enableExport
             emptyText={showArchivedContainers ? "Архив контейнеров пуст" : "Контейнеры MT5 не зарегистрированы"}

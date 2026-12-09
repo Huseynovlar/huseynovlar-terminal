@@ -19,6 +19,7 @@ import {
 import { buildBriefContextMenu } from "@/components/core/context-menu-builders";
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
+import { SegmentedControl } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { exportFile } from "@/lib/export-file";
 import { formatUsd } from "@/lib/format-currency";
@@ -188,7 +189,7 @@ function BriefsPage() {
     <div className="space-y-3">
       <PageHeader
         title="Отчёты дня (EOD Desk Briefs)"
-        meta="Автоматические дневные, недельные и месячные сводки капитала, роботов, Execution Quality и Side-by-Side Diff"
+        meta={activeBrief ? `${activeBrief.period_key} · ${activeBrief.period_type.toUpperCase()}` : undefined}
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
             <EnvModeSwitcher
@@ -198,10 +199,10 @@ function BriefsPage() {
             <button
               type="button"
               onClick={() => setDiffMode((v) => !v)}
-              className={`ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-medium ${
+              className={`ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-[12px] font-medium ${
                 diffMode
-                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--text-on-primary)]"
+                  : "border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
               }`}
             >
               <ArrowLeftRight className="size-3.5" />
@@ -211,7 +212,7 @@ function BriefsPage() {
               type="button"
               disabled={generating}
               onClick={() => void handleGenerate("daily")}
-              className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[var(--color-primary)] px-3 text-[11px] font-medium text-white disabled:opacity-50"
+              className="ht-pressable inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-[var(--text-on-primary)] disabled:opacity-50"
             >
               <Plus className="size-3.5" />
               Сформировать EOD
@@ -221,50 +222,31 @@ function BriefsPage() {
       />
 
       {/* URL Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-[11px]">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              ["all", "Все периоды"],
-              ["daily", "Дневные"],
-              ["weekly", "Недельные"],
-              ["monthly", "Месячные"],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => void navigate({ to: "/briefs", search: { ...search, period: val }, replace: true })}
-              className={`h-[var(--control-sm)] rounded-[4px] border px-2.5 font-medium ${
-                search.period === val
-                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-          <div className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
-          {(
-            [
-              ["all", "Любой итог"],
-              ["profitable", "Прибыльные"],
-              ["loss", "Убыточные"],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => void navigate({ to: "/briefs", search: { ...search, outcome: val }, replace: true })}
-              className={`h-[var(--control-sm)] rounded-[4px] border px-2.5 font-medium ${
-                search.outcome === val
-                  ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            size="sm"
+            aria-label="Период отчётов"
+            value={search.period}
+            onChange={(val) => void navigate({ to: "/briefs", search: { ...search, period: val }, replace: true })}
+            items={[
+              { id: "all", label: "Все периоды" },
+              { id: "daily", label: "Дневные" },
+              { id: "weekly", label: "Недельные" },
+              { id: "monthly", label: "Месячные" },
+            ]}
+          />
+          <SegmentedControl
+            size="sm"
+            aria-label="Итог отчётов"
+            value={search.outcome}
+            onChange={(val) => void navigate({ to: "/briefs", search: { ...search, outcome: val }, replace: true })}
+            items={[
+              { id: "all", label: "Любой итог" },
+              { id: "profitable", label: "Прибыльные" },
+              { id: "loss", label: "Убыточные" },
+            ]}
+          />
         </div>
         <div className="flex items-center gap-1.5">
           <button

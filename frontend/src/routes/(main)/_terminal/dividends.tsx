@@ -858,6 +858,7 @@ function DividendsPage() {
 
           <DataTable
             tableId="dividends-screener-v1"
+            paginate
             data={(screener?.items ?? []).filter((item) => {
               if (exDateWindow === "ALL") return true;
               const maxDays = Number(exDateWindow);

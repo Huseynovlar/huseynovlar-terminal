@@ -8,8 +8,8 @@ Entry point and operational contract for AI coding agents and engineers working 
 
 Before modifying code, verify `git status` and `origin/main` (`git fetch origin`), then read in this order:
 
-1. [`docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`](./docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md) — **Self-contained master guide** (architecture, design system v1.3, real imports/props, layouts, CRUD, API/WSS, Motion System, testing, rules).
-2. [`docs/TERMINAL_DESIGN_SYSTEM.md`](./docs/TERMINAL_DESIGN_SYSTEM.md) — Normative UI/UX specification (**v1.0, rev 1.3**).
+1. [`docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md`](./docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md) — **Self-contained master guide** (architecture, design system v1.4, real imports/props, layouts, CRUD, API/WSS, Motion System, testing, rules).
+2. [`docs/TERMINAL_DESIGN_SYSTEM.md`](./docs/TERMINAL_DESIGN_SYSTEM.md) — Normative UI/UX specification (**v1.0, rev 1.4**).
 3. [`docs/UI_COPY_STANDARD.md`](./docs/UI_COPY_STANDARD.md) — Mandatory RU/EN UI copy standard (zero marketing fluff, preserve financial precision & risk warnings).
 4. [`frontend/AGENTS.md`](./frontend/AGENTS.md) — Frontend framework conventions (TanStack Start, React 19, Tailwind v4, shadcn `base-nova`, Biome).
 5. [`docs/DESIGN_MIGRATION_PROGRESS.md`](./docs/DESIGN_MIGRATION_PROGRESS.md) — Current stage status, motion inventory, and handoff state.
@@ -34,10 +34,10 @@ Before modifying code, verify `git status` and `origin/main` (`git fetch origin`
 
 ---
 
-## 3. UI & Design System Governance (v1.0, rev 1.3)
+## 3. UI & Design System Governance (v1.0, rev 1.4)
 
 - **Single Source of Visual Truth:** `frontend/src/styles/tokens.css` and `import { ... } from "@/design-system"`.
-- **Control & Input Scale (`40 / 36 / 32 / 24 px`):** `--control-lg` (40), `--control-md` (36), `--control-sm` (32), `--control-xs` (24 — mandatory inside table rows). Legacy 28px (`h-7`) controls are prohibited on interactive controls.
+- **Control & Input Scale (`40 / 36 / 32 / 24 px`):** `--control-lg` (40), `--control-md` (36), `--control-sm` (32), `--control-xs` (24 — mandatory inside table rows). Legacy 28px (`h-7`) controls are prohibited on interactive controls. Primary `PageTabs` use a full-width white surface (`--bg-surface`, `40px` bar, `32px` tabs, solid blue `#2563EB` active tab with white text); `SegmentedControl` uses `--bg-toolbar` track (`32px` / `24px`); table pagination uses white `--bg-surface` (`36px`, `24px` controls).
 - **No Legacy CSS Aliases in Feature Code:** Always use normative tokens (`--bg-workspace`, `--bg-surface`, `--bg-toolbar`, `--bg-control`, `--border-default`, `--border-subtle`, `--border-active`, `--text-primary`, `--text-secondary`, `--color-primary`, `--color-profit`, `--color-loss`, `--color-warning`, `--motion-*`, `--ease-*`). Never use legacy `--bg-canvas`, `--bg-panel`, `--bg-elevated`, `--border-strong`, `--text-muted`, `--bull`, `--bear`, `--accent-blue`, `--accent-amber`, `--dur-*`, or `--ease-pro`.
 - **No Empty Bottom Strips:** Use `FixedLayout`, `AnalyticsLayout`, `MultiPaneLayout`, or `DashboardLayout` with explicit `scroll-owner` (`ScrollArea`) and zero `h-[calc(100d?vh-X)]` hacks.
 - **Motion System (MD §31):** See [`docs/MOTION_SYSTEM.md`](./docs/MOTION_SYSTEM.md). Zero `animate-pulse`, zero `transition-all`, zero hardcoded Tailwind `duration-*`, zero permanent `will-change`, zero button scale-on-hover/press, zero financial number count-up, zero forced `offsetWidth` reflows on live ticks (use twin keyframes + `isQuoteFlashEnabled`), rAF-coalesced `observeResizeRaf` for charts/maps, 0ms delay on Lock Screen, critical errors, and live prices.

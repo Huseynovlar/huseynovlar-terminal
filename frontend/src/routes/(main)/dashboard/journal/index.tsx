@@ -522,6 +522,7 @@ function JournalPage() {
             getRowId={(tr) => tr.id}
             loading={loading}
             skeletonRows={8}
+            paginate
             emptyText="Нет закрытых сделок по выбранным фильтрам"
             searchable={false}
             enableExport

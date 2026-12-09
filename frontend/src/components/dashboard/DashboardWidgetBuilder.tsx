@@ -208,7 +208,7 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   {
     type: "dividend_income",
     title: "Дивидендный доход (Месяц / Год / Ближайший Ex-Date)",
-    description: "Прогноз пассивного дохода в $ и ближайшие даты отсечки (/dividends)",
+    description: "Прогноз пассивного дохода в $ и ближайшие даты отсечки",
     category: "portfolio",
     defaultW: 4,
     defaultH: 4,
@@ -218,7 +218,7 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   {
     type: "commodities_pulse",
     title: "Сырьевой пульс (COMEX + EIA + AGSI+ + GVZ/OVX)",
-    description: "Хранилища COMEX, нефть/газ США и ЕС и индексы волатильности (/commodities)",
+    description: "Хранилища COMEX, нефть/газ США и ЕС и индексы волатильности",
     category: "news_macro",
     defaultW: 4,
     defaultH: 5,
@@ -228,7 +228,7 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   {
     type: "quick_mt5_risk_calc",
     title: "Быстрый калькулятор риска MT5",
-    description: "Мгновенный расчёт лота, маржи и R:R с учётом USC ÷ 100 (/calculators)",
+    description: "Мгновенный расчёт лота, маржи и R:R с учётом USC ÷ 100",
     category: "portfolio",
     defaultW: 3,
     defaultH: 5,
@@ -239,7 +239,7 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   {
     type: "sec_valuation_risk",
     title: "Оценка и Риски SEC (DCF / FTD / EFTS)",
-    description: "Справедливая цена DCF, Short Squeeze FTD и свежие алерты EFTS (/valuation)",
+    description: "Справедливая цена DCF, Short Squeeze FTD и свежие алерты EFTS",
     category: "market",
     defaultW: 4,
     defaultH: 5,
@@ -250,7 +250,7 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   {
     type: "mini_console",
     title: "Мини-консоль (Быстрый запуск команд и макросов)",
-    description: "Интерактивный ввод команд и кнопок макросов MORNING / DIVTOP (/console)",
+    description: "Интерактивный ввод команд и кнопок макросов MORNING / DIVTOP",
     category: "market",
     defaultW: 4,
     defaultH: 4,
@@ -260,7 +260,7 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   {
     type: "fear_greed_gauge",
     title: "Крипто-сентимент Fear & Greed (0–100)",
-    description: "Спидометр индекса страха и жадности и 7-дневный тренд (/onchain)",
+    description: "Спидометр индекса страха и жадности и 7-дневный тренд",
     category: "market",
     defaultW: 3,
     defaultH: 4,
@@ -270,7 +270,7 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   {
     type: "bmap_chokepoints",
     title: "BMAP Морские проливы и штормы NOAA",
-    description: "Статус ключевых проливов (Ормуз, Суэц, Малакка, Панама) и предупреждения NOAA (/bmap)",
+    description: "Статус ключевых проливов (Ормуз, Суэц, Малакка, Панама) и предупреждения NOAA",
     category: "news_macro",
     defaultW: 4,
     defaultH: 4,
@@ -280,7 +280,7 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   {
     type: "external_net_worth",
     title: "Сводка всех счетов (MT5 + Внешние API)",
-    description: "Общий капитал и разбивка по счетам MT5, IBKR, Alpaca, Binance, Bybit, OKX (/accounts)",
+    description: "Общий капитал и разбивка по счетам MT5, IBKR, Alpaca, Binance, Bybit, OKX",
     category: "portfolio",
     defaultW: 4,
     defaultH: 4,
@@ -290,43 +290,46 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   {
     type: "active_alerts",
     title: "Активные алерты и последние срабатывания",
-    description: "Ближайшие ценовые алерты и последние 3 срабатывания (/alerts)",
+    description: "Ближайшие ценовые алерты и последние 3 срабатывания",
     category: "portfolio",
     defaultW: 4,
-    defaultH: 4,
+    defaultH: 5,
     minW: 3,
     minH: 4,
   },
   {
     type: "mt5_health",
     title: "Здоровье MT5-мостов и Docker Host",
-    description: "Статус MT5-мостов, активные роботы EA и загрузка CPU/RAM Docker (/infrastructure)",
+    description: "Статус MT5-мостов, контейнеров и загрузка CPU/RAM хоста",
     category: "portfolio",
-    defaultW: 4,
-    defaultH: 4,
-    minW: 3,
-    minH: 4,
+    defaultW: 12,
+    defaultH: 3,
+    minW: 4,
+    minH: 2,
   },
 ];
 
-const LOCAL_CACHE_KEY = "ht_dashboard_layout_cache_v4";
+const LOCAL_CACHE_KEY = "ht_dashboard_layout_cache_v5";
 
 export const FALLBACK_DEFAULT_WIDGETS: DashboardWidgetInstance[] = [
-  // Row A (12/12): Core Portfolio KPI Strip (Balance, Equity, Floating P&L, Today P&L, Win Rate / Robots)
+  // Row A (12): Core Portfolio KPI Strip
   { instance_id: "w_kpi_strip", widget_type: "kpi_strip", x: 0, y: 0, w: 12, h: 2, config: {} },
-  // Row B (8 + 4): Equity Curve + Accounts Pulse & Robots Pulse stacked cleanly without voids
-  { instance_id: "w_equity", widget_type: "equity_curve", x: 0, y: 2, w: 8, h: 7, config: { period: "30d" } },
-  { instance_id: "w_accounts", widget_type: "accounts_pulse", x: 8, y: 2, w: 4, h: 4, config: {} },
-  { instance_id: "w_robots", widget_type: "robots_pulse", x: 8, y: 6, w: 4, h: 3, config: {} },
-  // Row C (6 + 6): Open Risk / Daily DD Guard + Trading Sessions Timeline
-  { instance_id: "w_open_risk", widget_type: "open_risk_guard", x: 0, y: 9, w: 6, h: 5, config: {} },
-  { instance_id: "w_sessions", widget_type: "sessions_timeline", x: 6, y: 9, w: 6, h: 5, config: {} },
-  // Row D (6 + 6): Market Sector Heatmap + Single High-Impact Macro Events widget (no duplicate macro block)
-  { instance_id: "w_treemap", widget_type: "market_treemap", x: 0, y: 14, w: 6, h: 6, config: { segment: "us" } },
-  { instance_id: "w_macro_events", widget_type: "macro_events", x: 6, y: 14, w: 6, h: 6, config: {} },
-  // Row E (6 + 6): Urgent News & Alerts + MT5 / Docker Infrastructure Health
-  { instance_id: "w_news", widget_type: "breaking_news", x: 0, y: 20, w: 6, h: 5, config: {} },
-  { instance_id: "w_mt5_health", widget_type: "mt5_health", x: 6, y: 20, w: 6, h: 5, config: {} },
+  // Row B (8 + 4): Equity Curve + Accounts Pulse
+  { instance_id: "w_equity", widget_type: "equity_curve", x: 0, y: 2, w: 8, h: 6, config: { period: "30d" } },
+  { instance_id: "w_accounts", widget_type: "accounts_pulse", x: 8, y: 2, w: 4, h: 6, config: {} },
+  // Row C (4 + 4 + 4): Net Worth + Daily DD Guard, Open Risk Guard, Robots & Bridges Live HUD
+  { instance_id: "w_net_worth_dd", widget_type: "net_worth_dd", x: 0, y: 8, w: 4, h: 4, config: {} },
+  { instance_id: "w_open_risk", widget_type: "open_risk_guard", x: 4, y: 8, w: 4, h: 4, config: {} },
+  { instance_id: "w_robots", widget_type: "robots_pulse", x: 8, y: 8, w: 4, h: 4, config: {} },
+  // Row D (6 + 6): Trading Sessions Timeline + Market Sector Heatmap
+  { instance_id: "w_sessions", widget_type: "sessions_timeline", x: 0, y: 12, w: 6, h: 5, config: {} },
+  { instance_id: "w_treemap", widget_type: "market_treemap", x: 6, y: 12, w: 6, h: 5, config: { segment: "us" } },
+  // Row E (4 + 4 + 4): Macro Events Top-3 + Breaking News + Active Alerts
+  { instance_id: "w_macro_events", widget_type: "macro_events", x: 0, y: 17, w: 4, h: 5, config: {} },
+  { instance_id: "w_news", widget_type: "breaking_news", x: 4, y: 17, w: 4, h: 5, config: {} },
+  { instance_id: "w_alerts", widget_type: "active_alerts", x: 8, y: 17, w: 4, h: 5, config: {} },
+  // Row F (12): Compact MT5 & Docker Infrastructure Health Strip
+  { instance_id: "w_mt5_health", widget_type: "mt5_health", x: 0, y: 22, w: 12, h: 3, config: {} },
 ];
 
 export function readCachedDashboardWidgets(): DashboardWidgetInstance[] {

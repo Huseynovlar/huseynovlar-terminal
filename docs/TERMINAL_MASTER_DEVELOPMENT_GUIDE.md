@@ -1,9 +1,9 @@
 # Huseynovlar Institutional Terminal — Master Development Guide
 
-> **Document Version:** 1.2 (Stage 5 Independent Final Review, Bug Fix & Data Integrity Complete — Institutional Terminal UI v1.0, rev 1.3)  
+> **Document Version:** 1.3 (Stage 5.1 Final UI Consistency & ASSET-04 Complete — Institutional Terminal UI v1.0, rev 1.4)  
 > **Date:** 2026-12-09  
 > **Repository:** `Huseynovlar/huseynovlar-terminal` (`main` branch)  
-> **Stage 5 Implementation Base:** `525f6c9e` + Stage 5 Stabilization, Skeleton System, Data Integrity & Motion Remediation commits  
+> **Stage 5.1 Baseline:** `420e6d22` + Stage 5.1 UI Consistency v1.4, Dashboard 12-Widget Preset, Multi View & ASSET-04 commits  
 > **Self-Contained Usage:** This document is designed to work both inside the repository AND as a standalone attachment in future AI/engineering chats.
 
 ---
@@ -17,14 +17,14 @@ Huseynovlar Terminal is a private, self-hosted institutional desktop & web termi
 1. **NO Manual Order Execution:** NEVER add manual BUY/SELL order forms, execution endpoints, trading hotkeys, drag-to-trade, or new trading write paths (`MD §20 = NOT APPLICABLE`). Preserve only existing authorized operational controls (e.g., 2FA `KillSwitchModal`, MT5 Docker container lifecycle, accounts/robots/treasury CRUD).
 2. **NO Unauthorized Backend / Financial / Protocol Changes:** Do not alter robot algorithms, MT5 Bridge (`mql5/`), `ep_ipc`, financial math (`USC ÷ 100 → USD`), WSS protocols, PostgreSQL/Redis schemas, RBAC, or auth/session flows during UI work.
 3. **NO Fake Zeros, Fake Fallbacks, or Fake `LIVE` Badges:**
-   - Missing financial values MUST render `MISSING_VALUE` (`"—"`), NEVER `0.00`, `+0.00%`, `0.0%` CPU/RAM, `-0.00R`, or fabricated `50 Neutral` / `fx_metals` fallbacks.
+   - Missing financial values MUST render `MISSING_VALUE` (`"—"`), NEVER `0.00`, `+0.00%`, `0.0%` CPU/RAM, `-0.00R`, or fabricated `50 Neutral` / `fx_metals` fallbacks; loading deal counters MUST render `Сделки (…)` instead of synthetic `0`.
    - Empty portfolios with no positions, cashflows, realized PnL, or cash balance MUST return `twr_pct: null` (`—`), while true capital loss preserves `-100.00%`.
    - `LIVE` MUST verify BOTH active transport AND fresh data timestamp (`isLiveDataFresh` / `resolveLiveFreshnessState`), NEVER `livePrice !== null` or open-WS alone.
 4. **NO AI-Template / Consumer SaaS UI:** Zero decorative page subtitles, zero marketing clichés, zero glassmorphism (`backdrop-blur`), zero gradients/glow, zero oversized cards, zero `animate-pulse`, zero `transition-all`, zero button scale-on-hover/press, zero financial number count-up.
-5. **NO Legacy CSS Aliases or 28px (`h-7`) Controls in Feature Code:** Always use v1.3 normative tokens (`--bg-workspace`, `--bg-surface`, `--bg-toolbar`, `--border-default`, `--text-primary`, `--text-secondary`, `--color-primary`, `--color-profit`, `--color-loss`, `--color-warning`, `--motion-*`, `--ease-*`) and the `40/36/32/24px` control scale.
+5. **NO Legacy CSS Aliases, Ad-Hoc Tabs, or 28px (`h-7`) Controls in Feature Code:** Always use v1.4 normative tokens (`--bg-workspace`, `--bg-surface`, `--bg-toolbar`, `--border-default`, `--text-primary`, `--text-secondary`, `--color-primary`, `--color-profit`, `--color-loss`, `--color-warning`, `--page-tabs-height: 40px`, `--table-footer-height: 36px`, `--motion-*`, `--ease-*`), the `40/36/32/24px` control scale, white `PageTabs` (`40px`, solid blue active tab with white text), `32px` `SegmentedControl` (`--bg-toolbar` track, blue active), and white `36px` table pagination (`--bg-surface`).
 6. **NO Modifications to `frontend/src/components/ui/` or `frontend/src/components/calendar/`:** Keep shadcn `base-nova` wrappers intact; customize at call sites or build on `@/design-system` (and `motion.css` overrides for `[data-slot="sidebar-*"]`).
 7. **NO Empty Bottom Strips, Cyclic Sidebar Tokens, or Generic Route Skeletons:** Never use `h-[calc(100vh-X)]` hacks, cyclic `--sidebar-width: var(--sidebar-width, ...)`, or flash `TableSkeleton` before Asset Terminal / MultiChart.
-8. **Single Global AI Summary:** `AI Сводка` lives exclusively in the global Topbar (`TerminalShellLayout`) reading `getActiveAiPageContext()`; `PageHeader` / `TerminalPageShell` default `showAiButton = false`. Keep standalone analytical AI actions inside pages.
+8. **Single Global AI Entrypoint (v1.4 §1.4):** `AI Сводка` lives exclusively in the global Topbar (`TerminalShellLayout` → `TopbarAiEntrypoint`) reading `getActiveAiPageContext()` and optional `aiContextActions` (`AI Прогноз`, `AI Обзор` on Asset Terminal); `PageHeader` / `TerminalPageShell` default `showAiButton = false`, zero standalone AI buttons in page headers.
 
 ---
 

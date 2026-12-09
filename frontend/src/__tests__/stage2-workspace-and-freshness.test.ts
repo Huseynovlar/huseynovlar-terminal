@@ -93,13 +93,13 @@ describe("Stage 2 — Asset Terminal Workspace & Chart State Preservation (MD §
   });
 });
 
-describe("Stage 2 — Control Heights (v1.3) & LIVE Freshness Integrity", () => {
-  it("enforces v1.3 40/36/32/24px scale on SegmentedTabs & DropSelect (30px restricted to PageToolbar)", () => {
+describe("Stage 2 — Control Heights (v1.4) & LIVE Freshness Integrity", () => {
+  it("enforces v1.4 40/36/32/24px scale on SegmentedTabs & DropSelect (no legacy 28px/30px tabs)", () => {
     const segSrc = readFileSync(resolve(SRC_ROOT, "components/core/SegmentedTabs.tsx"), "utf8");
-    assert.match(segSrc, /xs:\s*"h-\[var\(--control-xs\)\]/);
-    assert.match(segSrc, /toolbar:\s*"h-\[30px\]/);
-    assert.match(segSrc, /sm:\s*"h-\[var\(--control-sm\)\]/);
-    assert.match(segSrc, /md:\s*"h-\[var\(--control-md\)\]/);
+    assert.match(segSrc, /h-\[var\(--page-tabs-height\)\]/);
+    assert.match(segSrc, /h-\[var\(--control-sm\)\]/);
+    assert.match(segSrc, /h-\[var\(--control-xs\)\]/);
+    assert.doesNotMatch(segSrc, /\bh-7\b|h-\[30px\]/);
 
     const dropSrc = readFileSync(resolve(SRC_ROOT, "components/core/DropSelect.tsx"), "utf8");
     assert.match(dropSrc, /--control-lg/);

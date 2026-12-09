@@ -24,7 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { notify } from "@/components/ui/toast";
-import { isLiveDataFresh } from "@/design-system";
+import { isLiveDataFresh, SegmentedControl } from "@/design-system";
 import { authApi } from "@/framework/api-client";
 import { useI18n } from "@/framework/i18n";
 import { useTerminalStore } from "@/framework/terminal-store";
@@ -123,9 +123,7 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
         {livePortfolio ? (
           <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2 text-[12px]">
             <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-[var(--text-secondary)]">
-              <span>
-                {t.home.balance} ({isFreshLive ? "LIVE" : "STALE"})
-              </span>
+              <span>{t.home.balance} (USD)</span>
               <span className="financial-number text-[var(--text-primary)]">
                 Eq: {formatUsd(livePortfolio.total_equity_usd, 2, privacyMode)}
               </span>
@@ -171,78 +169,64 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
 
         <DropdownMenuSeparator />
 
-        {/* 3-mode Theme Selector: Системная | Тёмная | Светлая */}
+        {/* 3-mode Theme Selector: Системная | Тёмная | Светлая (v1.4 SegmentedControl) */}
         <div className="px-1.5 py-1">
-          <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
+          <div className="mb-1 text-[11px] font-medium text-[var(--text-secondary)]">
             Тема оформления
           </div>
-          <div className="grid grid-cols-3 gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-0.5">
-            {(
-              [
-                { value: "system", label: "Системная", Icon: Monitor },
-                { value: "dark", label: "Тёмная", Icon: Moon },
-                { value: "light", label: "Светлая", Icon: Sun },
-              ] as const
-            ).map(({ value, label, Icon }) => {
-              const active = themeMode === value;
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => handleSelectTheme(value)}
-                  className={`flex items-center justify-center gap-1 rounded-[2px] px-1.5 py-1 text-[10.5px] font-medium transition-colors ${
-                    active
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] ring-1 ring-[var(--border-active)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <Icon className="size-3 shrink-0" />
-                  <span className="truncate">{label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedControl<ThemeMode>
+            size="sm"
+            aria-label="Тема оформления"
+            value={themeMode}
+            onChange={handleSelectTheme}
+            className="grid w-full grid-cols-3"
+            items={[
+              { id: "system", label: "Системная", icon: <Monitor className="size-3" /> },
+              { id: "dark", label: "Тёмная", icon: <Moon className="size-3" /> },
+              { id: "light", label: "Светлая", icon: <Sun className="size-3" /> },
+            ]}
+          />
         </div>
 
-        {/* Quick Controls consolidated into DropMenu */}
+        {/* Quick Controls consolidated into DropMenu (32px rows) */}
         <DropdownMenuGroup>
-          <DropdownMenuItem onClick={togglePrivacyMode}>
+          <DropdownMenuItem className="h-[var(--control-sm)]" onClick={togglePrivacyMode}>
             {privacyMode ? <EyeOff className="size-3.5 text-[var(--color-warning)]" /> : <Eye className="size-3.5" />}
             <span>Приватность</span>
-            <span className="ml-auto font-mono text-[10px] text-[var(--text-secondary)]">
+            <span className="ml-auto text-[11px] text-[var(--text-secondary)]">
               {privacyMode ? "Скрыто" : "Видно"}
             </span>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={handleToggleSound}>
+          <DropdownMenuItem className="h-[var(--control-sm)]" onClick={handleToggleSound}>
             {soundEnabled ? (
               <Volume2 className="size-3.5 text-[var(--color-profit)]" />
             ) : (
               <VolumeX className="size-3.5 text-[var(--text-secondary)]" />
             )}
-            <span>Звук (SoundEngine)</span>
-            <span className="ml-auto font-mono text-[10px] text-[var(--text-secondary)]">
-              {soundEnabled ? "Вкл" : "Mute"}
+            <span>Звук</span>
+            <span className="ml-auto text-[11px] text-[var(--text-secondary)]">
+              {soundEnabled ? "Вкл" : "Выкл"}
             </span>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={cycleLanguage}>
+          <DropdownMenuItem className="h-[var(--control-sm)]" onClick={cycleLanguage}>
             <Languages className="size-3.5" />
             <span>Язык интерфейса</span>
-            <span className="ml-auto font-mono text-[10px] uppercase text-[var(--text-secondary)]">{language}</span>
+            <span className="ml-auto text-[11px] uppercase text-[var(--text-secondary)]">{language}</span>
           </DropdownMenuItem>
         </DropdownMenuGroup>
 
         <DropdownMenuSeparator />
 
         <DropdownMenuGroup>
-          <DropdownMenuItem render={<Link to="/dashboard/profile" />}>
+          <DropdownMenuItem className="h-[var(--control-sm)]" render={<Link to="/dashboard/profile" />}>
             <BadgeCheck className="size-3.5" />
             <span>{t.nav.profile}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem render={<Link to="/dashboard/security" />}>
+          <DropdownMenuItem className="h-[var(--control-sm)]" render={<Link to="/dashboard/security" />}>
             <Lock className="size-3.5" />
             <span>Безопасность и 2FA</span>
           </DropdownMenuItem>
-          <DropdownMenuItem render={<Link to="/settings" />}>
+          <DropdownMenuItem className="h-[var(--control-sm)]" render={<Link to="/settings" />}>
             <Settings className="size-3.5" />
             <span>Настройки</span>
           </DropdownMenuItem>

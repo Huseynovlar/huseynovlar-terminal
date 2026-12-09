@@ -2783,41 +2783,43 @@ async def generate_analytics_ai_review(
 # Custom 12-Column Dashboard Widget Layouts (fix-chunk-1 §6.3)
 # ---------------------------------------------------------------------------
 
-CURRENT_DASHBOARD_GRID_VERSION = 3
+CURRENT_DASHBOARD_GRID_VERSION = 4
 
 DEFAULT_DASHBOARD_WIDGETS: list[dict[str, Any]] = [
-    # Row 1 (12/12): KPI Strip
-    # Row A (12/12): Core Portfolio KPI Strip
+    # Row A (12): Core Portfolio KPI Strip
     {"instance_id": "w_kpi_strip", "widget_type": "kpi_strip", "x": 0, "y": 0, "w": 12, "h": 2, "config": {}},
-    # Row B (8 + 4): Equity Curve + Accounts Pulse & Robots Pulse
+    # Row B (8 + 4): Equity Curve + Accounts Pulse
     {
         "instance_id": "w_equity",
         "widget_type": "equity_curve",
         "x": 0,
         "y": 2,
         "w": 8,
-        "h": 7,
+        "h": 6,
         "config": {"period": "30d"},
     },
-    {"instance_id": "w_accounts", "widget_type": "accounts_pulse", "x": 8, "y": 2, "w": 4, "h": 4, "config": {}},
-    {"instance_id": "w_robots", "widget_type": "robots_pulse", "x": 8, "y": 6, "w": 4, "h": 3, "config": {}},
-    # Row C (6 + 6): Open Risk / Daily DD Guard + Trading Sessions Timeline
-    {"instance_id": "w_open_risk", "widget_type": "open_risk_guard", "x": 0, "y": 9, "w": 6, "h": 5, "config": {}},
-    {"instance_id": "w_sessions", "widget_type": "sessions_timeline", "x": 6, "y": 9, "w": 6, "h": 5, "config": {}},
-    # Row D (6 + 6): Market Sector Heatmap + Single High-Impact Macro Events
+    {"instance_id": "w_accounts", "widget_type": "accounts_pulse", "x": 8, "y": 2, "w": 4, "h": 6, "config": {}},
+    # Row C (4 + 4 + 4): Net Worth + Daily DD Guard, Open Risk Guard, Robots & Bridges Live HUD
+    {"instance_id": "w_net_worth_dd", "widget_type": "net_worth_dd", "x": 0, "y": 8, "w": 4, "h": 4, "config": {}},
+    {"instance_id": "w_open_risk", "widget_type": "open_risk_guard", "x": 4, "y": 8, "w": 4, "h": 4, "config": {}},
+    {"instance_id": "w_robots", "widget_type": "robots_pulse", "x": 8, "y": 8, "w": 4, "h": 4, "config": {}},
+    # Row D (6 + 6): Trading Sessions Timeline + Market Sector Heatmap
+    {"instance_id": "w_sessions", "widget_type": "sessions_timeline", "x": 0, "y": 12, "w": 6, "h": 5, "config": {}},
     {
         "instance_id": "w_treemap",
         "widget_type": "market_treemap",
-        "x": 0,
-        "y": 14,
+        "x": 6,
+        "y": 12,
         "w": 6,
-        "h": 6,
+        "h": 5,
         "config": {"segment": "us"},
     },
-    {"instance_id": "w_macro_events", "widget_type": "macro_events", "x": 6, "y": 14, "w": 6, "h": 6, "config": {}},
-    # Row E (6 + 6): Urgent News & Alerts + MT5 / Docker Infrastructure Health
-    {"instance_id": "w_news", "widget_type": "breaking_news", "x": 0, "y": 20, "w": 6, "h": 5, "config": {}},
-    {"instance_id": "w_mt5_health", "widget_type": "mt5_health", "x": 6, "y": 20, "w": 6, "h": 5, "config": {}},
+    # Row E (4 + 4 + 4): Macro Events Top-3 + Breaking News + Active Alerts
+    {"instance_id": "w_macro_events", "widget_type": "macro_events", "x": 0, "y": 17, "w": 4, "h": 5, "config": {}},
+    {"instance_id": "w_news", "widget_type": "breaking_news", "x": 4, "y": 17, "w": 4, "h": 5, "config": {}},
+    {"instance_id": "w_alerts", "widget_type": "active_alerts", "x": 8, "y": 17, "w": 4, "h": 5, "config": {}},
+    # Row F (12): Compact MT5 & Docker Infrastructure Health Strip
+    {"instance_id": "w_mt5_health", "widget_type": "mt5_health", "x": 0, "y": 22, "w": 12, "h": 3, "config": {}},
 ]
 
 

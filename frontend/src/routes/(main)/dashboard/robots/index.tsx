@@ -1059,6 +1059,7 @@ function RobotsAndBridgesPage() {
             tableId="robots-archived"
             data={archivedRobots}
             getRowId={(r) => r.id}
+            paginate
             emptyText="Архив пуст — архивированные роботы и мосты появятся здесь и полностью исключаются из уведомлений."
             toolbarLeft={
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">

@@ -150,6 +150,7 @@ export {
   FixedLayout,
   type FixedLayoutProps,
   MultiPaneLayout,
+  type MultiChartSlotLayout,
   type MultiPaneLayoutProps,
   StatusBar,
   type StatusBarProps,

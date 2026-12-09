@@ -16,6 +16,7 @@ import {
   Square,
 } from "lucide-react";
 
+import { DropSelect } from "@/components/core/DropSelect";
 import { SegmentedControl } from "@/design-system/primitives/PageTabs";
 import { ScrollArea } from "@/design-system/primitives/Panel";
 import { IconButton, TerminalButton } from "@/design-system/primitives/TerminalButton";
@@ -205,9 +206,13 @@ export function StatusBar({ left, right, className }: StatusBarProps) {
  * 6. WorkspaceToolbar (MD v1.3 §12):
  *    Height remains 40px with adapted 3px vertical padding for 32px Compact controls.
  * ========================================================================== */
+export type MultiChartSlotLayout = "2x1" | "3" | "2x2";
+
 export interface WorkspaceToolbarProps {
   mode?: ViewMode;
   onModeChange?: (mode: ViewMode) => void;
+  multiLayout?: MultiChartSlotLayout;
+  onMultiLayoutChange?: (layout: MultiChartSlotLayout) => void;
   panels?: readonly WorkspacePanelConfig[];
   onTogglePanel?: (panelId: string) => void;
   focusedPanelId?: string | null;
@@ -226,6 +231,12 @@ const VIEW_MODE_ITEMS: ReadonlyArray<{ id: ViewMode; label: string; icon: React.
   { id: "multi", label: "Multi", icon: <LayoutGrid /> },
 ];
 
+const MULTI_LAYOUT_ITEMS: ReadonlyArray<{ id: MultiChartSlotLayout; label: string }> = [
+  { id: "2x1", label: "2" },
+  { id: "3", label: "3" },
+  { id: "2x2", label: "4" },
+];
+
 function resolvePanelIcon(panelId: string, visible: boolean): React.ReactNode {
   if (panelId === "watchlist") return <PanelLeft />;
   if (panelId === "microstructure" || panelId === "dom") return <PanelRight />;
@@ -236,6 +247,8 @@ function resolvePanelIcon(panelId: string, visible: boolean): React.ReactNode {
 export function WorkspaceToolbar({
   mode,
   onModeChange,
+  multiLayout,
+  onMultiLayoutChange,
   panels,
   onTogglePanel,
   focusedPanelId,
@@ -284,7 +297,7 @@ export function WorkspaceToolbar({
         className,
       )}
     >
-      {/* Left: Compact IconButtons for Watchlist / DOM / Bottom Dock visibility (MD §12, ASSET-03) */}
+      {/* Left: Compact IconButtons for Watchlist / DOM / Bottom Dock visibility (MD v1.4 §3.22) */}
       <div className="flex min-w-0 items-center gap-1">
         {panels && onTogglePanel
           ? panels.map((panel) => (
@@ -302,7 +315,7 @@ export function WorkspaceToolbar({
           : null}
       </div>
 
-      {/* Right: Single/Split/Multi, Focus, Named Presets dropdown, Save Popover, Reset */}
+      {/* Right: Single/Split/Multi, Multi grid count, Focus, Custom Preset DropSelect, Save Popover, Reset */}
       <div className="flex shrink-0 items-center gap-1.5">
         {mode && onModeChange ? (
           <SegmentedControl
@@ -311,6 +324,16 @@ export function WorkspaceToolbar({
             items={VIEW_MODE_ITEMS}
             value={mode}
             onChange={onModeChange}
+          />
+        ) : null}
+
+        {mode === "multi" && multiLayout && onMultiLayoutChange ? (
+          <SegmentedControl<MultiChartSlotLayout>
+            size="sm"
+            aria-label="Количество графиков в Multi View"
+            items={MULTI_LAYOUT_ITEMS}
+            value={multiLayout}
+            onChange={onMultiLayoutChange}
           />
         ) : null}
 
@@ -327,18 +350,14 @@ export function WorkspaceToolbar({
         ) : null}
 
         {presets && presets.length > 0 && onSelectPreset ? (
-          <select
+          <DropSelect
+            size="sm"
             aria-label="Сохранённые рабочие пространства"
             value={activePresetId ?? "default"}
-            onChange={(e) => onSelectPreset(e.target.value)}
-            className="h-[var(--control-sm)] max-w-[168px] truncate rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus-visible:border-[var(--focus-ring)]"
-          >
-            {presets.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={onSelectPreset}
+            options={presets.map((p) => ({ value: p.id, label: p.name }))}
+            className="w-[156px]"
+          />
         ) : null}
 
         {onSavePreset ? (

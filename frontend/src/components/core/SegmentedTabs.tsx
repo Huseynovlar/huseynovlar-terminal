@@ -14,32 +14,18 @@ export interface SegmentedTabsProps<T extends string = string> {
   items: ReadonlyArray<SegmentedTabItem<T>>;
   value: T;
   onChange: (value: T) => void;
-  /** v1.3 control scale: xs (24px), sm (32px), md (36px); 'toolbar' (30px) exclusively for 40px PageToolbar (MD §6). */
+  /** v1.4 scale: sm/md/toolbar render 40px white PageTabs bar with 32px tabs; xs renders 32px panel tab bar with 24px tabs. */
   size?: "xs" | "toolbar" | "sm" | "md";
   className?: string;
   fullWidth?: boolean;
   "aria-label"?: string;
 }
 
-const SIZE_CLASSES: Record<"xs" | "toolbar" | "sm" | "md", string> = {
-  xs: "h-[var(--control-xs)] px-2 text-[11px]",
-  toolbar: "h-[30px] px-2.5 text-[12px]",
-  sm: "h-[var(--control-sm)] px-3 text-[12px]",
-  md: "h-[var(--control-md)] px-3.5 text-[13px]",
-};
-
-interface IndicatorRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  ready: boolean;
-}
-
 /**
- * Institutional PageTabs/SegmentedTabs adapter (MD v1.3 §6 Variant A + §31 Motion):
- * - Neutral `control-track` (`--bg-control`), active tab on `--bg-surface` with `--border-active`.
- * - Zero scale-on-press; uses `--motion-standard` & `--ease-standard`.
+ * Institutional SegmentedTabs adapter (MD v1.4 §1.1):
+ * - Unified with PageTabs: white/dark surface (`--bg-surface`), 1px `--border-default`, exact 40px bar (`32px` tabs) or 32px compact panel bar (`24px` tabs).
+ * - Active tab: solid `--color-primary` with `--text-on-primary` (white), 12/600.
+ * - Horizontal scroll overflow only (`flex-nowrap overflow-x-auto`), full keyboard navigation.
  */
 export function SegmentedTabs<T extends string = string>({
   items,
@@ -48,72 +34,50 @@ export function SegmentedTabs<T extends string = string>({
   size = "sm",
   className,
   fullWidth = false,
-  "aria-label": ariaLabel,
+  "aria-label": ariaLabel = "Навигация по вкладкам",
 }: SegmentedTabsProps<T>) {
-  const listRef = React.useRef<HTMLDivElement | null>(null);
   const tabRefs = React.useRef<Map<string, HTMLButtonElement>>(new Map());
-  const [indicator, setIndicator] = React.useState<IndicatorRect>({
-    x: 0,
-    y: 0,
-    width: 0,
-    height: 0,
-    ready: false,
-  });
-
-  const measureIndicator = React.useCallback(() => {
-    const container = listRef.current;
-    const activeBtn = tabRefs.current.get(value);
-    if (!container || !activeBtn) return;
-    const x = activeBtn.offsetLeft;
-    const y = activeBtn.offsetTop;
-    const width = activeBtn.offsetWidth;
-    const height = activeBtn.offsetHeight;
-    if (width <= 0 || height <= 0) return;
-    setIndicator((prev) => {
-      if (prev.ready && prev.x === x && prev.y === y && prev.width === width && prev.height === height) {
-        return prev;
-      }
-      return { x, y, width, height, ready: true };
-    });
-  }, [value]);
-
-  React.useLayoutEffect(() => {
-    measureIndicator();
-  }, [measureIndicator, items.length, size, fullWidth]);
+  const isCompact = size === "xs";
 
   React.useEffect(() => {
-    const container = listRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => measureIndicator());
-    ro.observe(container);
-    return () => ro.disconnect();
-  }, [measureIndicator]);
+    const activeEl = tabRefs.current.get(value);
+    if (activeEl && typeof activeEl.scrollIntoView === "function") {
+      activeEl.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
+  }, [value]);
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const enabled = items.filter((i) => !i.disabled);
+    if (enabled.length === 0) return;
+    const currentIdx = enabled.findIndex((i) => i.id === value);
+    let nextIdx = currentIdx;
+    if (event.key === "ArrowRight") nextIdx = (currentIdx + 1) % enabled.length;
+    else if (event.key === "ArrowLeft") nextIdx = (currentIdx - 1 + enabled.length) % enabled.length;
+    else if (event.key === "Home") nextIdx = 0;
+    else if (event.key === "End") nextIdx = enabled.length - 1;
+    else return;
+
+    event.preventDefault();
+    const target = enabled[nextIdx];
+    if (target) {
+      onChange(target.id);
+      tabRefs.current.get(target.id)?.focus();
+    }
+  };
 
   return (
     <div
-      ref={listRef}
       role="tablist"
       aria-label={ariaLabel}
+      data-ds-tabs={isCompact ? "panel" : "page"}
+      onKeyDown={handleKeyDown}
       className={cn(
-        "relative inline-flex flex-wrap items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-control)] p-[3px]",
-        fullWidth && "flex w-full",
+        "pro-scroll box-border max-w-full flex-nowrap items-center gap-[var(--tight-gap)] overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[3px]",
+        fullWidth ? "flex w-full" : "inline-flex",
+        isCompact ? "h-[var(--control-sm)]" : "h-[var(--page-tabs-height)]",
         className,
       )}
     >
-      {indicator.ready ? (
-        <span
-          aria-hidden="true"
-          style={{
-            width: indicator.width,
-            height: indicator.height,
-            transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0)`,
-            transition:
-              "transform var(--motion-standard) var(--ease-standard), width var(--motion-standard) var(--ease-standard), height var(--motion-standard) var(--ease-standard)",
-          }}
-          className="pointer-events-none absolute top-0 left-0 z-0 rounded-[3px] border border-[var(--border-active)] bg-[var(--bg-surface)]"
-        />
-      ) : null}
-
       {items.map((item) => {
         const active = item.id === value;
         return (
@@ -126,32 +90,33 @@ export function SegmentedTabs<T extends string = string>({
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
             data-no-press="true"
             disabled={item.disabled}
             onClick={() => {
               if (!item.disabled && item.id !== value) onChange(item.id);
             }}
             className={cn(
-              "relative z-[1] inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border font-medium select-none transition-colors duration-[var(--motion-micro)]",
-              SIZE_CLASSES[size],
+              "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border select-none transition-[background-color,border-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]",
+              isCompact
+                ? "h-[var(--control-xs)] px-2.5 text-[var(--font-control-xs)]"
+                : "h-[var(--control-sm)] px-3 text-[var(--font-control-sm)]",
               fullWidth && "flex-1",
               active
-                ? indicator.ready
-                  ? "border-transparent bg-transparent text-[var(--text-primary)]"
-                  : "border-[var(--border-active)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
-                : "border-transparent bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+                ? "border-[var(--color-primary)] bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
+                : "border-transparent bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
               item.disabled && "cursor-not-allowed opacity-45",
             )}
           >
-            {item.icon ? <span className="shrink-0 opacity-85">{item.icon}</span> : null}
+            {item.icon ? <span className="shrink-0 [&_svg]:size-[var(--icon-sm)]">{item.icon}</span> : null}
             <span className="truncate">{item.label}</span>
             {item.badge !== undefined && item.badge !== null ? (
               <span
                 className={cn(
-                  "financial-number rounded-[2px] px-1 py-px text-[10px] font-medium transition-colors duration-[var(--motion-micro)]",
+                  "financial-number rounded-[2px] px-1.5 py-px text-[10px] font-semibold",
                   active
-                    ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
-                    : "bg-[var(--bg-surface)]/60 text-[var(--text-secondary)]",
+                    ? "bg-white/20 text-[var(--text-on-primary)]"
+                    : "bg-[var(--bg-toolbar)] text-[var(--text-secondary)]",
                 )}
               >
                 {item.badge}

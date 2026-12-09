@@ -58,6 +58,14 @@ export interface AiDrawerContextPayload {
   pageContext?: Record<string, unknown>;
 }
 
+export interface AiContextAction {
+  id: string;
+  label: string;
+  description?: string;
+  disabled?: boolean;
+  onSelect: () => void;
+}
+
 export interface TerminalPreferencesState {
   currencyMode: CurrencyMode;
   privacyMode: boolean;
@@ -92,6 +100,7 @@ export interface TerminalPreferencesState {
   aiDrawerOpen: boolean;
   aiDrawerTab: "chat" | "history";
   aiDrawerContext: AiDrawerContextPayload | null;
+  aiContextActions: AiContextAction[];
 
   setSidebarOpen: (open: boolean) => void;
   toggleCurrencyMode: () => void;
@@ -129,6 +138,7 @@ export interface TerminalPreferencesState {
   openAiDrawer: (ctx?: Partial<AiDrawerContextPayload>, tab?: "chat" | "history") => void;
   closeAiDrawer: () => void;
   setAiDrawerTab: (tab: "chat" | "history") => void;
+  setAiContextActions: (actions: AiContextAction[]) => void;
   hydrateFromServer: (prefs: Record<string, unknown>) => void;
 }
 
@@ -210,6 +220,7 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
       aiDrawerOpen: false,
       aiDrawerTab: "chat",
       aiDrawerContext: null,
+      aiContextActions: [],
 
       setProfileAvatarUrl: (profileAvatarUrl) => set({ profileAvatarUrl }),
       setLivePortfolio: (livePortfolio) => set({ livePortfolio }),
@@ -232,10 +243,13 @@ export const useTerminalStore = create<TerminalPreferencesState>()(
             symbol: ctx?.symbol,
             initialQuestion: ctx?.initialQuestion,
             autoRun: ctx?.autoRun ?? (tab === "chat"),
+            includePriceForecast: ctx?.includePriceForecast,
+            pageContext: ctx?.pageContext,
           },
         }),
       closeAiDrawer: () => set({ aiDrawerOpen: false }),
       setAiDrawerTab: (aiDrawerTab) => set({ aiDrawerTab }),
+      setAiContextActions: (aiContextActions) => set({ aiContextActions }),
 
       setTimeFormat: (timeFormat) => {
         set({ timeFormat });
