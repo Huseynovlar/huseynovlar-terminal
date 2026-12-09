@@ -2,8 +2,9 @@
 
 **Stage 1 Baseline SHA:** `d3cf6743dfc1c9785d124f7eb19c5efb2916d325`  
 **Stage 2 Baseline SHA:** `0f285b5`  
+**Stage 3 Baseline SHA:** `b1af273`  
 **Audit Date:** 2026-12-08  
-**Stage:** Stage 2 / 4 — Full Terminal UI Migration (v1.3 Normative + UI Copy Audit + Documentation Cleanup)
+**Stage:** Stage 3 / 4 — Full Independent Audit, Governance & Permanent Documentation (129 `.tsx` route files, 100% covered; see also [`docs/PAGE_REGISTRY.md`](./PAGE_REGISTRY.md))
 
 ---
 
@@ -97,7 +98,7 @@
 
 ## 4. Mutating Actions Inventory — Monitoring & Analytics First Audit (MD §0.2)
 
-**Result (Stage 2 Verified):** **ZERO manual BUY/SELL order execution forms or endpoints exist** in `frontend/src/`. MD §20 remains **NOT APPLICABLE**. Zero new trading write paths were added in Stage 2; backend, WSS, MT5 Bridge, Kill Switch, and auth contracts are 100% untouched.
+**Result (Stage 3 Independently Verified):** **ZERO manual BUY/SELL order execution forms or endpoints exist** in `frontend/src/`. MD §20 remains **NOT APPLICABLE**. Zero new trading write paths were added in Stage 3; `backend/`, `mql5/`, `worker/`, WSS protocols, Kill Switch, and auth contracts are 100% untouched.
 
 | Domain | Existing Mutating Endpoints | Entry Point | Stage 2 Delta |
 |---|---|---|---|
