@@ -481,7 +481,8 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
         className="h-dvh max-h-dvh overflow-hidden"
         style={
           {
-            "--sidebar-width": "calc(var(--spacing) * 64)",
+            "--sidebar-width": "var(--sidebar-width, 216px)",
+            "--sidebar-width-icon": "var(--sidebar-collapsed, 48px)",
           } as CSSProperties
         }
       >
@@ -523,13 +524,14 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
             "[html[data-content-layout=centered]_&>*]:w-full",
             "[html[data-content-layout=centered]_&>*]:max-w-screen-2xl",
             "peer-data-[variant=inset]:border",
-            "[--dashboard-header-height:50px]",
-            "h-dvh max-h-dvh min-h-0 min-w-0 overflow-hidden bg-[var(--bg-canvas)]",
+            "[--dashboard-header-height:44px]",
+            "h-dvh max-h-dvh min-h-0 min-w-0 overflow-hidden bg-[var(--bg-workspace)]",
           )}
         >
           {!focusMode ? <TerminalTickerTape /> : null}
           <header
             data-tauri-drag-region
+            data-ds-surface="true"
             onDoubleClick={(e) => {
               if (!isTauriDesktop()) return;
               if ((e.target as HTMLElement)?.closest("button, input, a")) return;
@@ -543,11 +545,11 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
               }
             }}
             className={cn(
-              "flex h-[50px] shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] transition-[width,height] ease-linear",
+              "flex h-[var(--topbar-height)] shrink-0 items-center border-b border-[var(--border-default)] bg-[var(--bg-surface)]",
               "[html[data-navbar-style=sticky]_&]:sticky [html[data-navbar-style=sticky]_&]:top-0 [html[data-navbar-style=sticky]_&]:z-50 [html[data-navbar-style=sticky]_&]:overflow-hidden",
             )}
           >
-            <div className="flex w-full items-center justify-between gap-2.5 px-4">
+            <div className="flex w-full items-center justify-between gap-2 px-3">
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 {!focusMode ? <SidebarTrigger className="-ml-1 shrink-0" /> : null}
                 <Separator

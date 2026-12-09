@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { cn } from "cn";
 import { X } from "lucide-react";
 
-import { isReducedMotionEnabled } from "@/lib/motion";
+import { useAnimatedPresence } from "@/lib/motion";
 
 export type TerminalModalSize = "sm" | "md" | "lg" | "xl" | "2xl" | "full";
 
@@ -155,28 +155,7 @@ export function TerminalModal({
     };
   }, [open]);
 
-  const [mounted, setMounted] = React.useState(open);
-  const [exiting, setExiting] = React.useState(false);
-
-  React.useEffect(() => {
-    if (open) {
-      setMounted(true);
-      setExiting(false);
-      return;
-    }
-    if (!mounted) return;
-    if (isReducedMotionEnabled()) {
-      setMounted(false);
-      setExiting(false);
-      return;
-    }
-    setExiting(true);
-    const t = window.setTimeout(() => {
-      setMounted(false);
-      setExiting(false);
-    }, 180);
-    return () => window.clearTimeout(t);
-  }, [open, mounted]);
+  const { mounted, exiting } = useAnimatedPresence(open, "standard");
 
   if (!mounted || typeof document === "undefined") return null;
 
@@ -185,7 +164,7 @@ export function TerminalModal({
       role="presentation"
       className={cn(
         exiting ? "ht-backdrop-exit pointer-events-none" : "ht-backdrop-enter",
-        "fixed inset-0 z-[9990] flex items-center justify-center bg-black/65 p-4",
+        "fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--bg-backdrop)] p-4",
       )}
       onMouseDown={(event) => {
         if (!exiting && closeOnOverlayClick && event.target === event.currentTarget) {
@@ -200,9 +179,11 @@ export function TerminalModal({
         aria-labelledby={title ? titleId : undefined}
         aria-label={!title ? ariaLabel : undefined}
         tabIndex={-1}
+        data-ds-surface="true"
+        style={{ boxShadow: "var(--shadow-overlay)" }}
         className={cn(
           exiting ? "ht-modal-exit" : "ht-modal-enter",
-          "flex max-h-[88vh] w-full flex-col overflow-hidden rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)] outline-none",
+          "flex max-h-[85vh] w-full flex-col overflow-hidden rounded-[var(--radius-modal)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] outline-none",
           SIZE_CLASSES[size],
           className,
         )}

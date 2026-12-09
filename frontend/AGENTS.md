@@ -113,3 +113,13 @@ Keep a component inside its route until it is reused by another feature. Do not 
 - Include screenshots for new screens and material visual changes. Include mobile and dark-theme states when relevant.
 - Explain new reusable patterns or dependencies in the pull request.
 - Follow `CONTRIBUTING.md` for the contribution workflow.
+
+## Huseynovlar Institutional Terminal UI v1.0 (rev 1.2)
+
+- **Normative spec:** `docs/TERMINAL_DESIGN_SYSTEM.md`, component catalog: `docs/UI_COMPONENTS.md`, migration progress: `docs/DESIGN_MIGRATION_PROGRESS.md`.
+- **Single source of visual truth:** `src/styles/tokens.css` and `import { ... } from "@/design-system"`.
+- **No arbitrary colors/radii/heights** on base controls in feature pages. Use semantic tokens (`--bg-workspace`, `--bg-surface`, `--bg-toolbar`, `--border-default`, `--text-primary`, `--text-secondary`, `--color-primary`, `--color-profit`, `--color-loss`, `--color-warning`).
+- **Typography:** Local `Inter` (`/fonts/inter/font.css`) with `.financial-number` (`tabular-nums lining-nums`); `IBM Plex Mono` only for technical logs/code.
+- **Monitoring & Analytics First:** Never add manual BUY/SELL order execution forms, execution endpoints, or trading shortcuts.
+- **Motion System (MD §31):** Consume `--motion-*` / `--ease-*` tokens and `@/lib/motion` helpers. No `transition-all`, no button scale-on-hover/press, no financial number count-up, 0ms delay on Lock Screen and live prices.
+

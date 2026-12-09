@@ -9,9 +9,12 @@ import { navigateBackWithState, useHasInAppOrigin } from "@/hooks/usePersistedRo
 
 export interface PageHeaderProps {
   title: React.ReactNode;
+  icon?: React.ReactNode;
   badge?: React.ReactNode;
   meta?: React.ReactNode;
   actions?: React.ReactNode;
+  /** Optional 40px lower toolbar row (PageTabs / filters); omitted cleanly when not provided (MD §6). */
+  toolbar?: React.ReactNode;
   showBack?: boolean;
   backLabel?: string;
   backTo?: string;
@@ -23,13 +26,18 @@ export interface PageHeaderProps {
 }
 
 /**
- * Compact institutional page header (`4px` geometry, stateful `← Назад` button when navigated in-app, built-in `AI Сводка`).
+ * Institutional PageHeader — Variant A (TERMINAL_DESIGN_SYSTEM.md §6):
+ * - Single outer contour (`4px` radius, `1px solid var(--border-default)`, `--bg-surface`).
+ * - Top row `44px`: 18px icon, 16px/600 title, compact metadata, 28px actions + AI Сводка Variant B.
+ * - Optional lower toolbar row `40px` separated by 1px `--border-subtle` (never rendered empty).
  */
 export function PageHeader({
   title,
+  icon,
   badge,
   meta,
   actions,
+  toolbar,
   showBack,
   backLabel = "Назад",
   backTo,
@@ -54,55 +62,73 @@ export function PageHeader({
 
   return (
     <div
+      data-ds-surface="true"
       className={cn(
-        "flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2",
+        "overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)]",
         className,
       )}
     >
-      <div className="flex min-w-0 items-center gap-2.5">
-        {effectiveShowBack ? (
-          <button
-            type="button"
-            onClick={handleBack}
-            className="ht-pressable inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-          >
-            <ArrowLeft className="size-3.5" />
-            <span>{backLabel}</span>
-          </button>
-        ) : null}
-
+      <div className="flex min-h-[var(--page-header-height)] flex-wrap items-center justify-between gap-2 px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">{title}</h1>
-          {badge ? (
-            <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums">
-              {badge}
-            </span>
+          {effectiveShowBack ? (
+            <button
+              type="button"
+              data-no-press="true"
+              onClick={handleBack}
+              className="inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-[var(--motion-micro)] hover:border-[var(--border-active)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <ArrowLeft className="size-3.5" />
+              <span>{backLabel}</span>
+            </button>
           ) : null}
-          {meta ? <div className="hidden items-center gap-2 text-[11px] text-[var(--text-muted)] sm:flex">{meta}</div> : null}
+
+          <div className="flex min-w-0 items-center gap-2">
+            {icon ? <span className="shrink-0 text-[var(--text-secondary)] [&_svg]:size-[var(--icon-lg)]">{icon}</span> : null}
+            <h1 className="truncate text-[var(--font-page)] font-semibold tracking-tight text-[var(--text-primary)]">
+              {title}
+            </h1>
+            {badge ? (
+              <span className="financial-number shrink-0 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                {badge}
+              </span>
+            ) : null}
+            {meta ? (
+              <div className="hidden items-center gap-2 text-[var(--font-meta)] text-[var(--text-secondary)] sm:flex">
+                {meta}
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {actions}
+          {showAiButton ? (
+            <button
+              type="button"
+              data-no-press="true"
+              onClick={() =>
+                openAiDrawer({
+                  pageRoute: typeof window !== "undefined" ? window.location.pathname : "/dashboard",
+                  entityLabel: aiEntityLabel ?? (typeof title === "string" ? title : undefined),
+                  symbol: aiSymbol,
+                  autoRun: true,
+                })
+              }
+              className="inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors duration-[var(--motion-micro)] hover:border-[var(--border-active)] hover:bg-[var(--bg-hover)]"
+              title="AI Сводка текущей страницы"
+            >
+              <Bot className="size-3.5 text-[var(--text-secondary)]" />
+              <span>AI Сводка</span>
+            </button>
+          ) : null}
         </div>
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-        {actions}
-        {showAiButton ? (
-          <button
-            type="button"
-            onClick={() =>
-              openAiDrawer({
-                pageRoute: typeof window !== "undefined" ? window.location.pathname : "/dashboard",
-                entityLabel: aiEntityLabel ?? (typeof title === "string" ? title : undefined),
-                symbol: aiSymbol,
-                autoRun: true,
-              })
-            }
-            className="ht-pressable inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
-            title="AI Сводка текущей страницы (/ws/ai)"
-          >
-            <Bot className="size-3.5 text-[var(--accent-blue)]" />
-            <span>AI Сводка</span>
-          </button>
-        ) : null}
-      </div>
+      {toolbar ? (
+        <div className="flex min-h-[var(--page-toolbar-height)] flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-1">
+          {toolbar}
+        </div>
+      ) : null}
     </div>
   );
 }

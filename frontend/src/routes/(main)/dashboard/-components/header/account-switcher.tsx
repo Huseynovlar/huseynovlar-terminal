@@ -80,75 +80,78 @@ export function AccountSwitcher({ user }: { readonly user: CurrentTerminalUser }
     <DropdownMenu>
       <DropdownMenuTrigger
         nativeButton={false}
-        render={<Avatar className="size-8 cursor-pointer rounded-[4px] border border-[var(--border-subtle)]" />}
+        render={<Avatar className="size-7 cursor-pointer rounded-full border border-[var(--border-default)]" />}
       >
         <AvatarImage src={avatarSrc} alt={user.name} />
-        <AvatarFallback className="rounded-[4px] text-xs font-semibold">{getInitials(user.name)}</AvatarFallback>
+        <AvatarFallback className="rounded-full text-[11px] font-semibold">{getInitials(user.name)}</AvatarFallback>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        className="min-w-[288px] space-y-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1.5 text-[var(--text-primary)] shadow-none"
+        data-ds-surface="true"
+        style={{ boxShadow: "var(--shadow-overlay)" }}
+        className="w-[var(--profile-width)] space-y-1 rounded-[var(--radius-profile)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 text-[var(--text-primary)]"
         side="bottom"
         align="end"
         sideOffset={6}
       >
-        <div className="flex min-h-10 items-center gap-2 px-2 py-1.5">
-          <Avatar className="size-8 rounded-[4px] border border-[var(--border-subtle)]">
+        <div className="flex min-h-10 items-center gap-2.5 px-1.5 py-1">
+          <Avatar className="size-9 rounded-full border border-[var(--border-default)]">
             <AvatarImage src={avatarSrc} alt={user.name} />
-            <AvatarFallback className="rounded-[4px] text-xs">{getInitials(user.name)}</AvatarFallback>
+            <AvatarFallback className="rounded-full text-xs font-semibold">{getInitials(user.name)}</AvatarFallback>
           </Avatar>
-          <div className="grid min-w-0 flex-1 text-left text-xs leading-tight">
+          <div className="grid min-w-0 flex-1 text-left text-[12px] leading-tight">
             <span className="truncate font-semibold text-[var(--text-primary)]">{user.name}</span>
-            <span className="truncate text-[11px] text-[var(--text-muted)]">{user.email}</span>
+            <span className="truncate text-[11px] text-[var(--text-secondary)]">{user.email}</span>
           </div>
           <span
-            className="inline-flex h-5 shrink-0 self-center items-center gap-1 whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 font-mono text-[10px] leading-none tabular-nums"
-            style={{ color: wsStatus === "live" ? "var(--bull)" : "var(--accent-amber)" }}
+            className="inline-flex h-5 shrink-0 self-center items-center gap-1 whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 text-[10px] font-medium leading-none financial-number"
+            style={{ color: wsStatus === "live" ? "var(--color-status-live)" : "var(--color-status-delayed)" }}
           >
             <span
-              className="size-1.5 rounded-full"
-              style={{ backgroundColor: wsStatus === "live" ? "var(--bull)" : "var(--accent-amber)" }}
+              className="size-[var(--status-dot-size)] rounded-full"
+              style={{ backgroundColor: wsStatus === "live" ? "var(--color-status-live)" : "var(--color-status-delayed)" }}
             />
-            {wsStatus === "live" ? (rttMs !== null ? `${rttMs}ms` : "OK") : "…"}
+            {wsStatus === "live" ? (rttMs !== null ? `${rttMs} ms` : "LIVE") : "…"}
           </span>
         </div>
 
         {livePortfolio ? (
-          <div className="mx-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs">
-            <div className="flex items-center justify-between gap-3 text-[10px] text-[var(--text-muted)]">
+          <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2.5 py-2 text-[12px]">
+            <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-[var(--text-secondary)]">
               <span>{t.home.balance} (LIVE)</span>
-              <span className="whitespace-nowrap font-mono tabular-nums text-[var(--text-primary)]">
+              <span className="financial-number text-[var(--text-primary)]">
                 Eq: {formatUsd(livePortfolio.total_equity_usd, 2, privacyMode)}
               </span>
             </div>
-            <div className="mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
-              <span className="text-sm font-bold text-[var(--text-primary)]">
+            <div className="flex items-baseline justify-between gap-2 financial-number">
+              <span className="text-[14px] font-semibold text-[var(--text-primary)]">
                 {formatUsd(livePortfolio.total_balance_usd, 2, privacyMode)}
               </span>
               <span
-                className="text-[11px] font-semibold"
+                className="text-[12px] font-semibold"
                 style={{
                   color:
                     livePortfolio.total_floating_pnl_usd > 0.004
-                      ? "#10b981"
+                      ? "var(--color-profit)"
                       : livePortfolio.total_floating_pnl_usd < -0.004
-                        ? "#f43f5e"
-                        : "var(--text-muted)",
+                        ? "var(--color-loss)"
+                        : "var(--text-secondary)",
                 }}
               >
                 {formatSignedUsd(livePortfolio.total_floating_pnl_usd, 2, privacyMode)}
               </span>
             </div>
             {livePortfolio.pnl_today_usd !== undefined ? (
-              <div className="mt-1 flex justify-between border-t border-[var(--border-subtle)] pt-1 font-mono text-[10px] tabular-nums">
-                <span className="text-[var(--text-muted)]">PnL сегодня (UTC)</span>
+              <div className="mt-1.5 flex justify-between border-t border-[var(--border-subtle)] pt-1.5 text-[11px] financial-number">
+                <span className="text-[var(--text-secondary)]">Today P&L (UTC)</span>
                 <span
+                  className="font-medium"
                   style={{
                     color:
                       livePortfolio.pnl_today_usd > 0.004
-                        ? "#10b981"
+                        ? "var(--color-profit)"
                         : livePortfolio.pnl_today_usd < -0.004
-                          ? "#f43f5e"
-                          : "var(--text-muted)",
+                          ? "var(--color-loss)"
+                          : "var(--text-secondary)",
                   }}
                 >
                   {formatSignedUsd(livePortfolio.pnl_today_usd, 2, privacyMode)}

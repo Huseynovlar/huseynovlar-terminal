@@ -26,6 +26,7 @@ import {
 import { DropSelect, PageHeader } from "@/components/core";
 import { DesktopDownloadPanel } from "@/components/pro/DesktopDownloadPanel";
 import { HotkeysCustomizerPanel } from "@/components/pro/HotkeysCustomizerPanel";
+import { AppearanceSettingsCard } from "@/components/settings/AppearanceSettingsCard";
 import { WindowSyncAndPopoverSettingsCard } from "@/components/settings/WindowSyncAndPopoverSettingsCard";
 import { SettingsSecurityPanels } from "@/components/pro/SettingsSecurityPanels";
 import { AsyncButton } from "@/components/ui/async-button";
@@ -581,6 +582,9 @@ function SettingsHubPage() {
 
           {section === "ui_sound" ? (
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+              <div className="lg:col-span-12">
+                <AppearanceSettingsCard />
+              </div>
               {/* Ticker Tape & Accessibility */}
               <div className="space-y-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 lg:col-span-6">
                 <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-2">

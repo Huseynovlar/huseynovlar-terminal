@@ -19,6 +19,8 @@ export function TerminalHeaderControls() {
   const { status, rttMs } = useLiveSocket();
   const privacyMode = useTerminalStore((s) => s.privacyMode);
   const totalBalanceUsd = useTerminalStore((s) => s.livePortfolio?.total_balance_usd ?? null);
+  const totalEquityUsd = useTerminalStore((s) => s.livePortfolio?.total_equity_usd ?? null);
+  const totalFloatingPnlUsd = useTerminalStore((s) => s.livePortfolio?.total_floating_pnl_usd ?? null);
   const accountsCount = useTerminalStore((s) => s.livePortfolio?.accounts_count ?? 0);
   const marketSubscribed = useTerminalStore((s) => s.wsTelemetry.marketSubscribed);
   const marketActiveCount = useTerminalStore((s) => s.wsTelemetry.marketActiveCount);
@@ -41,23 +43,66 @@ export function TerminalHeaderControls() {
 
   const wsDotColor =
     status === "live"
-      ? "bg-[var(--bull)]"
+      ? "bg-[var(--color-status-live)]"
       : status === "connecting" || status === "reconnecting"
-        ? "bg-[var(--accent-amber)]"
-        : "bg-[var(--bear)]";
+        ? "bg-[var(--color-status-delayed)]"
+        : "bg-[var(--color-status-error)]";
 
   const accountLive = status === "live";
   const bridgeOnline = wsBridgeTotal > 0 ? wsBridgeOnline : accountsCount;
   const bridgeTotal = wsBridgeTotal > 0 ? wsBridgeTotal : accountsCount;
 
+  const pnlTone =
+    totalFloatingPnlUsd !== null && totalFloatingPnlUsd > 0.004
+      ? "profit"
+      : totalFloatingPnlUsd !== null && totalFloatingPnlUsd < -0.004
+        ? "loss"
+        : "default";
+
   return (
     <div className="flex items-center gap-2">
       {totalBalanceUsd !== null ? (
         <div
-          className="hidden items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[12px] font-semibold text-[var(--text-primary)] tabular-nums md:inline-flex"
-          title="Баланс портфеля ($ USD)"
+          className="hidden items-center gap-2.5 px-1 text-[12px] md:inline-flex"
+          title="Баланс, Equity и Floating P&L портфеля (LIVE)"
         >
-          <AnimatedNumber value={totalBalanceUsd} format={(v) => formatUsd(v, 2, privacyMode)} />
+          <span className="inline-flex items-baseline gap-1">
+            <span className="text-[11px] text-[var(--text-secondary)]">Bal</span>
+            <AnimatedNumber
+              value={totalBalanceUsd}
+              format={(v) => formatUsd(v, 2, privacyMode)}
+              className="font-semibold text-[var(--text-primary)]"
+            />
+          </span>
+          {totalEquityUsd !== null ? (
+            <span className="hidden items-baseline gap-1 xl:inline-flex">
+              <span className="text-[11px] text-[var(--text-secondary)]">Eq</span>
+              <AnimatedNumber
+                value={totalEquityUsd}
+                format={(v) => formatUsd(v, 2, privacyMode)}
+                className="font-medium text-[var(--text-primary)]"
+              />
+            </span>
+          ) : null}
+          {totalFloatingPnlUsd !== null ? (
+            <span className="hidden items-baseline gap-1 lg:inline-flex">
+              <span className="text-[11px] text-[var(--text-secondary)]">P&L</span>
+              <span
+                className="financial-number font-semibold"
+                style={{
+                  color:
+                    pnlTone === "profit"
+                      ? "var(--color-profit)"
+                      : pnlTone === "loss"
+                        ? "var(--color-loss)"
+                        : "var(--text-secondary)",
+                }}
+              >
+                {totalFloatingPnlUsd > 0.004 ? "+" : ""}
+                {formatUsd(totalFloatingPnlUsd, 2, privacyMode)}
+              </span>
+            </span>
+          ) : null}
         </div>
       ) : null}
 
@@ -66,9 +111,14 @@ export function TerminalHeaderControls() {
         onMouseEnter={openPopover}
         onMouseLeave={closePopover}
         aria-label={status === "live" ? "Соединение активно" : "Переподключение"}
-        className="inline-flex size-8 cursor-default items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+        className="inline-flex h-[var(--control-sm)] min-w-[var(--control-sm)] cursor-default items-center justify-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-toolbar)] px-1.5"
       >
-        <span className={`inline-flex size-2.5 rounded-full ${wsDotColor}`} />
+        <span className={`inline-flex size-[var(--status-dot-size)] rounded-full ${wsDotColor}`} />
+        {status === "live" && rttMs !== null ? (
+          <span className="financial-number hidden text-[11px] text-[var(--text-secondary)] 2xl:inline">
+            {rttMs} ms
+          </span>
+        ) : null}
       </div>
 
       {popoverPos &&

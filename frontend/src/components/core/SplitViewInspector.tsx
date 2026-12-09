@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowUpRight, X } from "lucide-react";
 
-import { isReducedMotionEnabled } from "@/lib/motion";
+import { useAnimatedPresence } from "@/lib/motion";
 import { AssetIcon } from "./AssetIcon";
 
 export interface SplitViewInspectorProps {
@@ -57,28 +57,7 @@ export function SplitViewInspector({
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
 
-  const [mounted, setMounted] = React.useState(open);
-  const [exiting, setExiting] = React.useState(false);
-
-  React.useEffect(() => {
-    if (open) {
-      setMounted(true);
-      setExiting(false);
-      return;
-    }
-    if (!mounted) return;
-    if (isReducedMotionEnabled()) {
-      setMounted(false);
-      setExiting(false);
-      return;
-    }
-    setExiting(true);
-    const t = window.setTimeout(() => {
-      setMounted(false);
-      setExiting(false);
-    }, 200);
-    return () => window.clearTimeout(t);
-  }, [open, mounted]);
+  const { mounted, exiting } = useAnimatedPresence(open, "panel");
 
   React.useEffect(() => {
     if (!open) return;
@@ -103,10 +82,11 @@ export function SplitViewInspector({
   return (
     <aside
       aria-label={typeof title === "string" ? title : "Инспектор деталей"}
+      data-ds-surface="true"
       style={width ? { width } : undefined}
       className={cn(
         exiting ? "ht-inspector-exit" : "ht-inspector-enter",
-        "flex h-full min-h-0 w-full min-w-0 max-w-full shrink-0 flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] lg:w-[400px]",
+        "flex h-full min-h-0 w-full min-w-0 max-w-full shrink-0 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] lg:w-[var(--inspector-width)]",
         className,
       )}
     >

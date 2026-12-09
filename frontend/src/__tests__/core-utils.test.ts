@@ -17,20 +17,20 @@ test("chart-theme switches Dark <-> Light tokens cleanly with transparent EChart
   const dark = getChartPalette("dark");
   const light = getChartPalette("light");
 
-  assert.equal(dark.bgPanel, "#11161F");
+  assert.equal(dark.bgPanel, "#171E28");
   assert.equal(light.bgPanel, "#FFFFFF");
-  assert.equal(light.bull, "#059669");
-  assert.equal(light.bear, "#E11D48");
+  assert.equal(light.bull, "#00875F");
+  assert.equal(light.bear, "#DC264C");
 
   const echartsDark = getEChartsBaseTheme("dark");
   const echartsLight = getEChartsBaseTheme("light");
   assert.equal(echartsDark.backgroundColor, "transparent");
   assert.equal(echartsLight.backgroundColor, "transparent");
   assert.equal(echartsLight.tooltip.backgroundColor, "#FFFFFF");
-  assert.equal(echartsDark.tooltip.backgroundColor, "#11161F");
+  assert.equal(echartsDark.tooltip.backgroundColor, "#171E28");
 
   const klineLight = getKLineChartThemeStyles("light");
   assert.equal(klineLight.grid.horizontal.color, "#E2E8F0");
-  assert.equal(klineLight.candle.bar.upColor, "#059669");
-  assert.equal(klineLight.candle.bar.downColor, "#E11D48");
+  assert.equal(klineLight.candle.bar.upColor, "#00875F");
+  assert.equal(klineLight.candle.bar.downColor, "#DC264C");
 });
