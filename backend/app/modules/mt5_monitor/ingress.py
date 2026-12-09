@@ -609,6 +609,24 @@ async def ingest(socket: WebSocket, settings=Depends(get_settings)):
             async with factory() as db:
                 if scope == "investor-live":
                     wire = json.loads(message)
+                    if isinstance(wire, dict) and wire.get("type") == "session.renew":
+                        renewed = authorize(
+                            {"authorization": "Bearer " + str(wire.get("permit", ""))},
+                            socket.url.scheme,
+                            scope,
+                            settings,
+                        )
+                        if (renewed.connection_id, renewed.sub, renewed.epoch) != (
+                            grant.connection_id,
+                            grant.sub,
+                            grant.epoch,
+                        ):
+                            raise HTTPException(403)
+                        await claim(db, renewed)
+                        await db.commit()
+                        grant = renewed
+                        await socket.send_json({"type": "renewed", "epoch": grant.epoch})
+                        continue
                     if not isinstance(wire, dict) or grant.capture_digest != digest(
                         {k: v for k, v in wire.items() if k not in {"connection_id", "epoch"}}
                     ):

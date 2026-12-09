@@ -67,16 +67,34 @@ async def replay(spool, endpoint, permit, pages=()):
                 )
 
 
-async def publish_snapshot(endpoint, permit, assignment, capture):
-    frame = dict(capture, epoch=assignment["epoch"], connection_id=assignment["connection_id"])
-    async with connect(
-        endpoint,
-        additional_headers={"Authorization": "Bearer " + permit, "X-Monitor-Scope": "investor-live"},
-        open_timeout=10,
-        close_timeout=5,
-    ) as ws:
-        resume = json.loads(await asyncio.wait_for(ws.recv(), 10))
-        if resume.get("type") != "resume" or resume.get("epoch") != frame["epoch"]:
+class SnapshotStream:
+    def __init__(self):
+        self.ws = None
+
+    async def close(self):
+        if self.ws is not None:
+            await self.ws.close()
+            self.ws = None
+
+    async def publish(self, endpoint, permit, assignment, capture):
+        frame = dict(capture, epoch=assignment["epoch"], connection_id=assignment["connection_id"])
+        if self.ws is None:
+            self.ws = await connect(
+                endpoint,
+                additional_headers={
+                    "Authorization": "Bearer " + permit,
+                    "X-Monitor-Scope": "investor-live",
+                },
+                open_timeout=10,
+                close_timeout=5,
+            )
+            expected = "resume"
+        else:
+            await self.ws.send(json.dumps({"type": "session.renew", "permit": permit}))
+            expected = "renewed"
+        ws = self.ws
+        reply = json.loads(await asyncio.wait_for(ws.recv(), 10))
+        if reply.get("type") != expected or reply.get("epoch") != frame["epoch"]:
             raise ValueError("Snapshot session mismatch")
         await ws.send(json.dumps(frame, allow_nan=False))
         ack = json.loads(await asyncio.wait_for(ws.recv(), 10))

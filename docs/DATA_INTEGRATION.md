@@ -105,3 +105,5 @@ Stage 7 source selection and cursor recovery use migration 0012. See [gateway co
 Migration 0013 persists backfill pause across restarts. Accounts monitoring status includes history_paused.
 
 Account Details reads pending_orders from the canonical monitoring projection and replaces the order list on each full account update. An observed empty list clears the table. Missing order coverage leaves it unavailable. Margin and free margin use the same attested observation.
+
+The financial investor-live lane supports session.renew with a fresh per-capture permit on an existing WSS connection. The frontend WSS protocol is unchanged by this renewal.

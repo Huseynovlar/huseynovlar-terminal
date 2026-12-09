@@ -483,3 +483,47 @@ def test_runtime_verifier_rejects_stale_journal_and_reconnect(tmp_path, monkeypa
         file.write(lines)
     with pytest.raises(ValueError):
         handler.process({**message, "scope": "investor-history"})
+
+
+async def test_live_socket_reuses_transport_with_fresh_capture_grant(monkeypatch):
+    import json
+
+    from worker.mt5_monitor import transport
+
+    sent = []
+    replies = iter(
+        [
+            {"type": "resume", "epoch": 3},
+            {"type": "state.accepted", "captured_at_ms": 10},
+            {"type": "renewed", "epoch": 3},
+            {"type": "state.accepted", "captured_at_ms": 11},
+        ]
+    )
+
+    class Socket:
+        async def send(self, data):
+            sent.append(json.loads(data))
+
+        async def recv(self):
+            return json.dumps(next(replies))
+
+        async def close(self):
+            pass
+
+    connections_opened = []
+
+    async def connect(endpoint, **options):
+        connections_opened.append(options["additional_headers"]["Authorization"])
+        return Socket()
+
+    monkeypatch.setattr(transport, "connect", connect)
+    stream = transport.SnapshotStream()
+    assignment = {"epoch": 3, "connection_id": str(uuid4())}
+    for timestamp, permit in [(10, "first"), (11, "second")]:
+        await stream.publish(
+            "wss://fixture", permit, assignment, {"type": "account.state", "captured_at_ms": timestamp}
+        )
+    await stream.close()
+    assert connections_opened == ["Bearer first"]
+    assert sent[1] == {"type": "session.renew", "permit": "second"}
+    assert [sent[i]["captured_at_ms"] for i in (0, 2)] == [10, 11]

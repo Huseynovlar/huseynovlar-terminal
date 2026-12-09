@@ -15,8 +15,7 @@ from manager import NoRedirect
 from supervisor import ASSIGNMENT, desired
 
 
-def main():
-    assignment = json.loads(ASSIGNMENT.read_text())
+def capture_once(runner, stream, assignment):
     identity = (assignment["connection_id"], assignment["epoch"])
     origin = os.environ["MONITOR_BACKEND_ORIGIN"]
     if desired() != identity or not origin.startswith("https://"):
@@ -78,7 +77,6 @@ def main():
         verifier_socket = Path("/run/monitor-verifier/service.sock")
         if verifier_socket.is_socket():
             from attestation import capture_digest, verify_capture
-            from transport import publish_snapshot
 
             history = result.pop("history")
 
@@ -111,7 +109,7 @@ def main():
             if desired() != identity:
                 return 1
             endpoint = "wss://" + origin.removeprefix("https://").rstrip("/") + "/api/v1/ws/account-monitor"
-            asyncio.run(publish_snapshot(endpoint, token, assignment, result))
+            runner.run(stream.publish(endpoint, token, assignment, result))
             if history is None:
                 return 0
             from spool import Spool
@@ -140,7 +138,7 @@ def main():
                     ).encode()
 
             try:
-                asyncio.run(replay(spool, endpoint, history_token, pages()))
+                runner.run(replay(spool, endpoint, history_token, pages()))
             except sqlite3.OperationalError as exc:
                 if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_FULL:
                     raise
@@ -168,6 +166,29 @@ def main():
         return 1
     while desired() == identity:
         time.sleep(1)
+    return 0
+
+
+def main():
+    from transport import SnapshotStream
+
+    identity = desired()
+    stream = SnapshotStream()
+    previous = None
+    with asyncio.Runner() as runner:
+        try:
+            while identity and desired() == identity:
+                assignment = json.loads(ASSIGNMENT.read_text())
+                current = assignment["credential_permit"]
+                if previous == current:
+                    time.sleep(0.25)
+                    continue
+                previous = current
+                status = capture_once(runner, stream, assignment)
+                if status:
+                    return status
+        finally:
+            runner.run(stream.close())
     return 0
 
 
