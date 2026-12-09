@@ -38,7 +38,7 @@ class Permit(BaseModel):
     epoch: int = Field(gt=0)
     iat: int
     exp: int
-    scope: Literal["credential", "investor-history", "investor-live", "diagnostic"]
+    scope: Literal["credential", "investor-history", "investor-live", "diagnostic", "capacity"]
     capture_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     login: str
     server: str
@@ -47,7 +47,7 @@ class Permit(BaseModel):
 def authorize(headers, scheme, scope, settings):
     key = (
         settings.mt5_monitor_assignment_key
-        if scope in {"credential", "diagnostic"}
+        if scope in {"credential", "diagnostic", "capacity"}
         else settings.mt5_monitor_verifier_key
     )
     if not settings.mt5_monitor_enabled or not key or scheme not in {"https", "wss"}:
@@ -131,6 +131,20 @@ async def worker_credential(request: Request, db=Depends(get_db), settings=Depen
         raise HTTPException(503, "Credential unavailable") from None
     await db.commit()
     return JSONResponse({"investor_password": password}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/internal/mt5-monitor/capacity", status_code=204)
+async def waiting_for_capacity(request: Request, db=Depends(get_db), settings=Depends(get_settings)):
+    grant = authorize(request.headers, request.url.scheme, "capacity", settings)
+    row = await locked(db, grant)
+    if row["lease_expires"] and row["lease_expires"] > time.time():
+        raise HTTPException(409, "Slot already leased")
+    try:
+        await db.execute(insert(permits).values(jti=str(grant.jti), expires=grant.exp))
+    except IntegrityError:
+        raise HTTPException(403) from None
+    await db.execute(update(connections).where(connections.c.id == row["id"]).values(actual="WAITING_CAPACITY"))
+    await db.commit()
 
 
 class Diagnostic(BaseModel):

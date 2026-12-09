@@ -25,6 +25,7 @@ interface Connection {
 
 const path = "/accounts/monitoring";
 const statuses: Record<string, string> = {
+  WAITING_CAPACITY: "Нет свободного коллектора",
   PROVISIONING: "Ожидает назначения коллектора",
   AUTHENTICATING: "Проверяется вход в MT5",
   INVESTOR_ACCESS_UNVERIFIED: "Доступ инвестора не подтверждён",

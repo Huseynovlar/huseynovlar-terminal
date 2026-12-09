@@ -19,25 +19,29 @@ def publish(directory, document):
     temp.replace(directory / "desired.json")
 
 
-def credential_assignment(row, directory):
-    import jwt
-
+def assignment_claim(row, subject, scope):
     now = int(time.time())
     installation = os.environ["MT5_MONITOR_INSTALLATION"]
-    companies = json.loads(os.environ["MONITOR_SERVER_COMPANIES"])
-    claim = {
+    return {
         "iss": installation,
-        "sub": str(uuid5(NAMESPACE_URL, installation + "/" + directory.name)),
+        "sub": str(uuid5(NAMESPACE_URL, installation + "/" + subject)),
         "aud": "mt5-monitor-worker",
         "jti": str(uuid4()),
         "iat": now,
         "exp": now + 30,
-        "scope": "credential",
+        "scope": scope,
         "login": row["login"],
         "server": row["server"],
         "connection_id": row["id"],
         "epoch": row["epoch"],
     }
+
+
+def credential_assignment(row, directory):
+    import jwt
+
+    companies = json.loads(os.environ["MONITOR_SERVER_COMPANIES"])
+    claim = assignment_claim(row, directory.name, "credential")
     key = Path("/run/secrets/monitor_signer").read_bytes()
     return {
         "worker_id": claim["sub"],
@@ -51,7 +55,7 @@ def credential_assignment(row, directory):
     }
 
 
-def reconcile(root, slots, rows, authorize=None):
+def reconcile(root, slots, rows, authorize=None, report_waiting=None):
     requests = {str(UUID(row["id"])): row for row in rows}
     claimed = set()
     vacant = []
@@ -83,7 +87,13 @@ def reconcile(root, slots, rows, authorize=None):
             os.fsync(handle.fileno())
         extras = authorize(row, directory) if authorize else {}
         publish(directory, {**extras, "connection_id": cid, "epoch": row["epoch"], "state": "RUNNING"})
-    return max(0, len(waiting) - len(vacant))
+    overflow = waiting[len(vacant) :]
+    if report_waiting:
+        for row in overflow:
+            if row.get("actual") != "WAITING_CAPACITY":
+                report_waiting(row)
+                break
+    return len(overflow)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -102,6 +112,24 @@ def main():
     opener = urllib.request.build_opener(
         NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context())
     )
+
+    def report_waiting(row):
+        import jwt
+
+        permit = jwt.encode(
+            assignment_claim(row, "manager", "capacity"),
+            Path("/run/secrets/monitor_signer").read_bytes(),
+            algorithm="EdDSA",
+        )
+        request = urllib.request.Request(
+            url + "/api/v1/internal/mt5-monitor/capacity", data=b"", headers={"Authorization": "Bearer " + permit}
+        )
+        try:
+            with opener.open(request, timeout=3):
+                pass
+        except OSError:
+            print('{"status":"CAPACITY_REPORT_DEFERRED"}', flush=True)
+
     while True:
         try:
             token = Path("/run/secrets/monitor_reader").read_text().strip()
@@ -110,7 +138,12 @@ def main():
             )
             with opener.open(request, timeout=5) as response:
                 rows = json.load(response)
-            print(json.dumps({"waiting_for_capacity": reconcile(root, slots, rows, credential_assignment)}), flush=True)
+            print(
+                json.dumps(
+                    {"waiting_for_capacity": reconcile(root, slots, rows, credential_assignment, report_waiting)}
+                ),
+                flush=True,
+            )
         except (ValueError, OSError, KeyError, TypeError):
             reconcile(root, slots, [])
             print('{"status":"BACKEND_UNAVAILABLE"}', flush=True)

@@ -126,7 +126,13 @@ def test_slot_reconciliation_and_expired_assignment(tmp_path):
     directory = tmp_path / "slot-01"
     directory.mkdir()
     row = {"id": cid, "epoch": 1, "desired": "RUNNING"}
-    assert reconcile(tmp_path, 1, [row, {**row, "id": str(uuid4())}]) == 1
+    overflow = {**row, "id": str(uuid4())}
+    reports = []
+    assert reconcile(tmp_path, 1, [row, overflow], report_waiting=reports.append) == 1
+    assert reports == [overflow]
+    reports.clear()
+    assert reconcile(tmp_path, 1, [row, {**overflow, "actual": "WAITING_CAPACITY"}], report_waiting=reports.append) == 1
+    assert reports == []
     assignment = directory / "desired.json"
     assert desired(assignment) == (cid, 1)
     assert reconcile(tmp_path, 1, [{**row, "epoch": 2}]) == 0
