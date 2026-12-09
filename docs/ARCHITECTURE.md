@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **Версия 2.5 (Production Overhaul M1–M6)** — полная спецификация персонального институционального торгового, телеметрического и аналитического терминала на домене **`https://terminal.huseynovlar.org`**, доступного **исключительно внутри NetBird VPN**.
-> Визуальный стандарт: **Bloomberg Terminal compact density** (`tabular-nums`), тема по умолчанию **`tangerine`**, стиль навигации **`floating`**, полная локализация **`RU / EN / AZ`**, 100% серверная персистентность настроек и графиков.
+> **Визуальный стандарт:** **Huseynovlar Institutional Terminal UI v1.0 (редакция 1.3)** — локальный `Inter` (`tabular-nums`), палитра Light `#E9EEF5` / Dark `#10151D`, единый импорт `@/design-system`, элементы управления `40/36/32/24 px`, полная локализация **`RU / EN / AZ`**, 100% серверная персистентность настроек и графиков (см. [`TERMINAL_DESIGN_SYSTEM.md`](./TERMINAL_DESIGN_SYSTEM.md)).
 
 ---
 

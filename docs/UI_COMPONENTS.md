@@ -48,7 +48,15 @@
 - `RecordInspector` — right docked 360px default (min 280px, max 50vw), resizable via `Splitter`, independent scroll, sticky header.
 - `RecordEditor` — complex multi-section configuration shell with unsaved badge & save/cancel header.
 
-## 7. Legacy Compatibility Adapters (Removal Plan in Stage 3)
-The following legacy aliases remain in `tokens.css` / `motion.css` / `styles.css` so unmigrated pages stay 100% functional during Stage 2, and will be removed in Stage 3 once all pages migrate:
+## 7. Stage 2 Normalized Shell Templates & Legacy Compatibility Adapters
+
+### Migrated Shell Templates (Stage 2)
+- `TerminalPageShell` (`frontend/src/framework/templates/TerminalPageShell.tsx`): backed by `AnalyticsLayout` (default) or `FixedLayout` (`layout="fixed"`) + `PageHeader` Variant A (`toolbar`, `kpi`, `inspector` slots; deprecated `subtitle` ignored per [UI_COPY_STANDARD.md](./UI_COPY_STANDARD.md)).
+- `SettingsPageShell` (`frontend/src/components/core/SettingsPageShell.tsx`): backed by `AnalyticsLayout` / `FixedLayout` + `PageHeader` A.
+- `TerminalWorkspaceShell` (`frontend/src/framework/templates/TerminalWorkspaceShell.tsx`): edge-to-edge full-viewport `MultiPaneLayout` supporting independent left Watchlist pane, right DOM/Tick Tape pane, Bottom Dock, drag-resize handles, and transient Focus Mode without unmounting `mainPane` (`KLineChartPro`).
+- `SegmentedTabs` & `DropSelect` (`@/components/core`): normalized onto Variant A (`--bg-control`/`--bg-surface`/`--border-active`), v1.3 `32px` Compact heights, normative `--motion-*` tokens, and zero button scale-on-press.
+
+### Legacy Compatibility Adapters (Removal Plan in Stage 3)
+The following legacy aliases remain in `tokens.css` / `motion.css` / `styles.css` so any remaining legacy CSS references stay 100% functional until final Stage 3 audit cleanup:
 - CSS vars: `--bg-canvas`, `--bg-panel`, `--bg-elevated`, `--bg-input`, `--border-strong`, `--text-muted`, `--bull`, `--bull-bg`, `--bear`, `--bear-bg`, `--accent-amber`, `--accent-blue`, `--dur-*`, `--ease-pro`.
-- Components: `AnimatedNumber` (now immediate tabular display without count-up), `SegmentedTabs`, `TerminalModal`, `SplitViewInspector` (normalized onto new tokens & `useAnimatedPresence`).
+- Components: `AnimatedNumber` (immediate tabular display without count-up), `TerminalModal`, `SplitViewInspector` (normalized onto v1.3 tokens & `useAnimatedPresence`).

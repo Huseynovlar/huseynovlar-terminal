@@ -4,7 +4,7 @@
 > **Домен:** `https://terminal.huseynovlar.org` (только внутри NetBird VPN, TLS через Caddy DNS-01)  
 > **Фронтенд:** TanStack Start + TanStack Router + React 19 + TypeScript + Vite 8 + Nitro SSR + Tailwind v4 + shadcn/ui (`@base-ui/react`) + Zustand + Lightweight Charts v5 + Recharts v3  
 > **Бэкенд / БД / Воркер:** Python 3.12 (FastAPI) + PostgreSQL 16 + Redis 7 + Async Worker  
-> **Дизайн-стандарт:** `tangerine` preset + `floating` sidebar + Bloomberg-only compact density + реактивный `RU / EN / AZ` i18n
+> **Дизайн-стандарт:** Huseynovlar Institutional Terminal UI v1.0 (редакция 1.3) — см. [`docs/TERMINAL_DESIGN_SYSTEM.md`](./TERMINAL_DESIGN_SYSTEM.md) и [`docs/UI_COPY_STANDARD.md`](./UI_COPY_STANDARD.md)
 
 ---
 
@@ -65,12 +65,21 @@
 - [x] **F28: Универсальные логотипы активов (`/api/v1/assets/logo/{symbol}`)** — same-origin SVG/кэш прокси с `200 OK` для любых символов (акции, индексы, металлы, валюты, крипто) и `<AssetLogo>`.
 - [x] **F29: Глубокая аналитика и Risk Lab (`/dashboard/analytics`)** — исправлен делитель `USC / 100` для комиссий и свопов; 8 интерактивных графиков (Equity, Drawdown, Daily PnL, Hourly TCA, Symbol, Robot, Long/Short, MAE/MFE & Rolling Win-Rate) с серверным сохранением фильтров.
 
-- [x] **W-A/B (2026-11): список из 42 пунктов, часть закрыта** — см. раздел «Статус выполнения» в `docs/HANDOFF_NEXT_CHAT.md` (passkey, пароль+2FA, аватар, пагинация, перевод аудита, сохранение настроек темы, команда подключения контейнеров).
+- [x] **W-A/B (2026-11): список из 42 пунктов (историческая волна)** — passkey, пароль+2FA, аватар, пагинация, перевод аудита, сохранение настроек темы, команда подключения контейнеров закрыты в `main`.
 
 ---
 
-## Бэклог развития (v3.0 — опционально)
+## Бэклог развития (v3.0 — будущие функции и спецификации)
 - [ ] Мульти-брокерские адаптеры (дополнительные брокеры / криптобиржи сверх Exness MT5).
 - [ ] Автоматический учёт дневного бюджета токенов Gemini AI и расширенное кэширование брифингов.
 - [ ] Подключение SMTP для email-отчётов (отложено по решению владельца).
 - [ ] Аппаратная интеграция с макропадом Stream Deck / QMK (`F13–F24` уже поддерживаются в редакторе хоткеев).
+- [ ] **Правило «29 000» (авто-перевод излишка на резервный счёт):**
+  - Настройка на счёт: `cap_balance` (по умолчанию `29 000`), `reserve_account_id`, `mode = alert | auto`.
+  - Воркер: если `balance - открытая маржа/плавающий PnL ≥ cap` и нет открытых позиций (или свободная маржа достаточна) → перевод излишка `balance - cap` на резервный счёт через Exness PA API (internal transfer), запись в Treasury + аудит + уведомление в Telegram.
+  - Сначала режим `alert` с подтверждением, затем `auto`. Требует уточнения точного эндпоинта перевода Exness PA API и прав ключа.
+- [ ] **Обновление `ExnessPanelHook.mqh` v2 (4 правила владельца):**
+  1. В тестере ничего не писать: `if(MQLInfoInteger(MQL_TESTER)) return;` внутри `EP_WriteIpcEvent`.
+  2. `robot_state` отправлять пакетом: только при изменении (`lastStateJson`) или смене STATE/Wait/Pos, либо не чаще раза в 5–10 с из `OnTimer()` (не из `OnTick()`).
+  3. В `ExecuteSlicedOrder` замерять `GetTickCount64()` до/после `OrderSend()`, буферизовать результаты и вызывать `EP_ReportExecution()/EP_ReportError()` после цикла слайсов.
+  4. `ExnessPanelBridge.mq5`: читать `events_<login>.jsonl` с сохранённым смещением (`FileSeek`), раз в сутки архивировать/обрезать файл.
