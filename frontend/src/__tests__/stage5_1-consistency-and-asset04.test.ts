@@ -59,16 +59,16 @@ describe("Stage 5.1 — Design System v1.4 Unified Standard", () => {
     assert.match(env, /size="sm"/);
   });
 
-  it("DataTable and TerminalDataPanel enforce internal row scroll ownership (min-h-0 flex-1) and white 36px pagination footer", () => {
+  it("DataTable and TerminalDataPanel adapt height naturally to row count (max-h-full flex-initial) and scroll only rows on overflow", () => {
     const dt = readSrc("components/core/DataTable.tsx");
-    assert.match(dt, /flex min-h-0 w-full flex-col overflow-hidden/);
-    assert.match(dt, /pro-scroll relative min-h-0 w-full flex-1 overflow-auto/);
+    assert.match(dt, /flex max-h-full min-h-0 w-full flex-initial flex-col overflow-hidden/);
+    assert.match(dt, /pro-scroll relative min-h-0 w-full flex-initial overflow-auto/);
     assert.match(dt, /data-ds-pagination="true"/);
     assert.match(dt, /min-h-\[var\(--table-footer-height\)\].*bg-\[var\(--bg-surface\)\]/);
     assert.match(dt, /0 записей/);
 
     const panel = readSrc("framework/templates/TerminalDataPanel.tsx");
-    assert.match(panel, /flex min-h-0 min-w-0 flex-col overflow-hidden/);
+    assert.match(panel, /flex max-h-full min-h-0 min-w-0 flex-initial flex-col overflow-hidden/);
     assert.match(panel, /data-ds-pagination="true"/);
 
     const hubs = readSrc("routes/(main)/dashboard/hubs/index.tsx");
@@ -79,11 +79,24 @@ describe("Stage 5.1 — Design System v1.4 Unified Standard", () => {
     assert.match(journal, /layout=\{journalTab === "trades" \? "fixed" : "analytics"\}/);
   });
 
-  it("WorkspaceToolbar uses DropSelect (not native <select>) and supports Multi View 2/3/4 slot selector", () => {
+  it("WorkspaceToolbar and Chart Toolbars (KLineChartPro + ChartCell) follow v1.4 white surface, 24px controls, Inter 11px/10px, and clean labels", () => {
     const lt = readSrc("design-system/layout/LayoutTemplates.tsx");
     assert.doesNotMatch(lt, /<select\b/);
     assert.match(lt, /<DropSelect/);
-    assert.match(lt, /MULTI_LAYOUT_ITEMS/);
+    assert.match(lt, /data-ds-workspace-toolbar="true"/);
+    assert.match(lt, /bg-\[var\(--bg-selected\)\] text-\[var\(--color-primary\)\]/);
+
+    const kline = readSrc("components/terminal/KLineChartPro.tsx");
+    assert.match(kline, /data-ds-chart-toolbar="true"/);
+    assert.doesNotMatch(kline, /\+ Индикаторы/);
+    assert.match(kline, /Индикаторы\{activeIndicators\.length > 0/);
+
+    const cell = readSrc("components/multichart/ChartCell.tsx");
+    assert.match(cell, /data-ds-chart-toolbar="true"/);
+
+    const assetView = readSrc("components/terminal/AssetTerminalView.tsx");
+    assert.doesNotMatch(assetView, /ep_ipc HUD/);
+    assert.doesNotMatch(assetView, /Все счета \(\{hub\.accounts\.length\}\)/);
   });
 
   it("All analytics, research, and operational tabbed pages embed PageTabs inside unified PageHeader/TerminalPageShell toolbar", () => {
@@ -296,9 +309,9 @@ describe("Stage 5.1 — Asset Terminal, Markets Directory, AI Entrypoint & Profi
     assert.equal(customPreset.panels.find((p) => p.id === "microstructure")?.visible, false);
   });
 
-  it("Markets Directory (P0) uses flex-1 min-h-0 scroll ownership and white 25/50/100 pagination footer", () => {
+  it("Markets Directory (P0) uses natural bounded height (max-h-full flex-initial) and white 25/50/100 pagination footer", () => {
     const src = readSrc("routes/(main)/dashboard/tickers/index.tsx");
-    assert.match(src, /flex min-h-0 flex-1 flex-col overflow-hidden/);
+    assert.match(src, /flex max-h-full min-h-0 flex-initial flex-col overflow-hidden/);
     assert.match(src, /data-ds-pagination="true"/);
     assert.match(src, /\[25, 50, 100\]/);
   });

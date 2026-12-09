@@ -983,7 +983,7 @@ function ContainersListPage() {
 
           <DataTable<ContainerItem>
             tableId="docker_containers_management"
-            className="min-h-0 flex-1"
+            className="min-h-0"
             data={filteredContainers}
             loading={loading && containers.length === 0}
             skeletonRows={5}

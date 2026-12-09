@@ -527,12 +527,12 @@ function MyAssetsListPage() {
           {viewMode === "table" ? (
             <TerminalDataPanel
               scrollable={false}
-              className="min-h-0 flex-1"
+              className="min-h-0"
               footer={<PagerBar page={page} pageSize={DEFAULT_PAGE_SIZE} total={total} onPage={setPage} />}
             >
               <DataTable
                 tableId="portfolio-hubs"
-                className="min-h-0 flex-1 rounded-none border-0"
+                className="min-h-0 rounded-none border-0"
                 data={sortedHubs}
                 getRowId={(hub) => hub.id}
                 loading={loading}

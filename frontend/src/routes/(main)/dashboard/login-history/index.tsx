@@ -205,7 +205,7 @@ function LoginHistoryListPage() {
 
       <DataTable
         tableId="login_history_table"
-        className="min-h-0 flex-1"
+        className="min-h-0"
         data={entries}
         columns={columns}
         getRowId={(e) => e.id}

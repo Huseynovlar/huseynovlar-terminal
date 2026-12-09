@@ -352,7 +352,7 @@ function AllLogsAndAuditPage() {
       {activeTab === "errors" ? (
         <DataTable
           tableId="all_logs_errors"
-          className="min-h-0 flex-1"
+          className="min-h-0"
           data={filteredErrors}
           columns={errorColumns}
           getRowId={(e) => e.id}
@@ -389,7 +389,7 @@ function AllLogsAndAuditPage() {
           >
             <DataTable
               tableId={`all_logs_${activeTab}`}
-              className="min-h-0 flex-1"
+              className="min-h-0"
               data={activeTab === "logins" ? loginRows : rows}
               columns={auditColumns}
               getRowId={(r) => r.id}

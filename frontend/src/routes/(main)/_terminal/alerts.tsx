@@ -536,7 +536,7 @@ function AlertsCenterPage() {
       {tab === "active" ? (
         <DataTable
           tableId="alerts_center_active"
-          className="min-h-0 flex-1"
+          className="min-h-0"
           data={filteredAlerts}
           columns={activeColumns}
           getRowId={(r) => r.id}
@@ -597,7 +597,7 @@ function AlertsCenterPage() {
       ) : (
         <DataTable
           tableId="alerts_center_history"
-          className="min-h-0 flex-1"
+          className="min-h-0"
           data={history}
           columns={historyColumns}
           getRowId={(r) => r.id}

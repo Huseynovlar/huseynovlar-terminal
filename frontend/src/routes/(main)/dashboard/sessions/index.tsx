@@ -215,7 +215,7 @@ function SessionsListPage() {
 
       <DataTable
         tableId="active_devices_sessions"
-        className="min-h-0 flex-1"
+        className="min-h-0"
         data={sessions}
         columns={columns}
         getRowId={(s) => s.id}

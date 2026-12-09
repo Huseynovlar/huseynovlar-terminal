@@ -30,7 +30,7 @@ export function TerminalDataPanel({
   return (
     <div
       className={cn(
-        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] tabular-nums",
+        "flex max-h-full min-h-0 min-w-0 flex-initial flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] tabular-nums",
         className,
       )}
     >
@@ -41,7 +41,7 @@ export function TerminalDataPanel({
       ) : null}
       <div
         className={cn(
-          "flex min-h-0 flex-1 flex-col",
+          "flex min-h-0 flex-initial flex-col",
           scrollable ? "pro-scroll overflow-x-auto overflow-y-hidden" : "overflow-hidden",
           bodyClassName,
         )}

@@ -800,7 +800,7 @@ function AccountsAndBrokersPage() {
           {/* Accounts Table */}
           <DataTable<AccountRow>
             tableId="accounts-main"
-            className="min-h-0 flex-1"
+            className="min-h-0"
             data={visibleAccounts}
             getRowId={(acc) => acc.id}
             loading={loading && accounts.length === 0}

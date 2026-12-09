@@ -51,7 +51,7 @@ export function FixedLayout({ header, kpi, toolbar, inspector, children, classNa
       {kpi ? <div className="flex-none">{kpi}</div> : null}
       {toolbar ? <div className="flex-none">{toolbar}</div> : null}
       <div className="flex min-h-0 min-w-0 flex-1 gap-[var(--panel-gap)] overflow-hidden">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden">{children}</div>
         {inspector}
       </div>
     </div>
@@ -296,24 +296,29 @@ export function WorkspaceToolbar({
 
   return (
     <div
+      data-ds-workspace-toolbar="true"
       className={cn(
-        "relative flex h-[var(--page-toolbar-height)] shrink-0 items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-toolbar)] px-2.5 py-[3px]",
+        "relative flex h-[var(--page-toolbar-height)] shrink-0 items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-[3px]",
         className,
       )}
     >
-      {/* Left: Compact IconButtons for Asset Intelligence / DOM / Bottom Dock visibility */}
+      {/* Left: Compact borderless IconButtons for Asset Intelligence / DOM / Bottom Dock visibility */}
       <div className="flex min-w-0 items-center gap-1">
         {panels && onTogglePanel
           ? panels.map((panel) => (
               <IconButton
                 key={panel.id}
                 size="sm"
-                variant={panel.visible ? "secondary" : "ghost"}
-                active={panel.visible}
+                variant="ghost"
                 icon={resolvePanelIcon(panel.id, panel.visible)}
                 onClick={() => onTogglePanel(panel.id)}
                 aria-pressed={panel.visible}
                 label={panel.visible ? `Скрыть: ${panel.label}` : `Показать: ${panel.label}`}
+                className={
+                  panel.visible
+                    ? "border-0 bg-[var(--bg-selected)] text-[var(--color-primary)] hover:bg-[var(--bg-selected)]"
+                    : "border-0 bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                }
               />
             ))
           : null}
@@ -354,10 +359,11 @@ export function WorkspaceToolbar({
         ) : onFocusChart ? (
           <IconButton
             size="sm"
-            variant="secondary"
+            variant="ghost"
             icon={<Square />}
             onClick={onFocusChart}
             label="Фокус на основном графике"
+            className="border-0 bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           />
         ) : null}
 
@@ -378,11 +384,15 @@ export function WorkspaceToolbar({
           <div ref={popoverRef} className="relative">
             <IconButton
               size="sm"
-              variant={saving ? "primary" : "secondary"}
-              active={saving}
+              variant="ghost"
               label="Сохранить текущую раскладку"
               icon={<Save />}
               onClick={() => setSaving((v) => !v)}
+              className={
+                saving
+                  ? "border-0 bg-[var(--bg-selected)] text-[var(--color-primary)]"
+                  : "border-0 bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              }
             />
             {saving ? (
               <form
@@ -421,6 +431,7 @@ export function WorkspaceToolbar({
             label="Сбросить раскладку по умолчанию"
             icon={<RotateCcw />}
             onClick={onResetLayout}
+            className="border-0 bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           />
         ) : null}
       </div>

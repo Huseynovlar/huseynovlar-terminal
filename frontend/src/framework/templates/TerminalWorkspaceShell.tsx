@@ -92,9 +92,9 @@ export function TerminalWorkspaceShell({
         {topBar}
       </div>
 
-      {/* OPTIONAL WORKSPACE TOOLBAR (40px) */}
+      {/* OPTIONAL WORKSPACE TOOLBAR (40px, white surface v1.4) */}
       {workspaceToolbar ? (
-        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-2 py-0.5">
+        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5">
           {workspaceToolbar}
         </div>
       ) : null}

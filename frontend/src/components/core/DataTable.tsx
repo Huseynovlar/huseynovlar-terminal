@@ -959,7 +959,7 @@ function DataTableInner<T>({
       tabIndex={-1}
       onKeyDown={handleContainerKeyDown}
       className={cn(
-        "ht-table-reveal flex min-h-0 w-full flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] outline-none",
+        "ht-table-reveal flex max-h-full min-h-0 w-full flex-initial flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] outline-none",
         className,
       )}
     >
@@ -1119,7 +1119,7 @@ function DataTableInner<T>({
             setVirtualScrollTop(pendingScrollTopRef.current);
           }
         }}
-        className="pro-scroll relative min-h-0 w-full flex-1 overflow-auto"
+        className="pro-scroll relative min-h-0 w-full flex-initial overflow-auto"
         style={maxHeight ? { maxHeight } : !paginate && displayedRows.length > 100 ? { maxHeight: "72vh" } : undefined}
       >
         <table className="w-full border-collapse text-[12px]">

@@ -514,7 +514,7 @@ function JournalPage() {
         <div className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden`}>
           <DataTable<RoundTripTrade>
             tableId="journal-deals"
-            className="min-h-0 flex-1"
+            className="min-h-0"
             data={sortedTrades}
             getRowId={(tr) => tr.id}
             loading={loading}

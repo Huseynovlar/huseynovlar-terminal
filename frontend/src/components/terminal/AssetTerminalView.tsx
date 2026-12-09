@@ -1730,7 +1730,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           extraActions={
             <TerminalButton
               size="sm"
-              variant="secondary"
+              variant="ghost"
               leftIcon={<LayoutGrid />}
               onClick={handleOpenMultiChart}
               title={`Открыть ${displayCode} (${chartTimeframe}) в MultiChart`}
@@ -2062,8 +2062,8 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       mainPane={
         <div className="flex h-full min-h-0 flex-col">
           {/* N×M Account Context Switcher + Live MTF Confluence Strip (M5 | M15 | H1 | H4 | D1) */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[12px]">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1">
               {effectiveMode === "portfolio" && hub && hub.accounts.length > 0 ? (
                 <>
                   <button
@@ -2072,57 +2072,58 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                       setSelectedAccountId("ALL");
                       setSelectedRobotId(null);
                     }}
-                    className={`inline-flex h-8 items-center rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors ${
+                    title={`Показать все подключённые счета (${hub.accounts.length})`}
+                    className={`inline-flex h-[var(--control-xs)] items-center rounded-[var(--radius-control)] border-0 px-2 text-[11px] transition-colors duration-[var(--motion-micro)] ${
                       selectedAccountId === "ALL"
-                        ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
+                        ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
+                        : "bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    Все счета ({hub.accounts.length})
+                    Все счета
                   </button>
                   {hub.accounts.map((acc) => {
                     const accRobot = hub.robots.find((r) => r.account_id === acc.id);
                     const isAct = selectedAccountId === acc.id;
+                    const shortLabel = acc.name && acc.name.trim() ? acc.name.trim() : `#${acc.mt5_login}`;
+                    const fullTooltip = `${shortLabel}${acc.mt5_login && shortLabel !== `#${acc.mt5_login}` ? ` (#${acc.mt5_login})` : ""}${accRobot ? ` · EA #${accRobot.magic_number}` : ""}`;
                     return (
                       <button
                         key={acc.id}
                         type="button"
+                        title={fullTooltip}
                         onClick={() => {
                           setSelectedAccountId(acc.id);
                           setSelectedRobotId(accRobot?.id ?? null);
                         }}
-                        className={`inline-flex h-8 items-center rounded-[4px] border px-3 font-mono text-[12px] font-medium transition-colors ${
+                        className={`inline-flex h-[var(--control-xs)] max-w-[160px] items-center truncate rounded-[var(--radius-control)] border-0 px-2 text-[11px] transition-colors duration-[var(--motion-micro)] ${
                           isAct
-                            ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-toolbar)] text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
+                            ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
+                            : "bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                         }`}
                       >
-                        {acc.name && acc.name.trim() && acc.name.trim() !== acc.mt5_login
-                          ? `${acc.name.trim()} (#${acc.mt5_login})`
-                          : `#${acc.mt5_login}`}
-                        {accRobot ? ` · EA #${accRobot.magic_number}` : ""}
+                        <span className="truncate">{shortLabel}</span>
                       </button>
                     );
                   })}
                   <button
                     type="button"
                     onClick={() => setEpIpcOpen(true)}
-                    className="ml-1 inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 font-mono text-[12px] font-medium text-[var(--color-primary)] transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--bg-toolbar)]"
+                    className="inline-flex h-[var(--control-xs)] items-center rounded-[var(--radius-control)] border-0 bg-transparent px-2 text-[11px] font-medium text-[var(--color-primary)] transition-colors duration-[var(--motion-micro)] hover:bg-[var(--bg-selected)]"
                     title="Открыть полный инспектор телеметрии ep_ipc"
                   >
-                    ep_ipc HUD
+                    HUD
                   </button>
                 </>
               ) : (
-                <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-secondary)]">
                   MTF Confluence
                 </span>
               )}
             </div>
 
             {mtfConfluence && mtfConfluence.timeframes.length > 0 ? (
-              <div className="flex items-center gap-1 font-mono text-[10px] tabular-nums">
-                <span className="text-[var(--text-secondary)]">MTF:</span>
+              <div className="flex items-center gap-1 text-[10px] tabular-nums">
+                <span className="font-medium text-[var(--text-secondary)]">MTF:</span>
                 {mtfConfluence.timeframes.map((tf) => {
                   const isBull = tf.bias === "BULL";
                   const isBear = tf.bias === "BEAR";

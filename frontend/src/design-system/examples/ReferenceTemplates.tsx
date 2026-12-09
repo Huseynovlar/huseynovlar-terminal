@@ -108,10 +108,10 @@ export function FixedReferenceTemplate() {
         </RecordInspector>
       }
     >
-      <Panel className="min-h-0 flex-1">
+      <Panel className="max-h-full min-h-0 flex-initial">
         <PanelHeader title="Реестр советников" meta="30px / 24px" />
-        <ScrollArea axis="y" className="flex-1">
-          <EmptyState title="Список роботов" description="Таблица с фиксированным заголовком и внутренней прокруткой строк." />
+        <ScrollArea axis="y" className="min-h-0 flex-initial">
+          <EmptyState title="Список роботов" description="Таблица адаптируется к количеству строк; при переполнении прокручиваются только строки." />
         </ScrollArea>
       </Panel>
     </FixedLayout>

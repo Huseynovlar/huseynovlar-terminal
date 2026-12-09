@@ -711,10 +711,10 @@ function MarketTickersPage() {
           <EtfDirectoryPanel search={search} />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
+        <div className="flex max-h-full min-h-0 flex-initial flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
           <DataTable
             tableId="markets-directory-v1"
-            className="min-h-0 flex-1 rounded-none border-0"
+            className="min-h-0 rounded-none border-0"
             columns={tickerColumns}
             data={sortedItems}
             getRowId={(tk) => tk.symbol}

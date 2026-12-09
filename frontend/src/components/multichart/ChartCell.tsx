@@ -609,16 +609,20 @@ export const ChartCell = memo(function ChartCell({
         isActive ? "border-[var(--color-primary)]" : "border-[var(--border-subtle)]"
       }`}
     >
-      {/* Compact 30px Cell Header */}
-      <div className="flex h-[30px] shrink-0 items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-1.5 text-[10.5px]">
+      {/* Unified 32px Cell Chart Toolbar (24px controls, Inter 11px/10px, v1.4) */}
+      <div
+        data-ds-chart-toolbar="true"
+        className="flex h-8 shrink-0 items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 text-[11px]"
+      >
         <div className="flex min-w-0 items-center gap-1">
           <div className="w-[96px] shrink-0">
             <DropSelect
+              size="xs"
               value={cell.symbol}
               onValueChange={onChangeSymbol}
               options={tickerOptions}
               searchable
-              className="h-5 font-mono text-[10.5px] font-semibold"
+              className="h-[var(--control-xs)] text-[11px] font-semibold"
             />
           </div>
 
@@ -631,10 +635,10 @@ export const ChartCell = memo(function ChartCell({
                   e.stopPropagation();
                   onChangeTimeframe(tf);
                 }}
-                className={`rounded-[2px] px-1 py-0.5 font-mono text-[9.5px] font-semibold transition-colors ${
+                className={`h-[var(--control-xs)] rounded-[var(--radius-control)] border-0 px-1.5 text-[10px] transition-colors duration-[var(--motion-micro)] ${
                   cell.timeframe === tf
-                    ? "bg-[var(--color-primary)] text-white"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--color-primary)] font-semibold text-[var(--text-on-primary)]"
+                    : "bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {tf}
@@ -642,7 +646,7 @@ export const ChartCell = memo(function ChartCell({
             ))}
           </div>
 
-          <div className="hidden items-center gap-1.5 pl-1 font-mono tabular-nums lg:flex">
+          <div className="financial-number hidden items-center gap-1.5 pl-1 text-[11px] lg:flex">
             <span className="font-semibold text-[var(--text-primary)]">
               {displayPrice !== null ? `$${displayPrice.toFixed(getPrecision(cell.symbol))}` : "—"}
             </span>
@@ -655,7 +659,7 @@ export const ChartCell = memo(function ChartCell({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5">
           {/* Individual Indicator Toggles */}
           <div className="hidden items-center gap-0.5 xl:flex">
             {(["EMA", "BOLL", "VOL", "RSI"] as const).map((ind) => {
@@ -668,10 +672,10 @@ export const ChartCell = memo(function ChartCell({
                     e.stopPropagation();
                     onToggleIndicator(ind);
                   }}
-                  className={`rounded-[2px] px-1 py-0.5 font-mono text-[9px] font-semibold ${
+                  className={`h-[var(--control-xs)] rounded-[var(--radius-control)] border-0 px-1.5 text-[10px] transition-colors duration-[var(--motion-micro)] ${
                     on
-                      ? "bg-[var(--color-warning)]/20 text-[var(--color-warning)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--bg-selected)] font-semibold text-[var(--color-primary)]"
+                      : "bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {ind}
@@ -692,10 +696,10 @@ export const ChartCell = memo(function ChartCell({
               });
             }}
             title={autoFollow ? "Smart Auto-Follow: Вкл" : "Smart Auto-Follow: Выкл"}
-            className={`flex h-5 items-center gap-0.5 rounded-[2px] border px-1 text-[9.5px] font-semibold ${
+            className={`flex h-[var(--control-xs)] items-center gap-0.5 rounded-[var(--radius-control)] border-0 px-1.5 text-[10px] transition-colors duration-[var(--motion-micro)] ${
               autoFollow
-                ? "border-[var(--color-profit)]/50 bg-[var(--color-profit)]/10 text-[var(--color-profit)]"
-                : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--bg-flash-up)] font-semibold text-[var(--color-profit)]"
+                : "bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             }`}
           >
             {autoFollow ? <Lock className="size-2.5" /> : <Unlock className="size-2.5" />}
@@ -710,9 +714,9 @@ export const ChartCell = memo(function ChartCell({
               onToggleMt5Zones();
             }}
             title="Наложить Зоны MT5 (Fair / Buy / Sell)"
-            className={`flex h-5 items-center gap-0.5 rounded-[2px] border px-1 text-[9.5px] font-semibold ${
+            className={`flex h-[var(--control-xs)] items-center gap-0.5 rounded-[var(--radius-control)] border-0 px-1.5 text-[10px] transition-colors duration-[var(--motion-micro)] ${
               cell.showMt5Zones
-                ? "border-[var(--color-primary)] bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
+                ? "bg-[var(--color-warning)]/12 font-semibold text-[var(--color-warning)]"
                 : "border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
             }`}
           >
