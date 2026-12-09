@@ -2,7 +2,8 @@
 // Terminal-local markers link that chart to the parent. No HTTP runs in the parent timer.
 bool history_worker=false;
 long history_child=0, history_parent=0;
-ulong history_due=0, history_launch=0;
+ulong history_due=0, history_launch=0, history_renew=0;
+bool history_restart_scan=false;
 int history_errors=0, history_lock=INVALID_HANDLE;
 string history_file="", history_lease="", history_pending="", history_state="";
 long history_review=0;
@@ -127,6 +128,7 @@ bool HistoryPage()
    static int scan=0,total=0,used=0,eligible=0;
    static ulong tickets[64];
    static long times[64];
+   if(history_restart_scan){ scan=0; history_restart_scan=false; }
    if(scan==0)
      {
       if(!HistorySelect((datetime)(start/1000),(datetime)((end-1)/1000))) return false;
@@ -180,7 +182,7 @@ void HistoryWorkerStep()
       if(!HistorySave()) return;
       status=HistoryRequest("POST","batch",history_pending,response);
       if(status==200 && ExtractJsonStringField(response,"batch_id")==ExtractJsonStringField(history_pending,"batch_id"))
-        { history_pending=""; history_state=response; HistorySave(); history_errors=0; return; }
+        { history_pending=""; history_state=response; history_renew=GetTickCount64()+45000; HistorySave(); history_errors=0; return; }
       if(status==409)
         {
          if(HistoryRequest("GET","state","",response)==200)
@@ -209,11 +211,22 @@ void HistoryWorkerStep()
       if(status==200 && ExtractJsonLongField(response,"version")==1 && ExtractJsonStringField(response,"lease")!="")
         {
          history_lease=ExtractJsonStringField(response,"lease"); history_state=response;
+         history_renew=GetTickCount64()+45000; history_restart_scan=true;
          if(review) history_review=(long)TimeLocal()+86400;
          HistorySave(); history_errors=0;
          if(ExtractJsonStringField(response,"state")=="SYNCED") history_due=GetTickCount64()+30000;
          return;
         }
+     }
+   else if(GetTickCount64()>=history_renew)
+     {
+      long from=ExtractJsonLongField(history_state,"available_from_msc",-1);
+      long until=ExtractJsonLongField(history_state,"available_until_msc",-1);
+      string renew=StringFormat("{\"available_from_msc\":%I64d,\"available_until_msc\":%I64d,\"lease\":\"%s\"}",from,until,history_lease);
+      status=HistoryRequest("POST","handshake",renew,response);
+      if(status==200 && ExtractJsonStringField(response,"lease")==history_lease)
+        { history_renew=GetTickCount64()+45000; history_errors=0; return; }
+      history_state=""; history_restart_scan=true;
      }
    else if(HistoryPage()) return;
    history_errors++;
