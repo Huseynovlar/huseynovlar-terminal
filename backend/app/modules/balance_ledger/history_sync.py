@@ -84,6 +84,8 @@ class Handshake(BaseModel):
     available_from_msc: int = Field(ge=0, le=2**63 - 1)
     available_until_msc: int = Field(gt=0, le=2**63 - 1)
     lease: str | None = Field(default=None, max_length=80)
+    recheck: bool = False
+    force_range: bool = False
 
 
 def authorize(account):
@@ -119,11 +121,16 @@ async def handshake(db, account, body):
         raise HTTPException(409, "Active history lease")
     token = row["lease_owner"] if live(row, now) else token_hex(32)
     values = dict(lease_owner=token, lease_until=now + timedelta(minutes=2))
-    if row and end < row["available_until_msc"]:
+    if row and not body.force_range and end < row["available_until_msc"]:
         raise HTTPException(409, "Broker range no longer covers checkpoint")
-    if not row or start < row["available_from_msc"]:
+    if (
+        not row
+        or start < row["available_from_msc"]
+        or body.recheck
+        or (body.force_range and (start != row["available_from_msc"] or end < row["available_until_msc"]))
+    ):
         values.update(
-            state="BACKFILL",
+            state="GAP_REPAIR" if row else "BACKFILL",
             available_from_msc=start,
             available_until_msc=end,
             window_from_msc=start,

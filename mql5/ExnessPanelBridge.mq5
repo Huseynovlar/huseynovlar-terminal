@@ -39,16 +39,15 @@ input bool   UseWebSocketStream    = true;                                      
 input int    MinTickPushMs         = 40;                                                // Min ms between OnTick WS pushes (40ms = ~25 FPS, anti-flood)
 input int    SnapshotIntervalSec   = 1;                                                 // Real-time 1-second equity & HUD snapshot
 input int    BarsSyncIntervalSec   = 2;                                                 // Live M1/M5 candle sync interval (seconds)
-input bool   LedgerHistoryRepair = false; // Replay bounded broker history with per-event HTTP acknowledgement
+input bool   LedgerHistoryRepair = false; // Automatically deliver broker history through the Ledger sync API
 input datetime LedgerHistoryFrom  = 0; // Explicit broker-server time interval for repair
 input datetime LedgerHistoryUntil = 0;
+input long   LedgerWorkerParent = 0; // Internal chart role set by the Bridge
 input int    InitialHistoryDays    = 90;                                                // Initial deal history lookback
 input int    HttpTimeoutMs         = 2500;                                              // Non-blocking short timeout for HTTP fallback
 input bool   AllowRemoteClose      = false;                                             // Safety fuse for emergency Kill-Switch
 
-ulong    g_repairTickets[];
-int      g_repairIndex = 0;
-ulong    g_nextRepairMs = 0;
+#include "LedgerHistoryWorker.mqh"
 ulong    g_lastSyncedDealTicket = 0;
 ulong    g_lastSnapshotTickMs   = 0;
 ulong    g_lastFastBarsTickMs   = 0;
@@ -977,36 +976,16 @@ void SyncDealsSinceCursor()
   {
    datetime from_dt = TimeCurrent() - InitialHistoryDays * 86400;
    datetime until_dt = TimeCurrent() + 3600;
-   if(LedgerHistoryRepair)
-     {
-      from_dt = LedgerHistoryFrom;
-      until_dt = LedgerHistoryUntil;
-      if(from_dt <= 0 || until_dt < from_dt || until_dt - from_dt > 31 * 86400)
-        {
-         Print("Ledger repair requires an explicit interval of up to 31 days");
-         return;
-        }
-     }
+   if(LedgerHistoryRepair) return; // Dedicated history EA owns replay.
    if(!HistorySelect(from_dt, until_dt))
       return;
 
    int total = HistoryDealsTotal();
-   if(LedgerHistoryRepair && total > 5000)
-     {
-      Print("Split ledger repair interval into batches of up to 5000 tickets");
-      return;
-     }
    ulong tickets[];
    if(ArrayResize(tickets, total) != total)
       return;
    for(int i = 0; i < total; i++)
       tickets[i] = HistoryDealGetTicket(i);
-   if(LedgerHistoryRepair)
-     {
-      ArrayCopy(g_repairTickets, tickets);
-      g_repairIndex = 0;
-      return;
-     }
    ulong initial_cursor = g_lastSyncedDealTicket;
    for(int i = 0; i < total; i++)
      {
@@ -1274,6 +1253,7 @@ int OnInit()
    if(MQLInfoInteger(MQL_TESTER))
       return(INIT_SUCCEEDED);
 
+   if(HistoryWorkerInit()) return INIT_SUCCEEDED;
    g_symbol = (ChartSymbolOverride != "") ? ChartSymbolOverride : _Symbol;
 
    // Auto-detect trading symbol from sibling chart if Bridge was attached to an idle FX chart
@@ -1315,6 +1295,7 @@ int OnInit()
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
   {
+   HistoryWorkerShutdown();
    EventKillTimer();
    CloseWsStream();
   }
@@ -1325,6 +1306,7 @@ void OnDeinit(const int reason)
 //+------------------------------------------------------------------+
 void OnTick()
   {
+   if(history_worker) return;
    if(MQLInfoInteger(MQL_TESTER))
       return;
    if(!g_wsConnected || g_wsSocket == INVALID_HANDLE)
@@ -1389,6 +1371,7 @@ void OnTradeTransaction(
   {
    if(MQLInfoInteger(MQL_TESTER))
       return;
+   if(history_worker) return;
    if(trans.type == TRADE_TRANSACTION_DEAL_ADD && trans.deal > 0)
      {
       SendDealByTicket(trans.deal);
@@ -1401,6 +1384,9 @@ void OnTimer()
   {
    if(MQLInfoInteger(MQL_TESTER))
       return;
+
+   if(history_worker) { HistoryWorkerStep(); return; }
+   if(LedgerHistoryRepair) HistoryEnsureWorker();
 
    // Keep WS alive & answer server Ping frames even during quiet markets
    if(g_wsConnected && g_wsSocket != INVALID_HANDLE)
@@ -1422,13 +1408,6 @@ void OnTimer()
    StreamRecentTicks();
 
    ulong now_ms = GetTickCount64();
-   if(LedgerHistoryRepair && now_ms >= g_nextRepairMs && g_repairIndex < ArraySize(g_repairTickets))
-     {
-      if(SendDealByTicket(g_repairTickets[g_repairIndex]))
-         g_repairIndex++;
-      else
-         g_nextRepairMs = now_ms + 5000;
-     }
    ulong snap_ms = (ulong)MathMax(1, SnapshotIntervalSec) * 1000;
    ulong fast_bars_ms = (ulong)MathMax(1, BarsSyncIntervalSec) * 1000;
 

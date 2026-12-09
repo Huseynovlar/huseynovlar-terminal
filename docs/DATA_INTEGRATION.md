@@ -89,3 +89,5 @@ Bundle bar time is Unix **seconds**; tracked chart bars are UTC milliseconds. Co
 The authenticated account balance-ledger resources use decimal strings and ledger.updated on the existing socket. [Contract and rollout gates](./BALANCE_LEDGER.md)
 
 Account-key Bridge history delivery uses the existing ingest API with POST /history-sync/handshake, POST /history-sync/batch and GET /history-sync/state. See [Balance Ledger](./BALANCE_LEDGER.md) for range semantics, durable receipts and lease recovery.
+
+The history handshake accepts optional recheck and force_range booleans. Recheck restarts enumeration at the reported lower boundary under the account lease. Force range allows explicit operator dates to replace the active capture range. Existing evidence and committed receipts are retained. The Bridge sends native decimal strings and advances only from a matching durable response.

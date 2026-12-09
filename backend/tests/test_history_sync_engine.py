@@ -89,4 +89,14 @@ async def test_atomic_delivery_and_takeover(monkeypatch):
             update=dict(batch_id="last", start=h.WINDOW + 1, end=h.WINDOW + 2, after_msc=None, after_ticket=None)
         )
         assert (await h.ingest(db, account, last))["state"] == "SYNCED"
+        repair = await h.handshake(db, account, request.model_copy(update={"lease": second["lease"], "recheck": True}))
+        assert repair["state"] == "GAP_REPAIR"
+        assert repair["window_from_msc"] == 1
+        assert repair["cursor_ticket"] is None
+        late = batch.events[0].model_copy(update={"mt5_deal_ticket": 1})
+        repaired = batch.model_copy(
+            update={"batch_id": "review", "lease": repair["lease"], "events": [late, batch.events[0]], "complete": True}
+        )
+        assert (await h.ingest(db, account, repaired))["count"] == 2
+        assert await db.scalar(select(func.count()).select_from(s.events)) == 2
     await engine.dispose()
