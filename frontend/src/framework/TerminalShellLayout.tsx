@@ -682,7 +682,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
             </div>
           </header>
           <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-            <div className="pro-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-3 has-data-[content-padding=false]:p-0">
+            <div className="pro-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-[var(--page-padding)] has-data-[content-padding=false]:overflow-hidden has-data-[content-padding=false]:p-0">
               <Suspense
                 fallback={
                   <div className="space-y-3 p-1">
@@ -691,7 +691,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                   </div>
                 }
               >
-                <div key={routeLoc.pathname} className="ht-page-enter min-h-full">
+                <div key={routeLoc.pathname} className="ht-page-enter flex min-h-0 flex-1 flex-col">
                   <Outlet />
                 </div>
               </Suspense>

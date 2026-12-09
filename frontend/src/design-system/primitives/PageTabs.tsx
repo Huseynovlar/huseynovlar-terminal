@@ -116,10 +116,10 @@ export interface SegmentedControlProps<T extends string = string> {
 }
 
 /**
- * SegmentedControl — Variant B (MD §6):
+ * SegmentedControl — Variant B (MD v1.3 §6):
  * - Compact parameter / period / mode / timeframe selector (NOT primary page navigation).
  * - Active item uses primary blue `#2563EB` with `#FFFFFF` text; inactive items are neutral.
- * - Height: 28px (`sm`) or 24px (`xs`).
+ * - Total height: 32px (`sm`, matches Compact controls in 40px PageToolbar) or 24px (`xs`, Micro chart controls).
  */
 export function SegmentedControl<T extends string = string>({
   items,
@@ -136,6 +136,7 @@ export function SegmentedControl<T extends string = string>({
       aria-label={ariaLabel}
       className={cn(
         "inline-flex items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-control)] p-[2px]",
+        size === "xs" ? "h-[var(--control-xs)]" : "h-[var(--control-sm)]",
         className,
       )}
     >
@@ -153,8 +154,8 @@ export function SegmentedControl<T extends string = string>({
             className={cn(
               "inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-[3px] font-medium select-none transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)]",
               size === "xs"
-                ? "h-[20px] px-2 text-[11px]"
-                : "h-[22px] px-2.5 text-[12px]",
+                ? "h-[18px] px-1.5 text-[11px]"
+                : "h-[26px] px-2.5 text-[12px]",
               equalWidth && "min-w-[var(--timeframe-width)]",
               active
                 ? "bg-[var(--color-primary)] text-[var(--text-on-primary)]"

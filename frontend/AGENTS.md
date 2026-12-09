@@ -114,10 +114,12 @@ Keep a component inside its route until it is reused by another feature. Do not 
 - Explain new reusable patterns or dependencies in the pull request.
 - Follow `CONTRIBUTING.md` for the contribution workflow.
 
-## Huseynovlar Institutional Terminal UI v1.0 (rev 1.2)
+## Huseynovlar Institutional Terminal UI v1.0 (rev 1.3)
 
-- **Normative spec:** `docs/TERMINAL_DESIGN_SYSTEM.md`, component catalog: `docs/UI_COMPONENTS.md`, migration progress: `docs/DESIGN_MIGRATION_PROGRESS.md`.
+- **Normative spec:** `docs/TERMINAL_DESIGN_SYSTEM.md` (v1.3), component catalog: `docs/UI_COMPONENTS.md`, migration progress: `docs/DESIGN_MIGRATION_PROGRESS.md`.
 - **Single source of visual truth:** `src/styles/tokens.css` and `import { ... } from "@/design-system"`.
+- **Control & Input Heights (v1.3):** `lg = 40px`, `md = 36px`, `sm = 32px`, `xs = 24px` (replaced legacy 36/32/28/24). Topbar (44px), PageHeader (44px), PageToolbar (40px), Sidebar (216/48px, row 32px), and Table rows (30/24px) remain unchanged. Table action buttons MUST stay `xs` (24px) so rows never expand.
+- **No Empty Bottom Strips (v1.3):** Never render non-functional empty footers, bottom reserve bands, or hardcoded `calc(100dvh - X)` gaps. The last active workspace block must reach the bottom edge of the viewport; use `StatusBar` (24–28px) only when carrying real functional telemetry.
 - **No arbitrary colors/radii/heights** on base controls in feature pages. Use semantic tokens (`--bg-workspace`, `--bg-surface`, `--bg-toolbar`, `--border-default`, `--text-primary`, `--text-secondary`, `--color-primary`, `--color-profit`, `--color-loss`, `--color-warning`).
 - **Typography:** Local `Inter` (`/fonts/inter/font.css`) with `.financial-number` (`tabular-nums lining-nums`); `IBM Plex Mono` only for technical logs/code.
 - **Monitoring & Analytics First:** Never add manual BUY/SELL order execution forms, execution endpoints, or trading shortcuts.

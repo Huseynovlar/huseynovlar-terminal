@@ -51,10 +51,10 @@ export function TerminalWorkspaceShell({
   return (
     <div
       data-content-padding="false"
-      className="flex min-h-[calc(100dvh-104px)] w-full flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] lg:h-[calc(100dvh-104px)] lg:min-h-[520px] lg:overflow-hidden"
+      className="flex h-full min-h-0 w-full flex-1 flex-col bg-[var(--bg-workspace)] text-[var(--text-primary)] lg:overflow-hidden"
     >
       {/* 1. TOP BAR */}
-      <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 lg:h-12 lg:flex-nowrap lg:py-0">
+      <div className="flex min-h-[var(--page-header-height)] shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1 lg:h-[var(--page-header-height)] lg:flex-nowrap lg:py-0">
         {topBar}
       </div>
 
@@ -106,7 +106,7 @@ export function TerminalWorkspaceShell({
           )}
 
           <div
-            className="flex shrink-0 flex-col border-t border-[var(--border-subtle)] bg-[var(--bg-panel)] pb-2 transition-[height] duration-[260ms] ease-[var(--ease-pro)] lg:max-h-[45vh] lg:border-t-0"
+            className="flex shrink-0 flex-col border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[height] duration-[var(--motion-panel)] ease-[var(--ease-layout)] lg:max-h-[45vh] lg:border-t-0"
             style={{ height: dockCollapsed ? 36 : Math.max(220, dockHeight) }}
           >
             {bottomDock}

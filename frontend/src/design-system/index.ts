@@ -145,6 +145,8 @@ export {
   type FixedLayoutProps,
   MultiPaneLayout,
   type MultiPaneLayoutProps,
+  StatusBar,
+  type StatusBarProps,
   WorkspaceToolbar,
   type WorkspaceToolbarProps,
 } from "./layout/LayoutTemplates";

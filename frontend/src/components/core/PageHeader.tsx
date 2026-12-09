@@ -68,7 +68,7 @@ export function PageHeader({
         className,
       )}
     >
-      <div className="flex min-h-[var(--page-header-height)] flex-wrap items-center justify-between gap-2 px-3 py-1.5">
+      <div className="flex min-h-[var(--page-header-height)] flex-wrap items-center justify-between gap-2 px-3 py-1">
         <div className="flex min-w-0 items-center gap-2">
           {effectiveShowBack ? (
             <button
@@ -125,7 +125,7 @@ export function PageHeader({
       </div>
 
       {toolbar ? (
-        <div className="flex min-h-[var(--page-toolbar-height)] flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-1">
+        <div className="flex min-h-[var(--page-toolbar-height)] flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] px-3 py-[3px]">
           {toolbar}
         </div>
       ) : null}

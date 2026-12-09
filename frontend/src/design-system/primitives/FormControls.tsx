@@ -3,11 +3,13 @@ import * as React from "react";
 import { cn } from "cn";
 import { Check, Search, X } from "lucide-react";
 
-export type FieldControlSize = "md" | "sm";
+export type FieldControlSize = "lg" | "md" | "sm" | "xs";
 
 const INPUT_SIZE_CLASSES: Record<FieldControlSize, string> = {
+  lg: "h-[var(--control-lg)] px-3 text-[var(--font-control)]",
   md: "h-[var(--control-md)] px-2.5 text-[var(--font-body)]",
-  sm: "h-[var(--control-sm)] px-2 text-[var(--font-control-sm)]",
+  sm: "h-[var(--control-sm)] px-2.5 text-[var(--font-control-sm)]",
+  xs: "h-[var(--control-xs)] px-1.5 text-[var(--font-control-xs)]",
 };
 
 const INPUT_BASE =

@@ -92,6 +92,7 @@ export const GEOMETRY_TOKENS = {
   pageHeaderHeight: 44,
   pageToolbarHeight: 40,
   topbarHeight: 44,
+  statusBarHeight: 26,
   sidebarWidth: 216,
   sidebarCollapsed: 48,
   sidebarRowHeight: 32,
@@ -103,9 +104,9 @@ export const GEOMETRY_TOKENS = {
   profileWidth: 320,
   menuRowHeight: 30,
   controlHeights: {
-    lg: 36,
-    md: 32,
-    sm: 28,
+    lg: 40,
+    md: 36,
+    sm: 32,
     xs: 24,
   } as const,
   table: {

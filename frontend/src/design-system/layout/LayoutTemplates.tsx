@@ -81,7 +81,7 @@ export function AnalyticsLayout({
         axis="y"
         className={cn("flex-1 pr-0.5", bodyClassName)}
       >
-        <div className="flex flex-col gap-[var(--panel-gap)] pb-2">{children}</div>
+        <div className="flex flex-col gap-[var(--panel-gap)]">{children}</div>
       </ScrollArea>
     </div>
   );
@@ -155,16 +155,42 @@ export function DashboardLayout({ header, toolbar, children, className }: Dashbo
       {header ? <div className="flex-none">{header}</div> : null}
       {toolbar ? <div className="flex-none">{toolbar}</div> : null}
       <ScrollArea axis="y" className="flex-1 pr-0.5">
-        <div className="pb-3">{children}</div>
+        <div>{children}</div>
       </ScrollArea>
     </div>
   );
 }
 
 /* ============================================================================
- * 5. WorkspaceToolbar (MD §12):
- *    Single / Split / Multi view mode selector, Focus / Restore toggle,
- *    independent panel visibility toggles, and Named Workspace Presets.
+ * 5. StatusBar (MD v1.3 §10 — Optional Compact Functional System Bar, 24–28px):
+ *    Render ONLY when explicit functional telemetry/status content is present.
+ *    Never render an empty placeholder footer strip.
+ * ========================================================================== */
+export interface StatusBarProps {
+  left?: React.ReactNode;
+  right?: React.ReactNode;
+  className?: string;
+}
+
+export function StatusBar({ left, right, className }: StatusBarProps) {
+  if (!left && !right) return null;
+  return (
+    <footer
+      data-ds-surface="true"
+      className={cn(
+        "flex h-[var(--statusbar-height)] shrink-0 items-center justify-between gap-3 border-t border-[var(--border-default)] bg-[var(--bg-toolbar)] px-3 text-[11px] font-medium text-[var(--text-secondary)]",
+        className,
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-3">{left}</div>
+      <div className="flex shrink-0 items-center gap-3">{right}</div>
+    </footer>
+  );
+}
+
+/* ============================================================================
+ * 6. WorkspaceToolbar (MD v1.3 §12):
+ *    Height remains 40px with adapted 3px vertical padding for 32px Compact controls.
  * ========================================================================== */
 export interface WorkspaceToolbarProps {
   mode?: ViewMode;
@@ -215,7 +241,7 @@ export function WorkspaceToolbar({
   return (
     <div
       className={cn(
-        "flex h-[var(--page-toolbar-height)] shrink-0 items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-toolbar)] px-2.5",
+        "flex h-[var(--page-toolbar-height)] shrink-0 items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-toolbar)] px-2.5 py-[3px]",
         className,
       )}
     >

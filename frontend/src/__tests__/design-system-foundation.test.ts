@@ -98,11 +98,12 @@ describe("Stage 1 Design System Foundation — Tokens & Contrast (MD §2, §3)",
     assert.ok(contrastRatio(DARK_PALETTE.loss, DARK_PALETTE.surface) >= 4.5);
   });
 
-  it("matches normative geometry and control dimensions", () => {
-    assert.deepEqual(GEOMETRY_TOKENS.controlHeights, { lg: 36, md: 32, sm: 28, xs: 24 });
+  it("matches normative geometry and control dimensions (v1.3: 40/36/32/24 px controls)", () => {
+    assert.deepEqual(GEOMETRY_TOKENS.controlHeights, { lg: 40, md: 36, sm: 32, xs: 24 });
     assert.equal(GEOMETRY_TOKENS.topbarHeight, 44);
     assert.equal(GEOMETRY_TOKENS.pageHeaderHeight, 44);
     assert.equal(GEOMETRY_TOKENS.pageToolbarHeight, 40);
+    assert.equal(GEOMETRY_TOKENS.statusBarHeight, 26);
     assert.equal(GEOMETRY_TOKENS.sidebarWidth, 216);
     assert.equal(GEOMETRY_TOKENS.sidebarCollapsed, 48);
     assert.equal(GEOMETRY_TOKENS.scrollbarWidth, 6);

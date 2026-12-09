@@ -1,7 +1,9 @@
-# Huseynovlar Institutional Terminal UI — Component Catalog (Stage 1)
+# Huseynovlar Institutional Terminal UI — Component Catalog (Stage 1, v1.3)
 
 **Canonical Import Path:** `import { ... } from "@/design-system";`  
-**Normative Specification:** [docs/TERMINAL_DESIGN_SYSTEM.md](./TERMINAL_DESIGN_SYSTEM.md) (v1.0, rev 1.2)
+**Normative Specification:** [docs/TERMINAL_DESIGN_SYSTEM.md](./TERMINAL_DESIGN_SYSTEM.md) (v1.0, **редакция 1.3**)
+
+> **v1.3 Normative Override:** Прежние размеры элементов управления `36 / 32 / 28 / 24 px` заменены на **`40 / 36 / 32 / 24 px`** (`--control-lg: 40px`, `--control-md: 36px`, `--control-sm: 32px`, `--control-xs: 24px`). Topbar (`44px`), PageHeader (`44px`), PageToolbar (`40px`), Sidebar (`216/48px`, row `32px`), таблицы (`30/24px`) и шрифты остаются без изменений.
 
 ---
 
@@ -16,15 +18,15 @@
 - **JS Helpers:** `resolveEffectiveMotionMode`, `getMotionDurationMs`, `applyMotionModeToDom`, `useEffectiveMotionMode`, `useAnimatedPresence`, `getEChartsAnimationOption`.
 - **Rules:** System `prefers-reduced-motion: reduce` overrides `standard`/`fast` to `reduced`; `off` stays `off`. Zero geometry scale on buttons; zero count-up on financial numbers; 0ms on Lock Screen, critical errors, and splitter/chart drag.
 
-## 3. UI Primitives
+## 3. UI Primitives (v1.3: 40 / 36 / 32 / 24 px)
 | Component | Key Props | Spec Reference |
 |---|---|---|
-| `TerminalButton` | `variant` (`primary\|secondary\|ghost\|destructive\|trading-buy\|trading-sell`), `size` (`lg\|md\|sm\|xs`), `loading`, `leftIcon`, `rightIcon` | MD §5 (36/32/28/24px, radius 4px) |
-| `IconButton` | `label` (required a11y + tooltip), `icon`, `size`, `variant`, `active`, `loading` | MD §4, §5 |
-| `TerminalInput`, `TerminalNumberInput`, `TerminalSearchInput` | `size` (`md` 32px / `sm` 28px), `invalid`, `suffix` | MD §5 |
+| `TerminalButton` | `variant` (`primary\|secondary\|ghost\|destructive\|trading-buy\|trading-sell`), `size` (`lg` 40 / `md` 36 / `sm` 32 / `xs` 24), `loading`, `leftIcon`, `rightIcon` | MD v1.3 §5 (radius 4px) |
+| `IconButton` | `label` (required a11y + tooltip), `icon`, `size` (40/36/32/24 square), `variant`, `active`, `loading` | MD v1.3 §4, §5 |
+| `TerminalInput`, `TerminalNumberInput`, `TerminalSearchInput` | `size` (`lg` 40 / `md` 36 / `sm` 32 / `xs` 24 — matches button height in same row), `invalid`, `suffix` | MD v1.3 §5 |
 | `TerminalCheckbox`, `TerminalSwitch`, `FormField` | 14×14 checkbox (`indeterminate`), 30×16 switch, label + inline error | MD §5 |
-| `PageTabs` | `items`, `value`, `onChange` — Variant A (`control-track` + `surface` active, keyboard arrows) | MD §6 |
-| `SegmentedControl` | `items`, `value`, `onChange`, `size` (`sm` 28px / `xs` 24px), `equalWidth` — Variant B (primary blue active) | MD §6 |
+| `PageTabs` | `items`, `value`, `onChange` — Variant A (`control-track` + `surface` active, fits 40px PageToolbar) | MD §6 |
+| `SegmentedControl` | `items`, `value`, `onChange`, `size` (`sm` 32px / `xs` 24px), `equalWidth` — Variant B (primary blue active) | MD v1.3 §6 |
 | `Panel`, `PanelHeader`, `PanelFooter`, `ScrollArea` | `docked` (0px internal radius), 32px header with Focus/Close actions, explicit `scroll-owner` | MD §3, §10, §12 |
 | `StatusIndicator`, `DataSourceStatus` | 6px dot (no pulse), all 11 MD §16 freshness states + source/timestamp | MD §15, §16 |
 | `EmptyState`, `ErrorState`, `StaleState`, `LoadingState` | Local non-blocking states; preserves last known values on stale | MD §15 |
@@ -34,9 +36,10 @@
 - **Display:** `FinancialNumber`, `PriceDisplay` (optional 300ms quote flash), `PnLDisplay` (sign + color).
 - **KPIs:** `MetricGrid` (Variant B — single surface, internal dividers, 11px label, 20px value), `MetricStrip` (Variant C — compact horizontal Topbar/workspace strip).
 
-## 5. Layout Engine & Workspace Manager
-- **Layouts:** `FixedLayout`, `AnalyticsLayout`, `MultiPaneLayout`, `DashboardLayout`.
-- **Controls:** `Splitter` (1px line / 6px hit area, 0ms drag, commit-on-end, double-click reset, keyboard arrows), `WorkspaceToolbar` (Single/Split/Multi, Focus/Restore, Panel visibility toggles, Named Presets).
+## 5. Layout Engine & Workspace Manager (Zero Empty Bottom Strips)
+- **Layouts:** `FixedLayout`, `AnalyticsLayout`, `MultiPaneLayout`, `DashboardLayout` — stretch full viewport height down to bottom edge with zero decorative footer/bottom gaps.
+- **StatusBar:** Optional compact functional `StatusBar` (`26px`, within 24–28px standard); returns `null` if empty. Never render non-functional bottom strips.
+- **Controls:** `Splitter` (1px line / 6px hit area, 0ms drag, commit-on-end, double-click reset, keyboard arrows), `WorkspaceToolbar` (40px height with 32px Compact controls: Single/Split/Multi, Focus/Restore, Panel visibility toggles, Named Presets).
 - **State Hook:** `useWorkspaceLayout({ userId, pageKey, windowId }, defaultPanels, defaultMode)` — scoped versioned storage, transient Focus (non-first panel supported without mutating presets), zero auto-added panels on ultrawide.
 
 ## 6. CRUD, Modal & Inspector Patterns

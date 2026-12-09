@@ -57,10 +57,10 @@
   --tight-gap: 4px;
   --docked-panel-gap: 0px;
 
-  /* ---- Control Dimensions (MD §5) ---- */
-  --control-lg: 36px;
-  --control-md: 32px;
-  --control-sm: 28px;
+  /* ---- Control Dimensions (MD v1.3 §5: 40 / 36 / 32 / 24 px) ---- */
+  --control-lg: 40px;
+  --control-md: 36px;
+  --control-sm: 32px;
   --control-xs: 24px;
 
   --control-padding-lg: 16px;
@@ -77,7 +77,7 @@
   --switch-width: 30px;
   --switch-height: 16px;
 
-  /* ---- Table & Specialized Density (MD §7, §19.1) ---- */
+  /* ---- Table & Specialized Density (MD §7, §19.1 — unchanged in v1.3) ---- */
   --table-row-height: 30px;
   --table-row-compact: 24px;
   --table-header-height: 30px;
@@ -87,10 +87,11 @@
   --dom-row-height: 22px;
   --tick-row-height: 24px;
 
-  /* ---- AppShell & Layout Dimensions (MD §3, §9, §12, §13) ---- */
+  /* ---- AppShell & Layout Dimensions (MD §3, §9, §10, §12, §13 — unchanged in v1.3) ---- */
   --topbar-height: 44px;
   --page-header-height: 44px;
   --page-toolbar-height: 40px;
+  --statusbar-height: 26px;
   --sidebar-width: 216px;
   --sidebar-collapsed: 48px;
   --sidebar-row: 32px;
