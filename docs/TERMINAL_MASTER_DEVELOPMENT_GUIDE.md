@@ -188,3 +188,5 @@ npm run build:vite
 ## Stage 6 balance ledger
 
 Financial projections use account-scoped native postings, independent broker evidence and revision-fenced reads. [Contract and rollout gates](./BALANCE_LEDGER.md)
+
+Stage 6D.1 exposes account-scoped Bridge history delivery through the ingest API after migration 0009. The [Ledger contract](./BALANCE_LEDGER.md) defines leases, replay and the distinction between delivery and verification.

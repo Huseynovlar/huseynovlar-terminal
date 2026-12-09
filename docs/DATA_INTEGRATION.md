@@ -87,3 +87,5 @@ Bundle bar time is Unix **seconds**; tracked chart bars are UTC milliseconds. Co
 ## Stage 6 balance ledger
 
 The authenticated account balance-ledger resources use decimal strings and ledger.updated on the existing socket. [Contract and rollout gates](./BALANCE_LEDGER.md)
+
+Account-key Bridge history delivery uses the existing ingest API with POST /history-sync/handshake, POST /history-sync/batch and GET /history-sync/state. See [Balance Ledger](./BALANCE_LEDGER.md) for range semantics, durable receipts and lease recovery.

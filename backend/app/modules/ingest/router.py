@@ -34,6 +34,7 @@ from app.db.models import (
     RobotRejection,
     TradingAccount,
 )
+from app.modules.balance_ledger import history_sync
 from app.modules.balance_ledger.domain import money
 from app.modules.balance_ledger.flags import capture
 from app.modules.balance_ledger.service import event_payload, legacy_raw, record, record_anchor
@@ -521,6 +522,21 @@ class TradeEventPayload(BaseModel):
     ea_name: str = ""
     time_msc: int = 0
     sent_at_msc: int = 0
+
+
+@router.post("/history-sync/handshake")
+async def history_handshake(body: history_sync.Handshake, account=Depends(verify_account_api_key), db=Depends(get_db)):
+    return await history_sync.handshake(db, account, body)
+
+
+@router.post("/history-sync/batch")
+async def history_batch(body: history_sync.HistoryBatch, account=Depends(verify_account_api_key), db=Depends(get_db)):
+    return await history_sync.ingest(db, account, body)
+
+
+@router.get("/history-sync/state")
+async def history_state(account=Depends(verify_account_api_key), db=Depends(get_db)):
+    return await history_sync.state(db, account)
 
 
 class BarItem(BaseModel):
