@@ -1173,10 +1173,11 @@ function GlobalBmapPage() {
   return (
     <div
       data-content-padding="false"
-      className="relative flex h-[calc(100dvh-84px)] max-h-[calc(100dvh-84px)] w-full flex-col overflow-hidden bg-[var(--bg-canvas)] font-sans text-[var(--text-primary)]"
+      data-layout-kind="multipane"
+      className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[var(--bg-workspace)] font-sans text-[var(--text-primary)]"
     >
       {/* Top Bar: World Reset + Chokepoints + Layer Toggles (AIS / ADS-B / GDELT) */}
-      <div className="z-20 flex shrink-0 flex-col gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
+      <div className="z-20 flex shrink-0 flex-col gap-1.5 border-b border-[var(--border-default)] bg-[var(--bg-toolbar)] px-3 py-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Back button (deep-link from Commodities) + Chokepoints + Весь мир (Все) */}
           <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
@@ -1189,7 +1190,7 @@ function GlobalBmapPage() {
                     search: initialDeepLink.from === "commodities" ? ({ tab: "logistics" } as never) : undefined,
                   })
                 }
-                className="ht-pressable mr-1 inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                className="mr-1 inline-flex h-[var(--control-sm)] shrink-0 items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--border-active)] hover:bg-[var(--bg-hover)]"
               >
                 <ArrowLeft className="size-3.5" />
                 <span>Назад</span>

@@ -622,8 +622,8 @@ function MenuBarPopoverPage() {
                   title={mt5Online ? "MT5 поток активен" : "MT5 не подключён"}
                 >
                   <span
-                    className={`size-1.5 rounded-full transition-colors duration-200 ${
-                      mt5Online ? "bg-[var(--bull)] animate-pulse" : "bg-[var(--bear)]"
+                    className={`size-1.5 rounded-full transition-colors duration-[var(--motion-fast)] ${
+                      mt5Online ? "bg-[var(--color-profit)]" : "bg-[var(--color-loss)]"
                     }`}
                   />
                   MT5

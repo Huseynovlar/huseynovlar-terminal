@@ -227,12 +227,13 @@ function TreemapPage() {
 
   return (
     <TerminalPageShell
+      layout="fixed"
       title="Карта рынка (Treemap)"
       badge={data ? `${data.total_tickers} тикеров · ${period}` : period}
     >
-      <div className="flex h-[calc(100vh-116px)] min-h-[560px] flex-col gap-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden">
         {/* Top Controls Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5">
           {/* Market Switcher (URL ?market=) */}
           <div className="flex flex-wrap items-center gap-1">
             {MARKETS.map((m) => (
@@ -240,10 +241,10 @@ function TreemapPage() {
                 key={m.id}
                 type="button"
                 onClick={() => handleSelectMarket(m.id)}
-                className={`h-7 rounded-[4px] px-2.5 text-[11px] font-semibold transition-colors ${
+                className={`h-[var(--control-sm)] rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ${
                   market === m.id
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--color-primary)] text-[var(--text-on-primary)]"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {m.label}

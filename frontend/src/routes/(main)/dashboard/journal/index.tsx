@@ -306,7 +306,6 @@ function JournalPage() {
   return (
     <TerminalPageShell
       title="Журнал сделок"
-      subtitle="Склейка IN + OUT по position_id · строгий USD (USC ÷ 100) · Внутренние переводы исключены"
       badge={sum ? `${sum.total_trades} сделок` : undefined}
       actions={
         <AsyncButton

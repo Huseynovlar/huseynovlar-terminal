@@ -278,22 +278,23 @@ function NewsWirePage() {
 
   return (
     <TerminalPageShell
+      layout="fixed"
       title="Лента новостей"
       badge={`90 ДНЕЙ · ${total}`}
       meta={<LastUpdatedMeta updatedAt={lastUpdatedAt} />}
       actions={
         <Link
           to="/dashboard/news/sources"
-          className="inline-flex h-8 items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+          className="inline-flex h-[var(--control-sm)] items-center rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
         >
           <ShieldCheck className="mr-1.5 size-3.5" />
           Источники
         </Link>
       }
     >
-      <div className="flex h-[calc(100vh-148px)] min-h-[560px] flex-col gap-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden">
         {/* Top Filter Bar */}
-        <div className="flex min-h-[42px] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
+        <div className="flex min-h-[var(--page-toolbar-height)] shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1">
           <SegmentedTabs
             value={category}
             onChange={(nextCat) => setParams({ tab: nextCat })}

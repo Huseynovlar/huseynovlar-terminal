@@ -952,22 +952,22 @@ function ContainersListPage() {
       ) : (
         <>
           <PageHeader
-            title="Docker-контейнеры MT5 и Docker Drop"
+            title="Docker-контейнеры MT5"
             badge={`${containers.length}`}
             showBack
             backTo="/infrastructure"
             actions={
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Поиск контейнера…"
-                  className="h-7 w-48 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                  className="h-[var(--control-sm)] w-48 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--focus-ring)]"
                 />
                 <Link
                   to="/dashboard/containers/new"
-                  className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white"
+                  className="inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[12px] font-medium text-[var(--text-on-primary)] transition-colors duration-[var(--motion-micro)] hover:bg-[var(--color-primary-hover)]"
                 >
                   <Plus className="size-3.5" />
                   Добавить контейнер

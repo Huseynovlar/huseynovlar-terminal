@@ -13,6 +13,8 @@ import {
   ArrowLeft,
   ChevronDown,
   Copy,
+  Maximize2,
+  Minimize2,
   MoreVertical,
   Pencil,
   Star,
@@ -20,6 +22,16 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
+
+import {
+  IconButton,
+  PanelHeader,
+  useWorkspaceLayout,
+  type ViewMode,
+  type WorkspacePanelConfig,
+  WorkspaceToolbar,
+} from "@/design-system";
+import type { WorkspaceFocusTarget } from "@/framework/templates/TerminalWorkspaceShell";
 
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
 import {
@@ -215,15 +227,73 @@ export interface AssetTerminalViewProps {
  * - "Мои активы" (`mode="portfolio"`): server-computed USD KPIs, MT5 Zones, active MT5 robots strip & personal dock tabs.
  * - "Справочник рынков" (`mode="market"`): 24h market statistics, clean market chart & "★ Добавить в Мои активы" action.
  */
+const DEFAULT_ASSET_WORKSPACE_PANELS: WorkspacePanelConfig[] = [
+  { id: "watchlist", label: "Watchlist", visible: false, size: 230, defaultSize: 230, minSize: 200, maxSize: 360 },
+  { id: "microstructure", label: "DOM / Tick Tape", visible: true, size: 300, defaultSize: 300, minSize: 280, maxSize: 480 },
+  { id: "dock", label: "Позиции и данные", visible: true, size: 220, defaultSize: 220, minSize: 160, maxSize: 420 },
+];
+
 export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
   const navigate = useNavigate();
   const privacyMode = useTerminalStore((s) => s.privacyMode);
   const canonSym = useMemo(() => canonicalMarketSymbol(symbol), [symbol]);
 
-  // Resizable cockpit layout persisted in localStorage
-  const [rightWidth, setRightWidth] = useState<number>(() => readNumStorage(LS_RIGHT_W, 300, 280, 460));
-  const [dockHeight, setDockHeight] = useState<number>(() => readNumStorage(LS_DOCK_H, 200, 120, 420));
+  // Centralized Workspace Manager (MD §12): Watchlist / DOM / Dock hide, resize, Single/Split/Multi, Focus & Named Presets
+  const workspace = useWorkspaceLayout(
+    { userId: "default", pageKey: `asset-terminal-${mode}`, windowId: "main" },
+    DEFAULT_ASSET_WORKSPACE_PANELS,
+    "split",
+  );
+  const watchlistPanel = workspace.state.panels.find((p) => p.id === "watchlist");
+  const microPanel = workspace.state.panels.find((p) => p.id === "microstructure");
+  const dockPanel = workspace.state.panels.find((p) => p.id === "dock");
+  const [watchlistFilter, setWatchlistFilter] = useState("");
+
+  // Resizable cockpit layout persisted in localStorage + Workspace store
+  const [leftWidth, setLeftWidth] = useState<number>(() => watchlistPanel?.size ?? 230);
+  const [rightWidth, setRightWidth] = useState<number>(() =>
+    microPanel?.size ?? readNumStorage(LS_RIGHT_W, 300, 280, 460),
+  );
+  const [dockHeight, setDockHeight] = useState<number>(() =>
+    dockPanel?.size ?? readNumStorage(LS_DOCK_H, 220, 140, 420),
+  );
   const [dockCollapsed, setDockCollapsed] = useState(false);
+
+  useEffect(() => {
+    if (watchlistPanel?.size) setLeftWidth(watchlistPanel.size);
+    if (microPanel?.size) setRightWidth(microPanel.size);
+    if (dockPanel?.size) setDockHeight(dockPanel.size);
+  }, [watchlistPanel?.size, microPanel?.size, dockPanel?.size]);
+
+  useEffect(() => {
+    if (!workspace.state.focusedPanelId) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") workspace.focusPanel(null);
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [workspace.state.focusedPanelId, workspace.focusPanel]);
+
+  const handleWorkspaceModeChange = useCallback(
+    (nextMode: ViewMode) => {
+      workspace.setMode(nextMode);
+      workspace.focusPanel(null);
+      if (nextMode === "single") {
+        workspace.togglePanel("watchlist", false);
+        workspace.togglePanel("microstructure", false);
+        workspace.togglePanel("dock", false);
+      } else if (nextMode === "split") {
+        workspace.togglePanel("watchlist", false);
+        workspace.togglePanel("microstructure", true);
+        workspace.togglePanel("dock", true);
+      } else if (nextMode === "multi") {
+        workspace.togglePanel("watchlist", true);
+        workspace.togglePanel("microstructure", true);
+        workspace.togglePanel("dock", true);
+      }
+    },
+    [workspace],
+  );
 
   // Domain state
   const [hub, setHub] = useState<AssetHubDetail | null>(null);
@@ -1288,16 +1358,35 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     { symbol: canonSym, entityLabel: canonSym },
   );
 
-  // Interactive drag-resize handlers
+  // Interactive drag-resize handlers (0ms direct manipulation, commit-on-end to workspace store)
+  const startLeftResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = leftWidth;
+    let latest = startW;
+    const onMove = (mv: MouseEvent) => {
+      latest = Math.max(200, Math.min(360, startW + (mv.clientX - startX)));
+      setLeftWidth(latest);
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      workspace.commitPanelSize("watchlist", Math.round(latest));
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
   const startRightResize = (e: React.MouseEvent) => {
     e.preventDefault();
     const startX = e.clientX;
     const startW = rightWidth;
+    let latest = startW;
     const onMove = (mv: MouseEvent) => {
-      const next = Math.max(280, Math.min(460, startW + (startX - mv.clientX)));
-      setRightWidth(next);
+      latest = Math.max(280, Math.min(480, startW + (startX - mv.clientX)));
+      setRightWidth(latest);
       try {
-        window.localStorage.setItem(LS_RIGHT_W, String(Math.round(next)));
+        window.localStorage.setItem(LS_RIGHT_W, String(Math.round(latest)));
       } catch {
         // ignore
       }
@@ -1305,6 +1394,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      workspace.commitPanelSize("microstructure", Math.round(latest));
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -1315,11 +1405,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     setDockCollapsed(false);
     const startY = e.clientY;
     const startH = dockHeight;
+    let latest = startH;
     const onMove = (mv: MouseEvent) => {
-      const next = Math.max(120, Math.min(420, startH + (startY - mv.clientY)));
-      setDockHeight(next);
+      latest = Math.max(140, Math.min(420, startH + (startY - mv.clientY)));
+      setDockHeight(latest);
       try {
-        window.localStorage.setItem(LS_DOCK_H, String(Math.round(next)));
+        window.localStorage.setItem(LS_DOCK_H, String(Math.round(latest)));
       } catch {
         // ignore
       }
@@ -1327,6 +1418,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      workspace.commitPanelSize("dock", Math.round(latest));
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -1545,13 +1637,102 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     navigateBackWithState(router, mode === "portfolio" ? "/portfolio" : "/markets");
   };
 
+  const filteredWatchlist = useMemo(() => {
+    const q = watchlistFilter.trim().toLowerCase();
+    if (!q) return switcherOptions;
+    return switcherOptions.filter(
+      (opt) => opt.code.toLowerCase().includes(q) || opt.name.toLowerCase().includes(q),
+    );
+  }, [switcherOptions, watchlistFilter]);
+
   return (
     <TerminalWorkspaceShell
+      leftWidth={leftWidth}
+      leftVisible={watchlistPanel?.visible ?? false}
+      onLeftResizeStart={startLeftResize}
       sideWidth={rightWidth}
+      sideVisible={microPanel?.visible ?? true}
       onSideResizeStart={startRightResize}
       dockHeight={dockHeight}
       dockCollapsed={dockCollapsed}
+      dockVisible={dockPanel?.visible ?? true}
       onDockResizeStart={startDockResize}
+      focusedPanel={(workspace.state.focusedPanelId as WorkspaceFocusTarget) ?? null}
+      workspaceToolbar={
+        <WorkspaceToolbar
+          mode={workspace.state.mode}
+          onModeChange={handleWorkspaceModeChange}
+          panels={workspace.state.panels}
+          onTogglePanel={workspace.togglePanel}
+          focusedPanelId={workspace.state.focusedPanelId}
+          onExitFocus={() => workspace.focusPanel(null)}
+          presets={workspace.state.presets}
+          activePresetId={workspace.state.activePresetId}
+          onSelectPreset={workspace.selectPreset}
+          onSavePreset={workspace.savePreset}
+          onResetLayout={workspace.resetLayout}
+          className="border-0 bg-transparent px-0.5"
+        />
+      }
+      leftPane={
+        <div className="flex h-full min-h-0 flex-1 flex-col">
+          <PanelHeader
+            title="Watchlist"
+            meta={`${filteredWatchlist.length}`}
+            focused={workspace.state.focusedPanelId === "watchlist"}
+            onToggleFocus={() => workspace.focusPanel("watchlist")}
+            onClose={() => {
+              if (workspace.state.focusedPanelId === "watchlist") workspace.focusPanel(null);
+              workspace.togglePanel("watchlist", false);
+            }}
+          />
+          <div className="border-b border-[var(--border-subtle)] p-1.5">
+            <input
+              type="search"
+              value={watchlistFilter}
+              onChange={(e) => setWatchlistFilter(e.target.value)}
+              placeholder="Поиск тикера…"
+              className="h-[var(--control-sm)] w-full rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--focus-ring)]"
+            />
+          </div>
+          <div className="scroll-owner min-h-0 flex-1 overflow-y-auto">
+            {filteredWatchlist.map((opt) => {
+              const isCurrent = canonicalMarketSymbol(opt.code) === canonSym;
+              return (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => {
+                    if (mode === "portfolio") {
+                      void navigate({ to: "/dashboard/hubs/$code", params: { code: opt.code } });
+                    } else {
+                      void navigate({ to: "/dashboard/tickers/$symbol", params: { symbol: opt.code } });
+                    }
+                  }}
+                  className={`flex h-[var(--table-row-compact)] w-full items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-2 text-left text-[11px] transition-colors duration-[var(--motion-micro)] ${
+                    isCurrent
+                      ? "bg-[var(--bg-selected)] font-semibold text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <AssetLogo symbol={opt.code} size={14} />
+                    <span className="truncate font-semibold text-[var(--text-primary)]">{opt.code}</span>
+                  </span>
+                  <span className="max-w-[90px] truncate text-[10px] text-[var(--text-secondary)]">
+                    {opt.name}
+                  </span>
+                </button>
+              );
+            })}
+            {filteredWatchlist.length === 0 ? (
+              <div className="px-2 py-4 text-center text-[11px] text-[var(--text-secondary)]">
+                Нет инструментов
+              </div>
+            ) : null}
+          </div>
+        </div>
+      }
       topBar={
         <>
           <div className="flex min-w-0 items-center gap-2">
@@ -2297,20 +2478,32 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           </div>
         ) : (
           <div key="microstructure" className="ht-inspector-content-swap flex h-full min-h-0 flex-1 flex-col">
-            <MicrostructurePanel
-              symbol={displayCode}
-              initialPrice={displayPrice}
-              liquidations={liquidations}
-              feedHealth={feedHealth}
-              feedProvider={feedProvider}
-              feedLatencyMs={feedLatencyMs}
-              activeProvider={effectiveStreamProvider}
-              resolvedProvider={marketStats?.provider || undefined}
-              sourceSwitchKey={sourceSwitchKey}
-              sourceSwitching={sourceSwitching}
-              initialTicks={bootstrapTicks}
-              bootstrapLoading={bootstrapLoading}
+            <PanelHeader
+              title="DOM / Tick Tape"
+              meta={displayCode}
+              focused={workspace.state.focusedPanelId === "microstructure"}
+              onToggleFocus={() => workspace.focusPanel("microstructure")}
+              onClose={() => {
+                if (workspace.state.focusedPanelId === "microstructure") workspace.focusPanel(null);
+                workspace.togglePanel("microstructure", false);
+              }}
             />
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <MicrostructurePanel
+                symbol={displayCode}
+                initialPrice={displayPrice}
+                liquidations={liquidations}
+                feedHealth={feedHealth}
+                feedProvider={feedProvider}
+                feedLatencyMs={feedLatencyMs}
+                activeProvider={effectiveStreamProvider}
+                resolvedProvider={marketStats?.provider || undefined}
+                sourceSwitchKey={sourceSwitchKey}
+                sourceSwitching={sourceSwitching}
+                initialTicks={bootstrapTicks}
+                bootstrapLoading={bootstrapLoading}
+              />
+            </div>
           </div>
         )
       }
@@ -2328,10 +2521,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   setDockTab(tab.id);
                   setDockCollapsed(false);
                 }}
-                className={`flex h-full shrink-0 items-center border-b-2 text-[11px] font-medium transition-colors duration-[150ms] ease-[var(--ease-pro)] ${
+                className={`flex h-full shrink-0 items-center border-b-2 text-[11px] font-medium transition-colors duration-[var(--motion-fast)] ${
                   dockTab === tab.id && !dockCollapsed
-                    ? "border-[var(--accent-blue)] text-[var(--text-primary)]"
-                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                    ? "border-[var(--color-primary)] text-[var(--text-primary)]"
+                    : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {tab.label}
@@ -2339,17 +2532,40 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setDockCollapsed((v) => !v)}
-            className="flex size-6 items-center justify-center rounded-[3px] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-            title={dockCollapsed ? "Развернуть нижнюю панель" : "Свернуть нижнюю панель"}
-          >
-            <ChevronDown
-              data-open={dockCollapsed ? "true" : "false"}
-              className="ht-chevron size-3.5"
+          <div className="flex items-center gap-1">
+            <IconButton
+              size="xs"
+              variant="ghost"
+              active={workspace.state.focusedPanelId === "dock"}
+              label={workspace.state.focusedPanelId === "dock" ? "Восстановить раскладку" : "Развернуть панель (Focus)"}
+              icon={workspace.state.focusedPanelId === "dock" ? <Minimize2 /> : <Maximize2 />}
+              onClick={() => {
+                setDockCollapsed(false);
+                workspace.focusPanel("dock");
+              }}
             />
-          </button>
+            <button
+              type="button"
+              onClick={() => setDockCollapsed((v) => !v)}
+              className="flex size-6 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              title={dockCollapsed ? "Развернуть нижнюю панель" : "Свернуть нижнюю панель"}
+            >
+              <ChevronDown
+                data-open={dockCollapsed ? "true" : "false"}
+                className="ht-chevron size-3.5"
+              />
+            </button>
+            <IconButton
+              size="xs"
+              variant="ghost"
+              label="Скрыть нижнюю панель"
+              icon={<X />}
+              onClick={() => {
+                if (workspace.state.focusedPanelId === "dock") workspace.focusPanel(null);
+                workspace.togglePanel("dock", false);
+              }}
+            />
+          </div>
         </div>
 
         {/* Dock Content */}

@@ -289,7 +289,6 @@ function InfrastructureHubPage() {
   return (
     <TerminalPageShell
       title="Инфраструктура MT5 и Сервис"
-      subtitle="Телеметрия Docker-контейнеров, WebSocket-шлюзов, бэкапов и системных логов"
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <button

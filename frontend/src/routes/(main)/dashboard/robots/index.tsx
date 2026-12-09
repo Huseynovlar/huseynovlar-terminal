@@ -807,7 +807,7 @@ function RobotsAndBridgesPage() {
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-[var(--panel-gap)]">
       <PageHeader
         title="Торговые роботы и Мосты MT5"
         actions={
@@ -815,31 +815,32 @@ function RobotsAndBridgesPage() {
             <EnvModeSwitcher />
             <button
               type="button"
+              data-no-press="true"
               onClick={() => openCreateModal({ robot_type: "EA" })}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 text-[12px] font-medium text-white hover:opacity-90 active:scale-[0.985]"
+              className="inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-[var(--text-on-primary)] transition-colors duration-[var(--motion-micro)] hover:bg-[var(--color-primary-hover)]"
             >
               <Plus className="size-3.5" />
               Добавить Робот / Мост
             </button>
           </div>
         }
+        toolbar={
+          <SegmentedTabs
+            size="xs"
+            value={pageTab}
+            onChange={(v) => {
+              setPageTab(v);
+              setParam("tab", v === "robots" ? "" : v);
+            }}
+            items={[
+              { id: "robots", label: `Роботы и Мосты (${robots.length})` },
+              { id: "rejections", label: "Фильтры и отказы" },
+              { id: "competing_risks", label: "Вероятность SL/TP" },
+            ]}
+            aria-label="Разделы торговых роботов"
+          />
+        }
       />
-
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5">
-        <SegmentedTabs
-          value={pageTab}
-          onChange={(v) => {
-            setPageTab(v);
-            setParam("tab", v === "robots" ? "" : v);
-          }}
-          items={[
-            { id: "robots", label: `Роботы и Мосты (${robots.length})` },
-            { id: "rejections", label: "Фильтры и отказы" },
-            { id: "competing_risks", label: "Вероятность SL/TP" },
-          ]}
-          aria-label="Разделы торговых роботов"
-        />
-      </div>
 
       {pageTab === "rejections" ? (
         <RobotRejectionsTab accountId={accountFilter || undefined} />

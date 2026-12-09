@@ -14,7 +14,6 @@ import { soundEngine } from "@/framework/sound-engine";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { formatTerminalClock, useUtcClock } from "@/framework/use-utc-clock";
 import { prepareRequestOptions, serializeCredential } from "@/framework/webauthn";
-import { isReducedMotionEnabled } from "@/lib/motion";
 import {
   biometricGetDeviceId,
   biometricSignChallenge,
@@ -67,16 +66,8 @@ export function LockScreenOverlay({ user }: { user: LockScreenUser }) {
   const inDesktop = isTauriDesktop();
 
   const finishUnlockWithFade = useCallback(() => {
-    if (isReducedMotionEnabled()) {
-      setUnlocking(false);
-      setScreenLocked(false);
-      return;
-    }
-    setUnlocking(true);
-    window.setTimeout(() => {
-      setScreenLocked(false);
-      setUnlocking(false);
-    }, 220);
+    setUnlocking(false);
+    setScreenLocked(false);
   }, [setScreenLocked]);
 
   useEffect(() => {

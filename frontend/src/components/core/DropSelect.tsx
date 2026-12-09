@@ -249,6 +249,7 @@ export function DropSelect({
         ref={triggerRef}
         id={id}
         type="button"
+        data-no-press="true"
         disabled={disabled}
         title={title}
         aria-label={ariaLabel}
@@ -257,7 +258,7 @@ export function DropSelect({
         onClick={() => !disabled && setOpen((prev) => !prev)}
         onKeyDown={handleKeyDown}
         className={cn(
-          "ht-pressable inline-flex h-8 w-full items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-left text-[12px] text-[var(--text-primary)] outline-none transition-colors hover:border-[var(--border-strong)] focus-visible:border-[var(--accent-blue)] disabled:cursor-not-allowed disabled:opacity-50",
+          "inline-flex h-[var(--control-sm)] w-full items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-left text-[12px] text-[var(--text-primary)] outline-none transition-colors duration-[var(--motion-micro)] hover:border-[var(--border-active)] focus-visible:border-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
       >

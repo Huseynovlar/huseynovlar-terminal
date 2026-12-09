@@ -22,8 +22,8 @@ export interface SegmentedTabsProps<T extends string = string> {
 
 const SIZE_CLASSES: Record<"xs" | "sm" | "md", string> = {
   xs: "h-[30px] px-2.5 text-[12px]",
-  sm: "h-8 px-3 text-[12px]",
-  md: "h-8 px-3.5 text-[13px]",
+  sm: "h-[var(--control-sm)] px-3 text-[12px]",
+  md: "h-[var(--control-md)] px-3.5 text-[13px]",
 };
 
 interface IndicatorRect {
@@ -35,10 +35,9 @@ interface IndicatorRect {
 }
 
 /**
- * Unified institutional SegmentedTabs control (v2.2-1 §5.1 + UI-MOTION-PRO §2.2).
- * - Solid 30-32px height (`h-8`), `px-3`, `12-13px` font-medium, `4px` radius, `1px solid var(--border-subtle)`.
- * - GPU-accelerated sliding active indicator (`180ms cubic-bezier(0.2, 0.8, 0.2, 1)`).
- * - Tactile `active:scale-[0.98]` press (`90ms`).
+ * Institutional PageTabs/SegmentedTabs adapter (MD v1.3 §6 Variant A + §31 Motion):
+ * - Neutral `control-track` (`--bg-control`), active tab on `--bg-surface` with `--border-active`.
+ * - Zero scale-on-press; uses `--motion-standard` & `--ease-standard`.
  */
 export function SegmentedTabs<T extends string = string>({
   items,
@@ -94,7 +93,7 @@ export function SegmentedTabs<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "relative inline-flex flex-wrap items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5",
+        "relative inline-flex flex-wrap items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-control)] p-[3px]",
         fullWidth && "flex w-full",
         className,
       )}
@@ -107,9 +106,9 @@ export function SegmentedTabs<T extends string = string>({
             height: indicator.height,
             transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0)`,
             transition:
-              "transform 240ms var(--ease-pro), width 240ms var(--ease-pro), height 240ms var(--ease-pro)",
+              "transform var(--motion-standard) var(--ease-standard), width var(--motion-standard) var(--ease-standard), height var(--motion-standard) var(--ease-standard)",
           }}
-          className="pointer-events-none absolute top-0 left-0 z-0 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-panel)]"
+          className="pointer-events-none absolute top-0 left-0 z-0 rounded-[3px] border border-[var(--border-active)] bg-[var(--bg-surface)]"
         />
       ) : null}
 
@@ -125,18 +124,19 @@ export function SegmentedTabs<T extends string = string>({
             type="button"
             role="tab"
             aria-selected={active}
+            data-no-press="true"
             disabled={item.disabled}
             onClick={() => {
               if (!item.disabled && item.id !== value) onChange(item.id);
             }}
             className={cn(
-              "relative z-[1] inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[4px] border font-medium select-none transition-[color,border-color,background-color,transform] duration-[150ms] ease-[var(--ease-pro)] active:scale-[0.98]",
+              "relative z-[1] inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border font-medium select-none transition-colors duration-[var(--motion-micro)]",
               SIZE_CLASSES[size],
               fullWidth && "flex-1",
               active
                 ? indicator.ready
                   ? "border-transparent bg-transparent text-[var(--text-primary)]"
-                  : "border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text-primary)]"
+                  : "border-[var(--border-active)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
                 : "border-transparent bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
               item.disabled && "cursor-not-allowed opacity-45",
             )}
@@ -146,10 +146,10 @@ export function SegmentedTabs<T extends string = string>({
             {item.badge !== undefined && item.badge !== null ? (
               <span
                 className={cn(
-                  "rounded-[2px] px-1 py-px font-mono text-[10px] tabular-nums transition-colors duration-[150ms]",
+                  "financial-number rounded-[2px] px-1 py-px text-[10px] font-medium transition-colors duration-[var(--motion-micro)]",
                   active
-                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                    : "bg-[var(--bg-panel)]/60 text-[var(--text-muted)]",
+                    ? "bg-[var(--bg-toolbar)] text-[var(--text-primary)]"
+                    : "bg-[var(--bg-surface)]/60 text-[var(--text-secondary)]",
                 )}
               >
                 {item.badge}

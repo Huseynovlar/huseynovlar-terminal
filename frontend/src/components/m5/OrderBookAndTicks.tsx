@@ -691,7 +691,7 @@ export function OrderBookAndTicks({
                 </div>
                 {buyPressurePct !== null ? (
                   <div className="flex h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bear-bg)]">
-                    <div className="bg-[var(--bull)] transition-all duration-150" style={{ width: `${buyPressurePct}%` }} />
+                    <div className="bg-[var(--color-profit)] transition-[width] duration-[var(--motion-fast)]" style={{ width: `${buyPressurePct}%` }} />
                   </div>
                 ) : (
                   <div className="rounded-[2px] bg-[var(--bg-elevated)] px-2 py-0.5 text-center font-mono text-[10px] text-[var(--text-muted)]">

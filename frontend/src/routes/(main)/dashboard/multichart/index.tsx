@@ -640,22 +640,23 @@ function MultiChartCockpitPage() {
   return (
     <div
       data-content-padding="false"
-      className="flex h-[calc(100vh-52px)] min-h-[540px] w-full flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+      data-layout-kind="multipane"
+      className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[var(--bg-workspace)] text-[var(--text-primary)]"
     >
-      {/* 40px Top Control Bar */}
-      <div className="flex h-[40px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5">
+      {/* 40px Top Control Bar (v1.3: 32px Compact controls) */}
+      <div className="flex h-[var(--page-toolbar-height)] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-toolbar)] px-2.5">
         <div className="flex items-center gap-2">
           {/* Layout Picker (1x1..4x2) */}
-          <div className="flex items-center gap-0.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+          <div className="flex h-[var(--control-sm)] items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-control)] p-0.5">
             {LAYOUTS.map((l) => (
               <button
                 key={l.id}
                 type="button"
                 onClick={() => handleLayoutChange(l.id)}
-                className={`rounded-[2px] px-2 py-0.5 font-mono text-[10.5px] font-semibold transition-colors ${
+                className={`h-full rounded-[3px] px-2 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ${
                   layout === l.id
-                    ? "bg-[var(--accent-blue)] text-white"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--color-primary)] text-[var(--text-on-primary)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {l.label}
@@ -679,13 +680,13 @@ function MultiChartCockpitPage() {
                   key={item.key}
                   type="button"
                   onClick={item.toggle}
-                  className={`flex h-7 items-center gap-1 rounded-[4px] border px-2 text-[10.5px] font-medium transition-colors ${
+                  className={`flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ${
                     item.active
-                      ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 text-[var(--text-primary)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "border-[var(--color-primary)] bg-[var(--bg-selected)] text-[var(--text-primary)]"
+                      : "border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   }`}
                 >
-                  <Icon className="size-3" />
+                  <Icon className="size-3.5" />
                   <span>{item.label}</span>
                 </button>
               );
@@ -695,21 +696,32 @@ function MultiChartCockpitPage() {
 
         {/* Presets Manager & Bar Replay */}
         <div className="flex items-center gap-1.5">
+          {maximizedCellId ? (
+            <button
+              type="button"
+              onClick={() => setMaximizedCellId(null)}
+              className="flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[12px] font-medium text-[var(--text-on-primary)]"
+              title="Восстановить раскладку (Esc)"
+            >
+              <span>Выйти из Focus</span>
+            </button>
+          ) : null}
+
           <div className="w-52">
             <DropSelect
               value={selectedPresetId}
               onValueChange={handleApplyPreset}
               options={presets.map((p) => ({ value: p.id, label: p.label }))}
-              placeholder="Пресеты раскладок..."
-              className="h-7 text-[11px]"
+              placeholder="Раскладки..."
+              className="h-[var(--control-sm)] text-[12px]"
             />
           </div>
 
           <button
             type="button"
             onClick={() => setPresetModalOpen(true)}
-            title="Управление пресетами раскладок (Переименовать / Обновить / Удалить)"
-            className="flex h-7 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            title="Управление пресетами раскладок"
+            className="flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <FolderCog className="size-3.5" />
             <span className="hidden sm:inline">Раскладки</span>
@@ -718,10 +730,10 @@ function MultiChartCockpitPage() {
           <button
             type="button"
             onClick={handleToggleReplay}
-            className={`flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-semibold transition-colors ${
+            className={`flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-[12px] font-medium transition-colors duration-[var(--motion-micro)] ${
               replayActive
-                ? "border-[var(--accent-amber)] bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-amber)]"
+                ? "border-[var(--color-warning)] bg-[var(--bg-selected)] text-[var(--color-warning)]"
+                : "border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--color-warning)]"
             }`}
           >
             <History className="size-3.5" />
@@ -730,7 +742,7 @@ function MultiChartCockpitPage() {
         </div>
       </div>
 
-      {/* Zero-Scroll Chart Grid (100vh) */}
+      {/* Zero-Scroll Chart Grid (Full Viewport Stretch) */}
       <div
         className={`grid min-h-0 flex-1 gap-1 p-1 ${
           maximizedCellId ? "grid-cols-1 grid-rows-1" : currentLayoutDef.gridClass

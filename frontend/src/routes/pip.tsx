@@ -307,12 +307,12 @@ function PipMiniWindowPage() {
 
       <div className="flex flex-1 flex-col justify-between gap-2 p-2.5">
         <div
-          className={`flex items-baseline justify-between rounded-[4px] border border-[var(--border-subtle)] px-2.5 py-1.5 transition-all duration-200 ease-[var(--ease-apple-out)] ${
+          className={`flex items-baseline justify-between rounded-[var(--radius-control)] border border-[var(--border-subtle)] px-2.5 py-1.5 transition-colors duration-[var(--motion-fast)] ${
             data.flash === "bull"
-              ? "ht-flash-bull border-[var(--bull)]/50 bg-[var(--bull-bg)]"
+              ? "ht-flash-bull border-[var(--color-profit)]/50 bg-[var(--color-profit-bg)]"
               : data.flash === "bear"
-                ? "ht-flash-bear border-[var(--bear)]/50 bg-[var(--bear-bg)]"
-                : "bg-[var(--bg-canvas)]"
+                ? "ht-flash-bear border-[var(--color-loss)]/50 bg-[var(--color-loss-bg)]"
+                : "bg-[var(--bg-workspace)]"
           }`}
         >
           <span className="font-mono text-[20px] font-semibold leading-none tracking-tight tabular-nums transition-colors duration-150">

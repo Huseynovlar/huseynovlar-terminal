@@ -1,30 +1,28 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-
 import { Lock } from "lucide-react";
 
 export const Route = createFileRoute("/(main)/unauthorized")({
-  component: page,
+  component: UnauthorizedPage,
 });
 
-function page() {
+function UnauthorizedPage() {
   return (
-    <div className="bg-background flex min-h-dvh flex-col items-center justify-center px-4 py-12 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-md text-center">
-        <Lock className="text-primary mx-auto size-12" />
-        <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">Unauthorized Access</h1>
-        <p className="text-muted-foreground mt-4">
-          You do not have permission to view the requested content. Please contact the site administrator if you believe
-          this is an error.
+    <main className="flex h-full min-h-dvh flex-col items-center justify-center bg-[var(--bg-workspace)] px-4 text-center text-[var(--text-primary)]">
+      <div className="w-full max-w-sm space-y-3 rounded-[var(--radius-panel)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5">
+        <Lock className="mx-auto size-6 text-[var(--color-warning)]" />
+        <h1 className="text-[16px] font-semibold text-[var(--text-primary)]">Нет доступа</h1>
+        <p className="text-[12px] text-[var(--text-secondary)]">
+          Недостаточно прав для просмотра раздела. Обратитесь к администратору.
         </p>
-        <div className="mt-6">
+        <div className="pt-1">
           <Link
-            to="/dashboard/default"
-            className="bg-primary text-primary-foreground hover:bg-primary/90 focus:ring-primary inline-flex items-center rounded-md px-4 py-2 text-sm font-medium shadow-xs transition-colors focus:ring-2 focus:ring-offset-2 focus:outline-hidden"
+            to="/dashboard"
+            className="inline-flex h-[var(--control-md)] items-center justify-center rounded-[var(--radius-control)] border border-[var(--color-primary)] bg-[var(--color-primary)] px-4 text-[13px] font-medium text-[var(--text-on-primary)] transition-colors duration-[var(--motion-micro)] hover:bg-[var(--color-primary-hover)]"
           >
-            Go to Homepage
+            На главную
           </Link>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

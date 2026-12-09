@@ -298,7 +298,7 @@ export function ExternalBrokerAccountsSection() {
             resetForm();
             setConnectOpen(true);
           }}
-          className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-[11px] font-medium text-white hover:opacity-90 active:scale-[0.985]"
+          className="inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[12px] font-medium text-[var(--text-on-primary)] transition-colors duration-[var(--motion-micro)] hover:bg-[var(--color-primary-hover)]"
         >
           <Plus className="size-3.5" />
           Подключить внешний счёт

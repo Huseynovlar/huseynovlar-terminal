@@ -289,7 +289,6 @@ function SettingsHubPage() {
   return (
     <TerminalPageShell
       title="Настройки"
-      subtitle="Единый хаб управления профилем, звуковой системой SoundEngine, AI-адаптером, API-ключами и Telegram Docker-сетью"
       badge="5 разделов"
     >
       <div className="space-y-3">

@@ -436,9 +436,9 @@ function HomeCommandCenterPage() {
   }, [setWsTelemetry]);
 
   return (
-    <div className="flex min-h-[calc(100vh-52px)] flex-col gap-2 bg-[var(--bg-canvas)] font-sans text-[var(--text-primary)]">
+    <div className="flex min-h-0 flex-1 flex-col gap-[var(--panel-gap)] bg-[var(--bg-workspace)] font-sans text-[var(--text-primary)]">
       {errorMsg && (
-        <div className="rounded-[4px] border border-[var(--bear)]/40 bg-[var(--bear)]/10 px-3 py-1.5 text-[11px] text-[var(--bear)]">
+        <div className="rounded-[var(--radius-panel)] border border-[var(--color-loss)]/40 bg-[var(--color-loss-bg)] px-3 py-1.5 text-[12px] text-[var(--color-loss)]">
           {errorMsg}
         </div>
       )}

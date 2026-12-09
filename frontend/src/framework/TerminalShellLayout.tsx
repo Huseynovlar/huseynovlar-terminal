@@ -639,9 +639,9 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                   variant={keepAwake ? "secondary" : "ghost"}
                   size="sm"
                   onClick={() => void handleToggleAwake(!keepAwake)}
-                  title="Не гасить экран (Keep-Awake · Cmd/Ctrl+Shift+A)"
-                  className={`h-8 gap-1 rounded-[4px] px-2 font-mono text-[10px] font-semibold ${
-                    keepAwake ? "border border-[var(--accent-amber)]/40 bg-[var(--bg-elevated)] text-[var(--accent-amber)]" : ""
+                  title="Не гасить экран (Cmd/Ctrl+Shift+A)"
+                  className={`h-[var(--control-sm)] gap-1 rounded-[var(--radius-control)] px-2 text-[12px] font-medium ${
+                    keepAwake ? "border border-[var(--color-warning)]/40 bg-[var(--bg-toolbar)] text-[var(--color-warning)]" : ""
                   }`}
                 >
                   <Sun className="size-3.5" />
@@ -650,7 +650,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-8 gap-1 rounded-[4px] px-2 font-mono text-[11px] font-semibold"
+                  className="h-[var(--control-sm)] gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium"
                   onClick={() =>
                     useTerminalStore.getState().openAiDrawer(
                       {
@@ -660,16 +660,16 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
                       "chat",
                     )
                   }
-                  title="AI Сводка текущей страницы (/ws/ai)"
+                  title="AI Сводка текущей страницы"
                 >
-                  <Bot className="size-3.5 text-[var(--accent-blue)]" />
+                  <Bot className="size-3.5 text-[var(--text-secondary)]" />
                   <span className="hidden md:inline">AI Сводка</span>
                 </Button>
                 <Button
                   type="button"
                   variant={dockOpen ? "secondary" : "ghost"}
                   size="sm"
-                  className="h-8 rounded-[4px] px-2 text-[11px]"
+                  className="h-[var(--control-sm)] rounded-[var(--radius-control)] px-2 text-[12px]"
                   onClick={() => setDockOpen(!dockOpen)}
                   title="Правый док (Watchlist и Алерты)"
                 >
@@ -682,7 +682,7 @@ export function TerminalShellLayout({ loaderData }: { loaderData: TerminalShellL
             </div>
           </header>
           <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-            <div className="pro-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-[var(--page-padding)] has-data-[content-padding=false]:overflow-hidden has-data-[content-padding=false]:p-0">
+            <div className="pro-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-[var(--page-padding)] has-data-[content-padding=false]:overflow-hidden has-data-[content-padding=false]:p-0 has-data-[layout-kind]:overflow-hidden">
               <Suspense
                 fallback={
                   <div className="space-y-3 p-1">

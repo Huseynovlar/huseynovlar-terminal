@@ -319,7 +319,7 @@ export function SquarifiedTreemap({ fullPage = true }: { fullPage?: boolean }) {
                               key={`${sec.sector}-${it.ticker}`}
                               type="button"
                               onClick={() => setSelectedItem({ ...it, sectorName: sec.sector })}
-                              className={`absolute flex flex-col items-center justify-center overflow-hidden border p-1 text-center transition-all ${treemapTileClass(it.change_pct)}`}
+                              className={`absolute flex flex-col items-center justify-center overflow-hidden border p-1 text-center transition-colors duration-[var(--motion-micro)] ${treemapTileClass(it.change_pct)}`}
                               style={{
                                 left: `${tile.x}%`,
                                 top: `${tile.y}%`,

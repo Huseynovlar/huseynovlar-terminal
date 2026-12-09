@@ -661,7 +661,7 @@ function AccountsAndBrokersPage() {
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-[var(--panel-gap)]">
       <PageHeader
         title="Счета и Брокеры"
         actions={
@@ -669,20 +669,22 @@ function AccountsAndBrokersPage() {
             <EnvModeSwitcher />
             <button
               type="button"
+              data-no-press="true"
               onClick={() => {
                 setEditingBroker(null);
                 setBrokerForm({ name: "", short_tag: "", color: "#3B82F6", notes: "" });
                 setBrokersModalOpen(true);
               }}
-              className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] active:scale-[0.985]"
+              className="inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors duration-[var(--motion-micro)] hover:border-[var(--border-active)] hover:bg-[var(--bg-hover)]"
             >
-              <Building2 className="size-3.5 text-[var(--accent-blue)]" />
+              <Building2 className="size-3.5 text-[var(--color-primary)]" />
               Брокеры ({brokers.length})
             </button>
             <button
               type="button"
+              data-no-press="true"
               onClick={openCreateAccount}
-              className="inline-flex h-7 items-center gap-1.5 rounded-[4px] bg-[var(--accent-blue)] px-2.5 text-xs font-medium text-white hover:opacity-90 active:scale-[0.985]"
+              className="inline-flex h-[var(--control-sm)] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 text-[12px] font-medium text-[var(--text-on-primary)] transition-colors duration-[var(--motion-micro)] hover:bg-[var(--color-primary-hover)]"
             >
               <Plus className="size-3.5" />
               Добавить счёт

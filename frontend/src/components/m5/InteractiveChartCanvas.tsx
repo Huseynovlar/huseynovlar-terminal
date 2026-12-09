@@ -808,10 +808,10 @@ export function InteractiveChartCanvas({
           {displayPrice !== null ? (
             <span className="inline-flex items-center gap-1.5 font-mono text-sm font-bold tabular-nums">
               <span
-                className={`size-2 rounded-full ${
-                  livePrice !== null ? "animate-pulse bg-emerald-500" : "bg-primary/70"
+                className={`size-1.5 rounded-full ${
+                  livePrice !== null ? "bg-[var(--color-profit)]" : "bg-[var(--color-primary)]"
                 }`}
-                title="Поток в реальном времени (WebSocket)"
+                title="LIVE"
               />
               {displayPrice.toLocaleString("en-US", { maximumFractionDigits: 5 })}
             </span>

@@ -307,7 +307,7 @@ export function MapSkeleton({ className }: { className?: string }) {
             ))}
           </div>
 
-          <div className="relative z-10 flex h-[84%] w-[92%] max-w-[1180px] items-center justify-center animate-pulse">
+          <div className="relative z-10 flex h-[84%] w-[92%] max-w-[1180px] items-center justify-center opacity-85">
             <svg viewBox="0 0 1000 480" className="h-full w-full" preserveAspectRatio="xMidYMid meet">
               <g
                 fill="var(--skeleton-base)"

@@ -88,7 +88,7 @@ html.ht-theme-transition [data-ds-surface="true"] {
 @keyframes ht-tab-panel-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 8px, 0);
+    transform: translate3d(0, var(--motion-distance-xs), 0);
   }
   to {
     opacity: 1;
@@ -97,7 +97,7 @@ html.ht-theme-transition [data-ds-surface="true"] {
 }
 
 .ht-tab-panel-enter {
-  animation: ht-tab-panel-in 220ms var(--ease-pro) both;
+  animation: ht-tab-panel-in var(--motion-fast) var(--ease-enter) both;
 }
 
 @keyframes ht-chart-reveal {
@@ -110,7 +110,7 @@ html.ht-theme-transition [data-ds-surface="true"] {
 }
 
 .ht-chart-reveal {
-  animation: ht-chart-reveal 220ms var(--ease-pro) both;
+  animation: ht-chart-reveal var(--motion-fast) var(--ease-enter) both;
 }
 
 /* Smooth Apple-style progress bars, weights, Long/Short & telemetry meters */

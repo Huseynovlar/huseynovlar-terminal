@@ -377,10 +377,13 @@ function ConsolePage() {
   }, [feed]);
 
   return (
-    <div className="flex h-[calc(100vh-56px)] flex-col gap-2">
+    <div
+      data-layout-kind="fixed"
+      className="flex h-full min-h-0 flex-1 flex-col gap-[var(--panel-gap)] overflow-hidden"
+    >
       <PageHeader
         title="Командная консоль"
-        badge="Interactive REPL · Макросы · Tab автодополнение"
+        badge="REPL"
         aiEntityLabel="Командная консоль (REPL)"
         actions={
           <div className="flex items-center gap-1.5">
@@ -388,12 +391,12 @@ function ConsolePage() {
               value={search.env}
               onChange={(env) => void navigate({ to: "/console", search: { ...search, env }, replace: true })}
             />
-            <label className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-secondary)]">
+            <label className="inline-flex h-[var(--control-sm)] cursor-pointer items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-secondary)]">
               <input
                 type="checkbox"
                 checked={clearBeforeRun}
                 onChange={(e) => setClearBeforeRun(e.target.checked)}
-                className="size-3.5 accent-[var(--accent-blue)]"
+                className="size-3.5 accent-[var(--color-primary)]"
               />
               <span>Очищать вывод</span>
             </label>

@@ -2661,14 +2661,12 @@ export function KLineChartPro({
                     <path
                       d="M0,130 C50,120 90,95 140,105 C190,115 230,70 290,78 C350,86 390,48 450,58 C510,68 555,40 600,46 L600,180 L0,180 Z"
                       fill="url(#htChartSkelGrad)"
-                      className="animate-pulse"
                     />
                     <path
                       d="M0,130 C50,120 90,95 140,105 C190,115 230,70 290,78 C350,86 390,48 450,58 C510,68 555,40 600,46"
                       fill="none"
-                      stroke="var(--border-strong)"
+                      stroke="var(--border-default)"
                       strokeWidth="1.5"
-                      className="animate-pulse"
                     />
                   </svg>
                 </div>
