@@ -1,6 +1,7 @@
 """One durable event stream per private worker database; replaceable snapshots bypass this queue."""
 
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -19,8 +20,10 @@ class Spool:
             )
             db.execute(
                 "CREATE TABLE IF NOT EXISTS pending (seq INTEGER PRIMARY KEY, event_id TEXT UNIQUE, "
-                "payload BLOB NOT NULL)"
+                "payload BLOB NOT NULL, queued_at_ms INTEGER)"
             )
+            if "queued_at_ms" not in {row[1] for row in db.execute("PRAGMA table_info(pending)")}:
+                db.execute("ALTER TABLE pending ADD COLUMN queued_at_ms INTEGER")
             db.execute("INSERT OR IGNORE INTO stream VALUES (1, ?, ?, 0, 0)", self.owner)
             if db.execute("SELECT connection_id, epoch FROM stream").fetchone() != self.owner:
                 raise ValueError("Spool ownership mismatch")
@@ -66,7 +69,7 @@ class Spool:
                     raise ValueError("Event identity conflict")
                 return prior[0]
             seq = db.execute("SELECT last_seq+1 FROM stream").fetchone()[0]
-            db.execute("INSERT INTO pending VALUES (?, ?, ?)", (seq, event_id, payload))
+            db.execute("INSERT INTO pending VALUES (?, ?, ?, ?)", (seq, event_id, payload, time.time_ns() // 1000000))
             db.execute("UPDATE stream SET last_seq=?", (seq,))
             return seq
 
@@ -79,14 +82,22 @@ class Spool:
             current = db.execute("SELECT connection_id, epoch FROM stream").fetchone()
             if current != self.owner:
                 raise ValueError("Spool ownership mismatch")
-            rows = db.execute("SELECT event_id, payload FROM pending ORDER BY seq").fetchall()
+            rows = db.execute("SELECT event_id, payload, queued_at_ms FROM pending ORDER BY seq").fetchall()
             db.execute("DELETE FROM pending")
             db.executemany(
-                "INSERT INTO pending (seq, event_id, payload) VALUES (?, ?, ?)",
-                [(number, event_id, payload) for number, (event_id, payload) in enumerate(rows, 1)],
+                "INSERT INTO pending (seq, event_id, payload, queued_at_ms) VALUES (?, ?, ?, ?)",
+                [(number, *row) for number, row in enumerate(rows, 1)],
             )
             db.execute("UPDATE stream SET epoch=?, acknowledged=0, last_seq=?", (epoch, len(rows)))
         self.owner = (self.owner[0], epoch)
+
+    def metrics(self):
+        with closing(self._open()) as db:
+            depth, known, oldest = db.execute(
+                "SELECT COUNT(*), COUNT(queued_at_ms), MIN(queued_at_ms) FROM pending"
+            ).fetchone()
+        age = max(0, time.time_ns() // 1000000 - oldest) if oldest is not None and known == depth else None
+        return {"queue_depth": depth, "oldest_unacked_ms": age, "spool_bytes": self.path.stat().st_size}
 
     def pending(self, limit: int = 100):
         if not 1 <= limit <= 1000:
