@@ -81,3 +81,5 @@
 - **Deleted (0 consumers anywhere):** `--bg-input`, `--bull-bg`, `--bear-bg`, `--dur-press`, `--dur-fast`, `--dur-normal`, `--dur-drawer`, `--dur-exit`, `--dur-flash`.
 - **Feature Code Consumers:** **0** remaining across all routes, framework, and feature components (enforced by `stage3-audit-and-governance.test.ts`).
 - **Shadcn `components/ui/` Compatibility Bridge Only (forbidden in feature code):** `--bg-canvas`, `--bg-panel`, `--bg-elevated`, `--border-strong`, `--text-muted`, `--bull`, `--bear`, `--accent-amber`, `--accent-blue`, `--ease-pro` remain mapped in `tokens.css` solely for untouched shadcn wrappers in `frontend/src/components/ui/`.
+
+- **AssetWorkspaceBar (Stage 5.2):** `AssetWorkspaceBar` (`accounts`, `robots`, `selectedAccountId`, `onSelectAll`, `onSelectAccount`, `onOpenHud`, `panels`, `onTogglePanel`, `focusedPanelId`, `onFocus`, `onExitFocus`) — 40px unified Asset Terminal row. `WorkspaceToolbar` is no longer rendered on Asset Terminal (kept for other pages). `AssetIntelligencePanel` additionally takes `lastTickAt`, `lastTickTimeMs`, `feedHealth`, `timeframe`, is `React.memo`, and shows LIVE/STALE/SNAPSHOT in the header meta.

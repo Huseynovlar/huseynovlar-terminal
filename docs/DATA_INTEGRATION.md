@@ -68,3 +68,16 @@ All REST endpoints are mounted under `/api/v1/` (default JSON encoder: `Terminal
    - Cent accounts (`USC`) are normalized by backend (`÷ 100 → USD`) for portfolio totals; always display explicit currency (`USD`, `USC`, `EUR`) and UTC boundaries for `Today P&L (UTC)`.
 4. **No Duplicate Subscriptions:**
    - Always subscribe via `useLiveEvents` / `liveEventBus.subscribeTypes` / `subscribeSelector` and return the cleanup function from `useEffect` (verified by `opt4-event-bus.test.ts`).
+
+## Asset Intelligence update architecture (Stage 5.2)
+| Block | Source | Cadence |
+|---|---|---|
+| Market Snapshot | shared market stream tick (1 Hz throttle) + `bundle.market_stats` | live / chart bundle |
+| Волатильность (ATR, range, spread) | bars folded with live tick (`mergeTickIntoBars`), `market_stats.spread_bps` | live (derived) |
+| Технический анализ (VWAP, M5–D1 MTF) | VWAP derived from bars; MTF `/charts/mtf-confluence` | VWAP live; MTF 60 s visible-only + resync |
+| Ключевые уровни / EA | `zones` live-socket event → `hub.robots[].live_state_json.zones`, `mt5Zones` | event-driven |
+| Торговый робот (mode, conditions, heartbeat) | robot live-socket events / `hub` | event-driven |
+| Экспозиция | `hub.open_positions` filtered by selected account | event-driven (+ `entity.changed` silent reload) |
+| Ближайшие события, Спецификация | bootstrap REST (`calendar`, ticker meta) | static / on load |
+
+Rules: no dedicated WSS; one `useMarketStream` per Asset Terminal (asserted by test); no REST per tick; symbol/account switch resets context; reconnect → `ht:ws-resync`; disconnect → last values `STALE`, never zero-filled; don't mark LIVE where the source is periodic. Helpers: `src/framework/asset-intelligence-live.ts`. Tests: `stage5_2-asset-intelligence-live.test.ts`.

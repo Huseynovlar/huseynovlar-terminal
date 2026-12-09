@@ -78,3 +78,5 @@ Authoritative registry of all production routes, secondary Tauri windows, error/
 | **Preferences, Hotkeys & Setup** | `/dashboard/preferences`, `/hotkeys`, `/setup` | `frontend/src/routes/(main)/dashboard/` | Authenticated / Operator |
 | **Wiki & News Sources** | `/dashboard/wiki/*`, `/dashboard/news/sources/*`, `/dashboard/news/$newsId` | `frontend/src/routes/(main)/dashboard/wiki/`, `news/` | Authenticated / Operator |
 | **Hubs & Misc Redirects** | `/dashboard/hubs/*`, `/calendar/$eventId`, `/tickers/$symbol`, `/explorer`, `/chat`, `/crypto`, `/finance`, `/academy`, `/default`, `/$` | `frontend/src/routes/(main)/dashboard/` | Authenticated |
+
+- **Asset Terminal (`/dashboard/tickers/$symbol`, `/dashboard/hubs/$code`) — Stage 5.2:** Asset Header (`⋮`: MultiChart handoff, presets, reset) → `AssetWorkspaceBar` → Asset Intelligence | Chart Toolbar + `KLineChartPro` | DOM/Tick Tape → Bottom Dock. No standalone `WorkspaceToolbar`; MTF lives in Asset Intelligence «Технический анализ».

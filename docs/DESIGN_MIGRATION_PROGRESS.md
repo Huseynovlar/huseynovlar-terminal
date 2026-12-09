@@ -48,3 +48,6 @@
 ## Stage 5.2 — Asset Terminal workspace polish (partial)
 - Done: standalone `WorkspaceToolbar` removed from Asset Terminal; new `AssetWorkspaceBar` (40px: accounts + HUD left, panel toggles + Focus right); layout actions (MultiChart handoff with symbol+TF, presets select/save/delete, reset) moved into the Asset Header `⋮` Portal dropdown; MTF strip removed from the account row (equivalent data already in Asset Intelligence «Технический анализ»). `WorkspaceToolbar` kept for other pages.
 - NOT done / BLOCKED: §12 Asset Intelligence live-WSS audit and tests, DATA_INTEGRATION/Master Guide architecture notes, runtime Light/Dark & resize checks, Chart Toolbar audit, Tauri checks.
+
+### Stage 5.2 — completion update
+Implemented in addition to the earlier partial entry: live architecture for Asset Intelligence (`asset-intelligence-live.ts`, 1 Hz throttle, tick→forming-candle fold, STALE/LIVE badge, 60 s visible-only MTF refresh, context resets incl. previously missed `latestBars` reset on symbol change), delete-button guard via `builtIn`, tests `stage5_2-*.test.ts` (workspace persistence/Focus/Default protection, live updates, bar). Browser runtime audit (Light/Dark, resize, Chart Toolbar overflow) NOT performed by owner request (no local runs): BLOCKED. Tauri: BLOCKED.

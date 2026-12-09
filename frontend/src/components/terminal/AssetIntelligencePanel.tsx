@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { ChevronDown, ChevronRight } from "lucide-react";
 
+import { mergeTickIntoBars, resolveIntelligenceFreshness, timeframeToMs } from "@/framework/asset-intelligence-live";
 import { TerminalSkeleton } from "@/components/core";
 import { MISSING_VALUE, PanelHeader } from "@/design-system";
 import type { ChartBundleResponse, ChartMarketStats, Mt5ZoneLevels } from "@/components/terminal/KLineChartPro";
@@ -55,6 +56,13 @@ export interface AssetIntelligencePanelProps {
   mode: "portfolio" | "market";
   loading: boolean;
   livePrice: number | null;
+  /** Arrival time (epoch ms) of the last throttled live tick; null before the first tick. */
+  lastTickAt?: number | null;
+  /** Exchange/source timestamp of that tick (epoch ms), used to fold into the forming candle. */
+  lastTickTimeMs?: number | null;
+  feedHealth?: "connecting" | "live" | "reconnecting" | "stale";
+  timeframe?: string | null;
+  accountId?: string;
   marketStats: ChartMarketStats | null;
   bars: ChartBundleResponse["bars"] | null;
   mtfConfluence: AssetIntelligenceMtf | null;
@@ -341,13 +349,17 @@ function AssetIntelligenceSkeleton() {
  * Replaces duplicate Watchlist on Asset Terminal with real-data analytical blocks
  * for the currently inspected instrument.
  */
-export function AssetIntelligencePanel({
+function AssetIntelligencePanelImpl({
   symbol,
   mode,
   loading,
   livePrice,
+  lastTickAt = null,
+  lastTickTimeMs = null,
+  feedHealth = "connecting",
+  timeframe = null,
   marketStats,
-  bars,
+  bars: rawBars,
   mtfConfluence,
   mt5Zones,
   robots,
@@ -373,6 +385,24 @@ export function AssetIntelligencePanel({
     });
   }, []);
 
+  // Fold the live tick into the forming candle so ATR / VWAP / range update without REST polling.
+  const bars = React.useMemo(
+    () => mergeTickIntoBars(rawBars, livePrice, lastTickTimeMs, timeframeToMs(timeframe)) as ChartBundleResponse["bars"] | null,
+    [rawBars, livePrice, lastTickTimeMs, timeframe],
+  );
+  // Age the LIVE badge on a quiet stream (no ticks => no props change): 5s clock, only while a tick exists.
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (lastTickAt === null) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 5_000);
+    return () => window.clearInterval(id);
+  }, [lastTickAt]);
+  const freshness = resolveIntelligenceFreshness({
+    nowMs: Math.max(nowMs, lastTickAt ?? 0),
+    feedHealth,
+    lastTickAt,
+    hasValue: livePrice !== null || Boolean(rawBars && rawBars.length > 0),
+  });
   const derived = React.useMemo(() => computeBarDerivedMetrics(bars), [bars]);
 
   const refPrice = livePrice ?? marketStats?.price ?? (bars && bars.length > 0 ? bars[bars.length - 1]!.close : null);
@@ -448,7 +478,7 @@ export function AssetIntelligencePanel({
     >
       <PanelHeader
         title="Asset Intelligence"
-        meta={spec.assetClass || symbol}
+        meta={`${spec.assetClass || symbol} · ${freshness}`}
         focused={focused}
         onToggleFocus={onToggleFocus}
         onClose={onClose}
@@ -740,3 +770,6 @@ export function AssetIntelligencePanel({
     </div>
   );
 }
+
+/** Memoized: re-renders only when data props change (1 Hz live tick at most), not on parent layout updates. */
+export const AssetIntelligencePanel = React.memo(AssetIntelligencePanelImpl);

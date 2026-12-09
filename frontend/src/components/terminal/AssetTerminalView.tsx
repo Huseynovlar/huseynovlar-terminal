@@ -35,6 +35,10 @@ import {
 import type { WorkspaceFocusTarget } from "@/framework/templates/TerminalWorkspaceShell";
 
 import { formatSignedUsd, formatUsd } from "@/components/m5/chart-indicators";
+import {
+  createTickThrottle,
+  INTELLIGENCE_MTF_REFRESH_MS,
+} from "@/framework/asset-intelligence-live";
 import { AssetWorkspaceBar } from "@/components/terminal/AssetWorkspaceBar";
 import { AssetIntelligencePanel } from "@/components/terminal/AssetIntelligencePanel";
 import {
@@ -558,6 +562,13 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     return selNorm;
   }, [selectedProvider, marketStats?.provider]);
 
+  // Asset Intelligence live tick: single shared marketWsHub subscription (useMarketStream), throttled to 1 Hz for React.
+  const [liveTick, setLiveTick] = useState<{ price: number; tsMs: number; arrivedAt: number } | null>(null);
+  const tickThrottle = useMemo(() => createTickThrottle<{ price: number; tsMs: number; arrivedAt: number }>(setLiveTick), []);
+  useEffect(() => {
+    return () => tickThrottle.cancel();
+  }, [tickThrottle]);
+
   const { health: feedHealth, provider: feedProvider, latencyMs: feedLatencyMs } = useMarketStream({
     symbol: canonSym,
     provider: effectiveStreamProvider,
@@ -568,6 +579,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       }
       const nextP = tk.price > 0 ? tk.price : tk.bid;
       if (nextP > 0) {
+        tickThrottle.push({ price: nextP, tsMs: tk.source_time_utc_ms ?? tk.ts_ms ?? Date.now(), arrivedAt: Date.now() });
         const prev = prevPriceRef.current;
         prevPriceRef.current = nextP;
         livePriceRef.current = nextP;
@@ -872,6 +884,9 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
     setMarketStats(null);
     setDerivativesData(null);
     setMtfConfluence(null);
+    setLatestBars(null);
+    tickThrottle.cancel();
+    setLiveTick(null);
     setBootstrapBars(null);
     setBootstrapProviders(null);
     setBootstrapTicks(null);
@@ -886,6 +901,26 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
       metaAbortRef.current?.abort();
     };
   }, [loadData, mode]);
+
+  // MTF is a periodic analytic (bar-close cadence), not tick-driven: refresh at 60s, only while visible.
+  useEffect(() => {
+    const controller = new AbortController();
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      apiRequest<{
+        overall: string;
+        timeframes: Array<{ timeframe: string; bias: string; rsi: number; adx: number; ema_trend: string; supertrend: string }>;
+      }>(`/charts/mtf-confluence/${encodeURIComponent(canonSym)}`, { signal: controller.signal })
+        .then((res) => {
+          if (!controller.signal.aborted && res && Array.isArray(res.timeframes)) setMtfConfluence(res);
+        })
+        .catch(() => {});
+    }, INTELLIGENCE_MTF_REFRESH_MS);
+    return () => {
+      window.clearInterval(id);
+      controller.abort();
+    };
+  }, [canonSym]);
 
   useEffect(() => {
     const resync = () => { void loadData({ silent: true }); };
@@ -1727,7 +1762,12 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
           symbol={displayCode}
           mode={effectiveMode}
           loading={loadingMeta && bootstrapLoading}
-          livePrice={displayPrice}
+          livePrice={liveTick?.price ?? marketStats?.price ?? null}
+          lastTickAt={liveTick?.arrivedAt ?? null}
+          lastTickTimeMs={liveTick?.tsMs ?? null}
+          feedHealth={feedHealth}
+          timeframe={chartTimeframe}
+          accountId={selectedAccountId}
           marketStats={marketStats}
           bars={effectiveBars}
           mtfConfluence={mtfConfluence}
@@ -1999,7 +2039,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                   >
                     <span className="truncate">{preset.name}</span>
                   </button>
-                  {preset.id !== "default" ? (
+                  {!preset.builtIn ? (
                     <IconButton
                       size="xs"
                       variant="ghost"
