@@ -264,11 +264,12 @@ tar -xOzf "$release_bundle" ./docker-compose.yml | cmp - deploy/docker-compose.y
 2. До запуска production job сохраните артефакт `release-bundle-<tag>` и выполните `sha256sum -c release.tgz.sha256` в каталоге артефакта. На Docker-хосте проверьте кандидат из этого же bundle без изменения сервисов. `staged_release` должен указывать на каталог с проверенными `SHA256SUMS`, `release-manifest.json`, `docker-compose.yml` и `deploy.sh`.
 
    ```bash
-   bash "$staged_release/deploy.sh" --check-proxy-networks "$staged_release/docker-compose.yml"
+   sudo env IMAGE_TAG="$backend_image_tag" \
+     bash "$staged_release/deploy.sh" --check-proxy-networks "$staged_release/docker-compose.yml"
    sudo caddy validate --config "$candidate_caddyfile" --adapter caddyfile
    ```
 
-   Проверьте Caddy с теми же imports, модулями и окружением, с которыми он запущен как сервис. Preflight использует production `.env` и override, проверяет Docker IPAM-диапазоны и IPv4-маршруты хоста. Повторное применение допускает совпадение с одноимённым bridge этого же Compose-проекта при совпадающей конфигурации. При конфликте или ошибке инвентаризации остановите rollout.
+   Для ручной проверки `backend_image_tag` — тег нового Backend из manifest или текущий тег Backend, если его образ переиспользуется. Установленный SSH entrypoint вычисляет и передаёт все теги образов автоматически. Проверьте Caddy с теми же imports, модулями и окружением, с которыми он запущен как сервис. Preflight использует production `.env` и override, проверяет Docker IPAM-диапазоны и IPv4-маршруты хоста. Повторное применение допускает совпадение с одноимённым bridge этого же Compose-проекта при совпадающей конфигурации. При конфликте или ошибке инвентаризации остановите rollout.
 3. Перед первым применением релиза администратор устанавливает проверенный `deploy.sh` через штатный `huseynovlar-install-deploy-script --from-file … --expected-sha256 …`, сверив хеш с доверенным checkout release SHA. Действующий SSH entrypoint запускает установленный скрипт. Скрипт из bundle сам по себе только стадируется для будущего обновления. [Установка deploy entrypoint](../deploy/security/MAIN-HARDENING-RUNBOOK.md)
 4. После согласования примените проверенный Caddyfile и перезагрузите конфигурацию Caddy штатным `systemctl reload caddy`. Сверьте listener и ACL. Затем разрешите production job для этого артефакта. Workflow передаст `release.tgz` по stdin штатному deploy entrypoint с тегом релиза в SSH-команде. Установленный скрипт повторит preflight под deploy lock до загрузки образов и изменения Compose или сервисов. Одним релизом примените новый Compose и Frontend image. Backend может использовать текущий совместимый image при selective deploy. Обновлённый аргумент доверия Uvicorn задаёт Compose.
 5. Дождитесь успешного healthcheck и выполните проверки DNS, SSR, loopback и HTTPS из этого раздела. Проверьте, что Market Feeder продолжает работать, а Gateway slot сохраняет свою прежнюю сеть.

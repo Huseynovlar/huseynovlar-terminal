@@ -294,9 +294,6 @@ if [ -n "$COMMIT_EPOCH" ] && [ "$FORCE_DEPLOY" != "1" ] && [ -f "$BASE/current_c
   fi
 fi
 
-# Refuse conflicting networks under the deploy lock, before loading images or changing live state.
-check_proxy_networks "$TMP/docker-compose.yml"
-
 # ---------------------------------------------------------------------------
 # Helpers: systemctl / root-safe wrappers & private NetBird IP validation
 # ---------------------------------------------------------------------------
@@ -394,6 +391,15 @@ resolve_existing_image_tag() {
   return 0
 }
 
+with_compose_image_tags() {
+  local base_tag="$1" be_tag="$2" fe_tag="$3" ing_tag="$4"; shift 4
+  IMAGE_TAG="${be_tag:-$base_tag}" \
+  BACKEND_IMAGE_TAG="$be_tag" \
+  FRONTEND_IMAGE_TAG="$fe_tag" \
+  MARKET_INGEST_IMAGE_TAG="$ing_tag" \
+    "$@"
+}
+
 PREV="$(read_tag_file "$BASE/current_tag")"
 RAW_PREV_BACKEND_TAG="$(read_tag_file "$BASE/backend_tag")"
 RAW_PREV_FRONTEND_TAG="$(read_tag_file "$BASE/frontend_tag")"
@@ -406,10 +412,29 @@ PREV_FRONTEND_TAG="$(resolve_existing_image_tag "huseynovlar-terminal-frontend" 
 PREV_INGEST_TAG="$(resolve_existing_image_tag "huseynovlar-terminal-backend" "terminal-market-ingest" "$RAW_PREV_INGEST_TAG" "$PREV_BACKEND_TAG")"
 
 # ---------------------------------------------------------------------------
-# 1. Load selective Docker images (.tar.gz or .tar) & resolve component tags
+# 1. Resolve selective component tags and check candidate networks before loading images
 # ---------------------------------------------------------------------------
 BACKEND_TAG="$PREV_BACKEND_TAG"
 FRONTEND_TAG="$PREV_FRONTEND_TAG"
+if [ "$MANIFEST_BE_BUILT" = "1" ]; then
+  BACKEND_TAG="$TAG"
+fi
+if [ "$MANIFEST_FE_BUILT" = "1" ]; then
+  FRONTEND_TAG="$TAG"
+fi
+
+INGEST_TAG="$BACKEND_TAG"
+if [ -f "$TMP/market_ingest.sha256" ] && [ -f "$MARKET_INGEST_HASH_FILE" ] && [ -n "$PREV_INGEST_TAG" ]; then
+  if cmp -s "$TMP/market_ingest.sha256" "$MARKET_INGEST_HASH_FILE"; then
+    if docker image inspect "huseynovlar-terminal-backend:$PREV_INGEST_TAG" >/dev/null 2>&1; then
+      INGEST_TAG="$PREV_INGEST_TAG"
+      echo "INFO: market-ingest code unchanged; keeping terminal-market-ingest on $INGEST_TAG (zero feeder disconnect)."
+    fi
+  fi
+fi
+
+with_compose_image_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" \
+  check_proxy_networks "$TMP/docker-compose.yml"
 
 if [ "$MANIFEST_BE_BUILT" = "1" ]; then
   if [ -f "$TMP/backend.tar.gz" ]; then
@@ -422,7 +447,6 @@ if [ "$MANIFEST_BE_BUILT" = "1" ]; then
     echo "ERROR: Manifest requires backend image tar, but file is missing." >&2
     exit 1
   fi
-  BACKEND_TAG="$TAG"
   LOADED_BE_ID="$(docker image inspect "huseynovlar-terminal-backend:$BACKEND_TAG" --format='{{.Id}}')"
   if [ "$LOADED_BE_ID" != "$MANIFEST_BE_DIGEST" ]; then
     echo "ERROR: Loaded backend image digest ($LOADED_BE_ID) != manifest digest ($MANIFEST_BE_DIGEST)." >&2
@@ -443,7 +467,6 @@ if [ "$MANIFEST_FE_BUILT" = "1" ]; then
     echo "ERROR: Manifest requires frontend image tar, but file is missing." >&2
     exit 1
   fi
-  FRONTEND_TAG="$TAG"
   LOADED_FE_ID="$(docker image inspect "huseynovlar-terminal-frontend:$FRONTEND_TAG" --format='{{.Id}}')"
   if [ "$LOADED_FE_ID" != "$MANIFEST_FE_DIGEST" ]; then
     echo "ERROR: Loaded frontend image digest ($LOADED_FE_ID) != manifest digest ($MANIFEST_FE_DIGEST)." >&2
@@ -462,16 +485,6 @@ fi
   exit 1
 }
 
-INGEST_TAG="$BACKEND_TAG"
-if [ -f "$TMP/market_ingest.sha256" ] && [ -f "$MARKET_INGEST_HASH_FILE" ] && [ -n "$PREV_INGEST_TAG" ]; then
-  if cmp -s "$TMP/market_ingest.sha256" "$MARKET_INGEST_HASH_FILE"; then
-    if docker image inspect "huseynovlar-terminal-backend:$PREV_INGEST_TAG" >/dev/null 2>&1; then
-      INGEST_TAG="$PREV_INGEST_TAG"
-      echo "INFO: market-ingest code unchanged; keeping terminal-market-ingest on $INGEST_TAG (zero feeder disconnect)."
-    fi
-  fi
-fi
-
 [ -n "$INGEST_TAG" ] && docker image inspect "huseynovlar-terminal-backend:$INGEST_TAG" >/dev/null || {
   echo "ERROR: Market-ingest image huseynovlar-terminal-backend:$INGEST_TAG not found locally." >&2
   exit 1
@@ -483,10 +496,7 @@ dc_tags() {
   if [ -f "$BASE/docker-compose.override.yml" ]; then
     compose_files+=(-f "$BASE/docker-compose.override.yml")
   fi
-  IMAGE_TAG="${be_tag:-$base_tag}" \
-  BACKEND_IMAGE_TAG="$be_tag" \
-  FRONTEND_IMAGE_TAG="$fe_tag" \
-  MARKET_INGEST_IMAGE_TAG="$ing_tag" \
+  with_compose_image_tags "$base_tag" "$be_tag" "$fe_tag" "$ing_tag" \
     docker compose -p huseynovlar-terminal --env-file "$BASE/.env" \
     "${compose_files[@]}" "$@"
 }

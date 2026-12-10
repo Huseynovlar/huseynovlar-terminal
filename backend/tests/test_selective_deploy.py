@@ -31,6 +31,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_SH = REPO_ROOT / "deploy" / "scripts" / "deploy.sh"
 COMPOSE_YML = REPO_ROOT / "deploy" / "docker-compose.yml"
 WORKFLOW_YML = REPO_ROOT / ".github" / "workflows" / "deploy-production.yml"
+REQUIRED_IMAGE_TAG_OVERRIDE = """\
+services:
+  frontend:
+    labels:
+      release-image: "${IMAGE_TAG:?IMAGE_TAG required}"
+"""
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -46,7 +52,7 @@ def _make_fake_bin(bin_dir: Path, state_file: Path, log_file: Path, *, fail_heal
 
     # Mock `docker` supporting: load, image/container/network inspection, compose config/up/logs
     docker_script = f"""#!/usr/bin/env python3
-import json, os, sys
+import json, os, re, sys
 from pathlib import Path
 
 STATE = Path({str(state_file)!r})
@@ -150,6 +156,16 @@ if args[0] == "compose":
         "market-ingest": f"huseynovlar-terminal-backend:{{ing}}",
     }}
     if "config" in args:
+        compose_files = [Path(args[i + 1]) for i, arg in enumerate(args) if arg == "-f"]
+        for override in compose_files[1:]:
+            required = re.findall(r"[$][{{]([A-Z_]+):[?]", override.read_text())
+            if any(not os.environ.get(variable) for variable in required):
+                print("fake Compose stdout: private override value")
+                sys.stderr.write("fake Compose stderr: private interpolation error\\n")
+                sys.exit(1)
+            if required:
+                log_cmd({{"cmd": "compose_config", "candidate": compose_files[0].parent != override.parent,
+                         "env": env_tags}})
         if "--format" in args and "json" in args:
             out = {{
                 "networks": {compose_networks!r},
@@ -383,8 +399,10 @@ def _setup_vps_harness(tmp_path: Path, *, fail_healthz: bool = False) -> dict[st
     }
 
 
-def _run_deploy(harness: dict[str, Any], tag: str, tgz: bytes) -> subprocess.CompletedProcess[str]:
+def _run_deploy(harness: dict[str, Any], tag: str, tgz: bytes) -> subprocess.CompletedProcess[bytes]:
     env = dict(os.environ)
+    for key in ("IMAGE_TAG", "BACKEND_IMAGE_TAG", "FRONTEND_IMAGE_TAG", "MARKET_INGEST_IMAGE_TAG"):
+        env.pop(key, None)
     env["PATH"] = f"{harness['bin_dir']}:{env.get('PATH', '')}"
     env["SSH_ORIGINAL_COMMAND"] = tag
     return subprocess.run(
@@ -458,6 +476,63 @@ def test_proxy_network_preflight_blocks_release_before_mutations(tmp_path, state
     assert live_compose.read_text() == "# active production Compose\n"
     assert (h["base_dir"] / "current_tag").read_text().strip() == h["prev_tag"]
     assert _read_logs(h["log_file"]) == []
+
+
+@pytest.mark.parametrize(("be_built", "fe_built"), [(True, True), (True, False), (False, True)])
+def test_ssh_preflight_supplies_selective_tags_to_required_image_tag_override(tmp_path, be_built, fe_built):
+    h = _setup_vps_harness(tmp_path)
+    (h["base_dir"] / "docker-compose.override.yml").write_text(REQUIRED_IMAGE_TAG_OVERRIDE)
+    tag = "bbbb22222222"
+    tgz = _build_release_tgz(
+        tag=tag,
+        commit_sha=tag + "0" * 28,
+        commit_epoch=1700000100,
+        deploy_script_bytes=h["deploy_bytes"],
+        compose_bytes=h["compose_bytes"],
+        be_built=be_built,
+        fe_built=fe_built,
+    )
+    proc = _run_deploy(h, tag, tgz)
+    assert proc.returncode == 0, proc.stderr.decode()
+    logs = _read_logs(h["log_file"])
+    backend = tag if be_built else h["prev_tag"]
+    expected_env = {
+        "IMAGE_TAG": backend,
+        "BACKEND_IMAGE_TAG": backend,
+        "FRONTEND_IMAGE_TAG": tag if fe_built else h["prev_tag"],
+        "MARKET_INGEST_IMAGE_TAG": h["prev_tag"],
+    }
+    assert logs[0] == {"cmd": "compose_config", "candidate": True, "env": expected_env}
+    assert [entry for entry in logs if entry["cmd"] == "compose_config"] == [
+        logs[0], {"cmd": "compose_config", "candidate": False, "env": expected_env},
+    ]
+    [up] = [entry for entry in logs if entry["cmd"] == "compose_up"]
+    assert up["env"] == expected_env
+    assert "terminal-market-ingest" not in up["recreated"]
+
+
+def test_ssh_preflight_hides_failed_compose_output(tmp_path, monkeypatch):
+    h = _setup_vps_harness(tmp_path)
+    monkeypatch.delenv("FIXTURE_MISSING_OVERRIDE", raising=False)
+    (h["base_dir"] / "docker-compose.override.yml").write_text(
+        REQUIRED_IMAGE_TAG_OVERRIDE + '      fixture: "${FIXTURE_MISSING_OVERRIDE:?required}"\n'
+    )
+    tag = "bbbb22222222"
+    tgz = _build_release_tgz(
+        tag=tag,
+        commit_sha=tag + "0" * 28,
+        commit_epoch=1700000100,
+        deploy_script_bytes=h["deploy_bytes"],
+        compose_bytes=h["compose_bytes"],
+        be_built=True,
+        fe_built=True,
+    )
+    proc = _run_deploy(h, tag, tgz)
+    assert proc.returncode != 0
+    assert b"Proxy network preflight could not read candidate Compose" in proc.stderr
+    assert b"fake Compose" not in proc.stdout + proc.stderr
+    assert _read_logs(h["log_file"]) == []
+    assert (h["base_dir"] / "current_tag").read_text().strip() == h["prev_tag"]
 
 
 def test_proxy_network_preflight_reuses_only_its_bridge_and_allows_gateway_slot(tmp_path, monkeypatch):
