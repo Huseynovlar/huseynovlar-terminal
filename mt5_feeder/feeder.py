@@ -145,6 +145,7 @@ class FeederConfig:
     active_lease_ttl_sec: float = 90.0
     journal_fsync_policy: str = "periodic"
     journal_max_spool_bytes: int = 64 * 1024 * 1024
+    journal_max_total_spool_bytes: int | None = None
 
     def __post_init__(self) -> None:
         mode = str(self.capture_mode or "legacy").strip().lower()
@@ -247,6 +248,14 @@ class FeederConfig:
             max_spool_mb = max(1, min(1024, int(os.getenv("MT5_FEEDER_JOURNAL_MAX_SPOOL_MB", "64").strip())))
         except ValueError:
             max_spool_mb = 64
+        # Keep segment rotation independent of the total disk budget.
+        total_spool_mb = None
+        raw_total_spool_mb = os.getenv("MT5_FEEDER_JOURNAL_MAX_TOTAL_SPOOL_MB", "").strip()
+        if raw_total_spool_mb:
+            try:
+                total_spool_mb = max(2 * max_spool_mb, min(16384, int(raw_total_spool_mb)))
+            except ValueError:
+                logger.warning("mt5_feeder: invalid total spool budget; using legacy default")
         spool_env = os.getenv("MT5_FEEDER_JOURNAL_SPOOL_PATH", "").strip()
         if not spool_env:
             data_dir = os.getenv("MT5_FEEDER_DATA_DIR", "").strip()
@@ -289,6 +298,7 @@ class FeederConfig:
             active_lease_ttl_sec=active_lease_ttl,
             journal_fsync_policy=fsync_policy,
             journal_max_spool_bytes=max_spool_mb * 1024 * 1024,
+            journal_max_total_spool_bytes=(total_spool_mb * 1024 * 1024 if total_spool_mb is not None else None),
         )
 
 
@@ -684,6 +694,7 @@ class MT5MarketFeeder:
             spool_path=config.journal_spool_path or None,
             fsync_policy=config.journal_fsync_policy,
             max_spool_bytes=config.journal_max_spool_bytes,
+            max_total_spool_bytes=config.journal_max_total_spool_bytes,
         )
         recovered_cnt = self.journal.recover_from_spool(adopt_checkpoint_epoch=True)
         self.stream_epoch = self.journal.stream_epoch
