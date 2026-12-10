@@ -57,7 +57,14 @@ def status_query():
         (TradingAccount.id.is_not(None), "TRADING_BRIDGE"),
         else_=None,
     ).label("primary_source")
-    return select(*public, source).select_from(
+    return select(
+        *public,
+        source,
+        connections.c.credential.is_not(None).label("password_configured"),
+        (TradingAccount.id.is_not(None) & (TradingAccount.api_key_prefix != "monitor-only")).label("bridge_available"),
+        TradingAccount.profile_id.label("broker_id"),
+        TradingAccount.is_demo,
+    ).select_from(
         connections.outerjoin(TradingAccount, connections.c.account_id == TradingAccount.id)
     )
 
@@ -201,10 +208,66 @@ def describe_connection(row):
     return result
 
 
+def describe_directory_connection(row, settings):
+    result = describe_connection(row)
+    result["broker"] = settings.mt5_monitor_companies.get(row["server"], "Exness")
+    result["broker_id"] = row["broker_id"] or settings.mt5_monitor_profile_by_server.get(
+        row["server"], settings.mt5_monitor_profile_id
+    )
+    return result
+
+
+async def observed_today_pnl(db, row, now):
+    """Use the canonical projection and a current UTC-day history checkpoint."""
+    stamp, floating = row["observed_at"], row["observed_floating"]
+    if not stamp or floating is None or row["account_id"] is None:
+        return None
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        captured = datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+    fresh_since = max(day_start, now - timedelta(seconds=30))
+    if captured.tzinfo is None or not fresh_since <= captured <= now:
+        return None
+    if (row["history_error"] or row["history_from"] is None or row["history_until"] is None
+            or row["history_from"] > day_start.timestamp() or row["history_until"] < fresh_since.timestamp()):
+        return None
+
+    from app.modules.ingest.router import realized_trading_usd_today
+
+    realized = await realized_trading_usd_today(db, [row["account_id"]], now)
+    return round(realized + floating, 2) if realized is not None else None
+
+
 @router.get("")
-async def list_connections(_=Depends(get_current_user), db=Depends(get_db)):
-    rows = (await db.execute(status_query().order_by(connections.c.name, connections.c.id))).mappings()
-    return [describe_connection(row) for row in rows]
+async def list_connections(_=Depends(get_current_user), db=Depends(get_db), settings=Depends(get_settings)):
+    projection = connections.c.projection
+    query = status_query().add_columns(
+        projection["source"].as_string().label("observed_source"),
+        projection["ts"].as_string().label("observed_at"),
+        projection["currency"].as_string().label("observed_currency"),
+        projection["balance_usd"].as_float().label("observed_balance"),
+        projection["equity_usd"].as_float().label("observed_equity"),
+        projection["floating_pnl_usd"].as_float().label("observed_floating"),
+    )
+    rows = (await db.execute(query.order_by(connections.c.name, connections.c.id))).mappings()
+    now = datetime.now(UTC)
+    result = []
+    for row in rows:
+        entry = describe_directory_connection({k: v for k, v in row.items() if not k.startswith("observed_")}, settings)
+        entry["financial"] = None
+        if row["observed_at"] and entry["primary_source"] and row["observed_source"] == entry["primary_source"]:
+            entry["financial"] = {
+                "updated_at": row["observed_at"],
+                "currency": row["observed_currency"],
+                "balance_usd": row["observed_balance"],
+                "equity_usd": row["observed_equity"],
+                "floating_pnl_usd": row["observed_floating"],
+                "today_pnl_usd": await observed_today_pnl(db, row, now),
+            }
+        result.append(entry)
+    return result
 
 
 @router.post("", status_code=202, dependencies=[Depends(secure_request)])

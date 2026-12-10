@@ -96,7 +96,7 @@ AccountBalanceLedger is reused in account details, Accounts & Brokers, Treasury 
 
 ## Stage 7 monitoring
 
-MonitorConnections shows captured history bounds and backpressure independently from LIVE freshness. LedgerSyncPanel displays delivered ranges and the latest financial reconciliation separately.
+MonitorRegistrationForm registers a read-only connection in Add Account. MonitorConnectionInspector shows the backend phase, diagnostics, status receipt time, financial update time, investor access, source selection and history coverage. Lifecycle controls require administrator access. LedgerSyncPanel displays delivery and financial reconciliation when the canonical account is available. DataTable adds new default-visible columns to existing preferences and keeps the visibility of previously configured columns.
 
 Journal, Treasury, chart markers and financial KPI formatters display a dash for an unavailable historical USD amount. Journal round trips and treasury operations retain the native currency for inspection.
 

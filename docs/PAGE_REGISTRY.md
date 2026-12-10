@@ -98,4 +98,4 @@ Accounts & Brokers includes the Exness read-only connection form inside Add Acco
 
 Accounts & Brokers exposes Monitoring Only lifecycle and history coverage in the existing inspector. Account Details uses the same account ID for ledger status and orders.
 
-Accounts & Brokers groups enabled MT5 servers by broker and shows backend connection progress, investor rejection and history synchronization.
+Add Account registers Monitoring Only connections by broker and server. A registration appears in the main table immediately under its connection UUID. When the backend links an account UUID, the table uses that ID and merges the connection with the canonical row. The selected connection stays open in the Inspector, including during collector assignment or a bootstrap failure.

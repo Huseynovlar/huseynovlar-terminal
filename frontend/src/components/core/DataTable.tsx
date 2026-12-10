@@ -161,7 +161,11 @@ function readStoredPrefs<T>(tableId: string, columns: DataTableColumn<T>[]): Dat
       ...safeCols.map((c) => c.id).filter((id) => !parsedOrder.includes(id)),
     ];
     const parsedVisible = Array.isArray(parsed.visibleIds) ? parsed.visibleIds : defaults.visibleIds;
-    const visibleIds = parsedVisible.filter((id) => validIds.has(id));
+    const visible = new Set(parsedVisible.filter((id) => validIds.has(id)));
+    for (const id of defaults.visibleIds) {
+      if (!parsedOrder.includes(id)) visible.add(id);
+    }
+    const visibleIds = [...visible];
     const parsedPinned = Array.isArray(parsed.pinnedIds) ? parsed.pinnedIds : defaults.pinnedIds;
     const pinnedIds = parsedPinned.filter((id) => validIds.has(id));
     return {

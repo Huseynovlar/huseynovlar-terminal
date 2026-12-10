@@ -22,7 +22,10 @@ import {
 } from "lucide-react";
 
 import { AccountBalanceLedger } from "@/components/terminal/BalanceLedger";
-import { MonitorConnections } from "./-components/MonitorConnections";
+import { MonitorConnectionInspector, MonitorRegistrationForm } from "./-components/MonitorConnections";
+import { accountDirectoryColumns } from "./-components/monitor-columns";
+import { type DirectoryAccount, matchesDirectory, mergeDirectory, type MonitorConnection, monitoringFinancials } from "./-components/monitor-directory";
+import { useMonitorDirectory } from "./-components/use-monitor-directory";
 import { LedgerSyncPanel } from "./-components/LedgerSyncPanel";
 import { ExternalBrokerAccountsSection } from "@/components/accounts/ExternalBrokerAccountsSection";
 import { ExecutionQualityPanel } from "@/components/analytics/ExecutionQualityPanel";
@@ -42,8 +45,9 @@ import {
   useContextMenu,
 } from "@/components/core";
 import { notify } from "@/components/ui/toast";
-import { PageTabs, SegmentedControl } from "@/design-system";
+import { MISSING_VALUE, PageTabs, SegmentedControl } from "@/design-system";
 import { apiRequest, apiRequestRaw } from "@/framework/api-client";
+import { useI18n } from "@/framework/i18n";
 import { formatAccountWithBroker } from "@/lib/account-label";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { useLiveEvents } from "@/framework/use-live-socket";
@@ -201,7 +205,15 @@ function AccountsAndBrokersPage() {
   const [loading, setLoading] = useState(true);
 
   // Selected account inline detail panel (same page, no navigation)
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedKey, setSelectedId] = useState<string | null>(null);
+  const { t } = useI18n();
+  const copy = t.monitorDirectory;
+  const isAdmin = useTerminalStore((state) => state.cachedUser?.role === "ADMIN");
+  const { connections, monitorNow, monitoringFailed, addConnection, refreshMonitoring } = useMonitorDirectory(pageTab === "accounts");
+  const selectedMonitor = connections.find(({ id, account_id }) => id === selectedKey || (selectedKey && account_id === selectedKey));
+  const selectedAccount = accounts.find(({ id }) => id === (selectedMonitor?.account_id ?? selectedKey));
+  const selectedIsMonitoringOnly = selectedMonitor ? !selectedMonitor.bridge_available : selectedAccount?.api_key_prefix === "monitor-only";
+  const selectedId = selectedIsMonitoringOnly ? null : selectedAccount?.id ?? null;
   const [detail, setDetail] = useState<AccountDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailTab, setDetailTab] = useState<"open" | "closed" | "robots">("open");
@@ -266,19 +278,20 @@ function AccountsAndBrokersPage() {
   const loadAccounts = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams();
-      qs.set("env", envMode);
-      qs.set("include_archived", "true");
-      if (brokerFilter) qs.set("broker", brokerFilter);
-      if (search.trim()) qs.set("q", search.trim());
-      const res = await apiRequest<AccountRow[]>(`/accounts?${qs.toString()}`);
-      setAccounts(Array.isArray(res) ? res : []);
+      const rows: AccountRow[] = [];
+      const limit = 1_000;
+      for (let offset = 0; ; offset += limit) {
+        const batch = await apiRequest<AccountRow[]>(`/accounts?include_archived=true&limit=${limit}&offset=${offset}`, { cache: "no-store" });
+        rows.push(...batch);
+        if (batch.length < limit) break;
+      }
+      setAccounts(rows);
     } catch {
       setAccounts([]);
     } finally {
       setLoading(false);
     }
-  }, [brokerFilter, envMode, search]);
+  }, []);
 
   const handleArchiveAccount = useCallback(
     async (acc: AccountRow, isArchived: boolean) => {
@@ -288,13 +301,13 @@ function AccountsAndBrokersPage() {
           body: JSON.stringify({ is_archived: isArchived }),
         });
         notify.success(isArchived ? "Счёт перенесён в архив" : "Счёт восстановлен из архива");
-        if (isArchived && selectedId === acc.id) setSelectedId(null);
+        if (isArchived && selectedAccount?.id === acc.id) setSelectedId(null);
         await loadAccounts();
       } catch {
         notify.error("Не удалось изменить статус архива");
       }
     },
-    [loadAccounts, selectedId],
+    [loadAccounts, selectedAccount?.id],
   );
 
   const loadDetail = useCallback(async (accId: string) => {
@@ -328,9 +341,10 @@ function AccountsAndBrokersPage() {
     void loadBrokers();
   }, [loadBrokers]);
 
+  const canonicalMonitorIds = JSON.stringify(connections.map((connection) => connection.account_id).filter(Boolean).sort());
   useEffect(() => {
     void loadAccounts();
-  }, [loadAccounts]);
+  }, [loadAccounts, canonicalMonitorIds]);
 
   useEffect(() => {
     if (selectedId) {
@@ -422,18 +436,52 @@ function AccountsAndBrokersPage() {
     }
   });
 
-  const activeAccounts = useMemo(() => accounts.filter((a) => !a.is_archived), [accounts]);
-  const archivedAccounts = useMemo(() => accounts.filter((a) => Boolean(a.is_archived)), [accounts]);
+  const directory = useMemo(() => mergeDirectory(accounts, connections).filter((row) =>
+    matchesDirectory(row, envMode, brokerFilter, search, brokers.find((broker) => broker.id === brokerFilter)?.name)),
+  [accounts, connections, envMode, brokerFilter, search, brokers]);
+  const activeAccounts = directory.filter(({ account }) => !account?.is_archived);
+  const archivedAccounts = directory.filter(({ account }) => account?.is_archived);
   const visibleAccounts = showArchivedAccounts ? archivedAccounts : activeAccounts;
+  const bridgeAccounts = activeAccounts.filter(({ account }) => account && account.api_key_prefix !== "monitor-only");
+  const financials = activeAccounts.flatMap((row) => {
+    if (row.connection) {
+      const { balance, equity, floating } = monitoringFinancials(row, monitorNow);
+      return balance == null || equity == null || floating == null ? [] : [{ balance, equity, floating }];
+    }
+    const acc = row.account;
+    return acc && acc.api_key_prefix !== "monitor-only" && acc.has_balance !== false
+      ? [{ balance: acc.last_balance_usd, equity: acc.last_equity_usd, floating: acc.last_floating_pnl_usd }] : [];
+  });
+  const totals = {
+    balance: financials.reduce((sum, value) => sum + value.balance, 0),
+    equity: financials.reduce((sum, value) => sum + value.equity, 0),
+    floating: financials.reduce((sum, value) => sum + value.floating, 0),
+    openPos: activeAccounts.reduce((sum, { account }) => sum + (account?.open_positions_count ?? 0), 0),
+    online: bridgeAccounts.filter(({ account, connection }) =>
+      account?.terminal_connected && connection?.primary_source !== "MT5_MONITORING").length,
+  };
+  const selectionKey = (row: DirectoryAccount<AccountRow>) => row.connection?.id ?? row.id;
+  const isSelected = (row: DirectoryAccount<AccountRow>) => selectedKey === selectionKey(row) || selectedKey === row.id;
+  const selectAccount = (row: DirectoryAccount<AccountRow>) => setSelectedId(isSelected(row) ? null : selectionKey(row));
 
-  const totals = useMemo(() => {
-    const balance = activeAccounts.reduce((s, a) => s + (a.last_balance_usd || 0), 0);
-    const equity = activeAccounts.reduce((s, a) => s + (a.last_equity_usd || 0), 0);
-    const floating = activeAccounts.reduce((s, a) => s + (a.last_floating_pnl_usd || 0), 0);
-    const openPos = activeAccounts.reduce((s, a) => s + (a.open_positions_count || 0), 0);
-    const online = activeAccounts.filter((a) => a.terminal_connected).length;
-    return { balance, equity, floating, openPos, online };
-  }, [activeAccounts]);
+  function handleRegistered(connection: MonitorConnection) {
+    addConnection(connection);
+    setAccountModalOpen(false);
+    setPageTab("accounts");
+    setShowArchivedAccounts(false);
+    setBrokerFilter("");
+    setSearch(connection.login);
+    setSelectedId(connection.id);
+    syncUrlParam("tab", "");
+    syncUrlParam("broker", "");
+    syncUrlParam("q", connection.login);
+  }
+
+  const monitorInspector = selectedMonitor ? (
+    <MonitorConnectionInspector key={selectedMonitor.id} connection={selectedMonitor} isAdmin={isAdmin && !monitoringFailed}
+      now={monitorNow} lastUpdatedAt={monitoringFinancials({ id: selectedMonitor.id, account: selectedAccount, connection: selectedMonitor }, monitorNow).lastUpdatedAt}
+      ledgerEnabled={Boolean(selectedAccount?.ledger_enabled)} onChanged={refreshMonitoring} />
+  ) : null;
 
   const handleSaveBroker = async () => {
     if (!brokerForm.name.trim()) {
@@ -587,7 +635,7 @@ function AccountsAndBrokersPage() {
     try {
       await apiRequest(`/accounts/${deleteAccTarget.id}`, { method: "DELETE" });
       notify.success(`Счёт #${deleteAccTarget.mt5_login} удалён`);
-      if (selectedId === deleteAccTarget.id) setSelectedId(null);
+      if (selectedAccount?.id === deleteAccTarget.id) setSelectedId(null);
       setDeleteAccTarget(null);
       await loadAccounts();
     } catch (e) {
@@ -703,7 +751,7 @@ function AccountsAndBrokersPage() {
               syncUrlParam("tab", next === "accounts" ? "" : next);
             }}
             items={[
-              { id: "accounts", label: `Торговые счета (${accounts.length})` },
+              { id: "accounts", label: `${copy.accounts} (${directory.length})` },
               { id: "execution", label: "Качество исполнения (Execution Quality)", icon: <Activity className="size-3.5" /> },
               { id: "stop_out", label: "Стресс-тест маржи / Stop Out" },
             ]}
@@ -761,13 +809,13 @@ function AccountsAndBrokersPage() {
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
                 <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Суммарный баланс</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
-                  {fmtUsd(totals.balance)}
+                  {financials.length ? fmtUsd(totals.balance) : MISSING_VALUE}
                 </div>
               </div>
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
                 <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Суммарное эквити</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
-                  {fmtUsd(totals.equity)}
+                  {financials.length ? fmtUsd(totals.equity) : MISSING_VALUE}
                 </div>
               </div>
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
@@ -777,7 +825,7 @@ function AccountsAndBrokersPage() {
                     totals.floating >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                   }`}
                 >
-                  {fmtSignedUsd(totals.floating)}
+                  {financials.length ? fmtSignedUsd(totals.floating) : MISSING_VALUE}
                 </div>
               </div>
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
@@ -789,14 +837,15 @@ function AccountsAndBrokersPage() {
               <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
                 <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Мосты MT5 онлайн</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--color-profit)] tabular-nums">
-                  {totals.online} / {activeAccounts.length}
+                  {totals.online} / {bridgeAccounts.length}
                 </div>
               </div>
             </div>
           )}
 
           {/* Accounts Table */}
-          <DataTable<AccountRow>
+          {monitoringFailed && <p role="status" className="text-[12px] text-[var(--color-warning)]">{copy.listFailed}</p>}
+          <DataTable<DirectoryAccount<AccountRow>>
             tableId="accounts-main"
             className="min-h-0"
             data={visibleAccounts}
@@ -818,9 +867,9 @@ function AccountsAndBrokersPage() {
                 ]}
               />
             }
-            onRowClick={(acc) => setSelectedId(selectedId === acc.id ? null : acc.id)}
-            rowClassName={(acc) => (selectedId === acc.id ? "bg-[var(--bg-toolbar)]" : "")}
-            columns={[
+            onRowClick={selectAccount}
+            rowClassName={(row) => isSelected(row) ? "bg-[var(--bg-toolbar)]" : ""}
+            columns={accountDirectoryColumns<AccountRow>([
               {
                 id: "display_label",
                 header: "Счёт (Брокер)",
@@ -863,7 +912,7 @@ function AccountsAndBrokersPage() {
                   <div className="text-[var(--text-secondary)]">
                     <div className="font-mono text-[11px]">{acc.mt5_server}</div>
                     <div className="text-[10px] text-[var(--text-secondary)]">
-                      {acc.account_type} · {acc.currency} · 1:{acc.leverage}
+                      Trading Bridge · {acc.account_type} · {acc.currency} · 1:{acc.leverage}
                     </div>
                   </div>
                 ),
@@ -1075,7 +1124,7 @@ function AccountsAndBrokersPage() {
                   );
                 },
               },
-            ]}
+            ], copy, monitorNow, selectedKey, selectAccount, fmtUsd, fmtSignedUsd)}
           />
 
           {/* External Broker & Crypto Read-Only Auto-Sync Accounts (IBKR Flex, Alpaca, Binance, Bybit, OKX) */}
@@ -1084,7 +1133,21 @@ function AccountsAndBrokersPage() {
           </div>
 
           {/* Inline Split-Panel Details on the SAME page */}
-          {selectedId ? (
+          {selectedMonitor && !selectedId ? (
+            <section className="pro-scroll flex max-h-[42%] shrink-0 flex-col gap-2 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-active)] bg-[var(--bg-surface)] p-3" aria-label={copy.manage}>
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                <h2 className="text-sm font-semibold">{selectedMonitor.name} · {selectedMonitor.login} · {selectedMonitor.server}</h2>
+                <button type="button" aria-label={t.common.close} onClick={() => setSelectedId(null)}
+                  className="inline-flex size-[var(--control-xs)] items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-toolbar)]">
+                  <X className="size-4" />
+                </button>
+              </div>
+              {monitorInspector}
+              {selectedMonitor.account_id && selectedAccount?.ledger_enabled && (
+                <LedgerSyncPanel key={selectedMonitor.account_id} accountId={selectedMonitor.account_id} />
+              )}
+            </section>
+          ) : selectedId ? (
             <div className="pro-scroll flex max-h-[42%] shrink-0 flex-col gap-2 overflow-y-auto rounded-[4px] border border-[var(--border-active)] bg-[var(--bg-surface)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
                 <div className="flex items-center gap-2">
@@ -1134,6 +1197,7 @@ function AccountsAndBrokersPage() {
                 </div>
               </div>
 
+              {monitorInspector}
               {detail?.id === selectedId && detail.ledger_enabled && <AccountBalanceLedger key={selectedId} accountId={selectedId} masked={ledgerPrivacy} />}
               <LedgerSyncPanel key={selectedId} accountId={selectedId} />
 
@@ -1532,12 +1596,12 @@ function AccountsAndBrokersPage() {
         title={editingAccount ? `Редактировать счёт #${editingAccount.mt5_login}` : "Новый торговый счёт MT5"}
         size="md"
       >
-        {!editingAccount && monitorServers.length > 0 && (
-          <SegmentedControl<"bridge" | "monitor"> aria-label="Тип подключения" value={monitorMode} onChange={setMonitorMode}
-            items={[{ id: "bridge", label: "Trading Bridge" }, { id: "monitor", label: "Exness · Только чтение" }]} />
+        {!editingAccount && isAdmin && monitorServers.length > 0 && (
+          <SegmentedControl<"bridge" | "monitor"> aria-label={copy.type} value={monitorMode} onChange={setMonitorMode}
+            items={[{ id: "bridge", label: "Trading Bridge" }, { id: "monitor", label: `MT5 · ${copy.monitorOnly}` }]} />
         )}
-        {accountModalOpen && !editingAccount && monitorMode === "monitor" ? (
-          <MonitorConnections servers={monitorServers} companies={monitorCompanies} />
+        {accountModalOpen && !editingAccount && isAdmin && monitorMode === "monitor" ? (
+          <MonitorRegistrationForm servers={monitorServers} companies={monitorCompanies} onRegistered={handleRegistered} />
         ) : <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Брокер</label>

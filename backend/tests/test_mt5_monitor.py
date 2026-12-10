@@ -1,15 +1,17 @@
 import os
 import sqlite3
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import select
+from sqlalchemy import select, update
 from worker.mt5_monitor.probe import inspect_session
 from worker.mt5_monitor.spool import Spool
 
 from app.core.database import get_session_factory
+from app.db.models import User
 from app.modules.mt5_monitor.schema_v1 import connections, metadata
 from app.modules.mt5_monitor.vault import load_key, seal, unseal
 
@@ -98,9 +100,30 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
     assert (await client.post(path, headers=headers, json=registration)).json() == result.json()
     assert (await client.post(path, headers=headers, json={**registration, "name": "other"})).status_code == 409
     cid = result.json()["connection_id"]
+    item, = (await client.get(path, headers=headers)).json()
+    assert item["id"] == cid and item["account_id"] is None
+    assert item["actual"] == "PROVISIONING" and item["desired"] == "RUNNING"
+    assert item["financial"] is None and item["captured_at_ms"] is None
+    assert item["broker"] == "Exness" and item["password_configured"] is True
+    assert "fixture-only" not in str(item) and "credential" not in item
     status = await client.get(f"{path}/{cid}/status", headers=headers)
     assert status.json()["server"] == "Exness-Test"
     assert status.json()["actual"] == "PROVISIONING" and "credential" not in status.text
+    async with get_session_factory()() as db:
+        await db.execute(update(connections).where(connections.c.id == cid).values(actual="TERMINAL_BOOTSTRAP_FAILED"))
+        await db.commit()
+    failed, = (await client.get(path, headers=headers)).json()
+    assert failed["id"] == cid and failed["actual"] == "TERMINAL_BOOTSTRAP_FAILED"
+    assert failed["account_id"] is None and failed["financial"] is None and failed["access_status"] is None
+    async with get_session_factory()() as db:
+        await db.execute(update(User).where(User.username == "owner").values(role="OPERATOR"))
+        await db.commit()
+    assert (await client.get(path, headers=headers)).status_code == 200
+    assert (await client.post(f"{path}/{cid}/stop", headers=headers)).status_code == 403
+    assert (await client.post(path, headers=headers, json=registration)).status_code == 403
+    async with get_session_factory()() as db:
+        await db.execute(update(User).where(User.username == "owner").values(role="ADMIN"))
+        await db.commit()
     for action, paused in (("pause-history", True), ("resume-history", False)):
         headers["Idempotency-Key"] = str(uuid4())
         assert (await client.post(f"{path}/{cid}/{action}", headers=headers)).status_code == 202
@@ -113,6 +136,8 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
         assert response.status_code == 202
     headers["Idempotency-Key"] = str(uuid4())
     assert (await client.post(f"{path}/{cid}/start", headers=headers)).status_code == 409
+    stopped, = (await client.get(path, headers=headers)).json()
+    assert stopped["actual"] == "STOPPED" and stopped["password_configured"] is False
     async with get_session_factory()() as db:
         row = (await db.execute(select(connections))).mappings().one()
         assert row["credential"] is None and row["epoch"] == 8
@@ -444,6 +469,23 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
     assert (await get("pro-analytics/port-risk?env=live"))["symbols"] == ["EURUSD"]
     snapshot_accounts = (await get("accounts/monitoring/financial-snapshot"))["accounts"]
     assert len(snapshot_accounts) == len({row["account_id"] for row in snapshot_accounts}) == 2
+    registrations = {r["id"]: r for r in await get("accounts/monitoring")}
+    assert registrations[str(cid)]["account_id"] == account.id
+    assert registrations[str(cid)]["primary_source"] == "TRADING_BRIDGE"
+    assert registrations[str(cid)]["bridge_available"] is True
+    assert registrations[str(cid)]["financial"] is None
+    monitor = registrations[str(second)]
+    assert monitor["account_id"] and monitor["account_id"] != account.id
+    assert monitor["primary_source"] == "MT5_MONITORING"
+    assert monitor["financial"]["balance_usd"] == 2 and monitor["financial"]["today_pnl_usd"] is None
+    start_of_day = datetime.fromtimestamp(now, UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    async with get_session_factory()() as db:
+        await db.execute(update(connections).where(connections.c.id == str(second)).values(
+            history_from=int(start_of_day.timestamp()), history_until=now + 1,
+        ))
+        await db.commit()
+    history_current = next(r for r in await get("accounts/monitoring") if r["id"] == str(second))
+    assert history_current["financial"]["today_pnl_usd"] == 1
     for row in snapshot_accounts:
         for field in ("accounts_count", "total_equity_usd", "total_balance_usd", "open_positions_count"):
             assert row["portfolio"][field] == combined[field]

@@ -199,6 +199,8 @@ The [financial surface checklist](./BALANCE_LEDGER.md#financial-surface-acceptan
 
 The [gateway implementation and acceptance record](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md) tracks the separate Compose project on huseynovlar-main, installation-level isolation, monitoring lifecycle and financial history delivery. Keep MT5_MONITOR_ENABLED off pending isolated acceptance.
 
+Accounts & Brokers lists monitoring registrations before the first financial snapshot. The connection UUID becomes the canonical account UUID on identity assignment and the Inspector follows the connection across the change. Lifecycle controls use the existing administrator-only monitoring endpoints.
+
 Stage 7 history WSS uses a signed page manifest and a separate short-lived transport permit. See [gateway history delivery](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md#history-delivery).
 
 Historical financial projections preserve native postings and require event-specific FX evidence for non-USD/USC currencies. See the [Stage 7 verification matrix](STAGE_7_COMPLETION_HANDOFF.md) and [demo acceptance checklist](STAGE_7_RUNTIME_ACCEPTANCE_CHECKLIST.md).
