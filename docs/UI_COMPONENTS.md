@@ -93,3 +93,7 @@ AccountBalanceLedger renders masked native values, revision-fenced pages and a s
 LedgerSyncPanel lives in the existing Accounts & Brokers inline details. It displays confirmed broker-time intervals, exact masked amounts and a reason for incomplete financial verification. It refreshes only for the selected account.
 
 AccountBalanceLedger is reused in account details, Accounts & Brokers, Treasury and Journal. Shared ledger columns include the verification status in displays and exports. Account price snapshots do not reset ledger pagination.
+
+## Stage 7 monitoring
+
+MonitorConnections shows captured history bounds and backpressure independently from LIVE freshness. LedgerSyncPanel displays delivered ranges and the latest financial reconciliation separately.

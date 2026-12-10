@@ -460,23 +460,30 @@ async def _resolve_kill_switch_targets(
         if not r:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Робот не найден")
         acc = await db.get(TradingAccount, r.account_id)
+        if acc and acc.api_key_prefix == "monitor-only":
+            raise HTTPException(409, "Monitoring-only account")
         return ([acc] if acc else []), [r], f"Робот {r.name} (Magic #{r.magic_number})"
     if scope == "account" and account_id:
         acc = await _resolve_account_or_404(db, account_id)
+        if acc.api_key_prefix == "monitor-only":
+            raise HTTPException(409, "Monitoring-only account")
         robots = (await db.execute(select(Robot).where(Robot.account_id == acc.id))).scalars().all()
         return [acc], list(robots), f"Счёт #{acc.mt5_login} ({acc.name})"
     if scope == "broker" and broker_id:
         brk = await db.get(Broker, broker_id)
         if not brk:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Брокер не найден")
-        accs = (await db.execute(select(TradingAccount).where(TradingAccount.profile_id == brk.id))).scalars().all()
+        accs = (await db.execute(select(TradingAccount).where(TradingAccount.profile_id == brk.id,
+            TradingAccount.api_key_prefix != "monitor-only"))).scalars().all()
         acc_ids = [a.id for a in accs]
         robots = (
             (await db.execute(select(Robot).where(Robot.account_id.in_(acc_ids)))).scalars().all() if acc_ids else []
         )
         return list(accs), list(robots), f"Брокер {brk.name}"
-    accs = (await db.execute(select(TradingAccount).where(TradingAccount.is_active.is_(True)))).scalars().all()
-    robots = (await db.execute(select(Robot))).scalars().all()
+    accs = (await db.execute(select(TradingAccount).where(
+        TradingAccount.is_active.is_(True), TradingAccount.api_key_prefix != "monitor-only"))).scalars().all()
+    robots = (await db.execute(select(Robot).join(TradingAccount).where(
+        TradingAccount.api_key_prefix != "monitor-only"))).scalars().all()
     return list(accs), list(robots), "Все роботы и счета"
 
 

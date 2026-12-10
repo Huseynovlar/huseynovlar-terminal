@@ -13,6 +13,26 @@ def capture_digest(capture):
     return hashlib.sha256(raw).hexdigest()
 
 
+def history_manifest(history, captured_at_ms):
+    count = max(1, len(history["events"]), len(history["orders"]))
+    pages = [
+        {
+            "events": history["events"][offset : offset + 64],
+            "orders": history["orders"][offset : offset + 64],
+            "window_start": history["start"],
+            "window_end": history["end"],
+            "complete": offset + 64 >= count,
+        }
+        for offset in range(0, count, 64)
+    ]
+    manifest = {
+        "format": "history-pages-v1",
+        "captured_at_ms": captured_at_ms,
+        "pages": [capture_digest(page) for page in pages],
+    }
+    return manifest, pages
+
+
 def verify_capture(token, key, installation, assignment, capture, challenge, scope):
     claims = jwt.decode(
         token,

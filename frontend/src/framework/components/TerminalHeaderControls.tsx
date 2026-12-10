@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Clock } from "lucide-react";
@@ -17,7 +17,7 @@ import { formatUsd } from "@/lib/format-currency";
  * - Privacy, Sound, Language, and Theme controls live inside User DropMenu.
  */
 export function TerminalHeaderControls() {
-  const { status, rttMs, lastHeartbeatAt } = useLiveSocket();
+  const { status, rttMs } = useLiveSocket();
   const privacyMode = useTerminalStore((s) => s.privacyMode);
   const totalBalanceUsd = useTerminalStore((s) => s.livePortfolio?.total_balance_usd ?? null);
   const totalEquityUsd = useTerminalStore((s) => s.livePortfolio?.total_equity_usd ?? null);
@@ -42,9 +42,17 @@ export function TerminalHeaderControls() {
   };
   const closePopover = () => setPopoverPos(null);
 
+  const observedAt = useTerminalStore((s) => s.livePortfolio?.observed_at_ms ?? null);
+  const receivedAt = useTerminalStore((s) => s.livePortfolio?.receivedPerfMs);
+  useLayoutEffect(() => {
+    if (receivedAt === undefined || document.hidden) return;
+    const name = "mt5-monitor:receive-to-header-commit";
+    performance.clearMeasures(name);
+    performance.measure(name, { start: receivedAt, end: performance.now() });
+  }, [receivedAt]);
   const portfolioFreshLive = isLiveDataFresh({
     connected: status === "live",
-    lastUpdatedAt: lastHeartbeatAt,
+    lastUpdatedAt: observedAt,
     maxAgeMs: 45_000,
   });
 

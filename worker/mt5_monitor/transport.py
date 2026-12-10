@@ -9,13 +9,13 @@ from urllib.parse import urlsplit
 from websockets.asyncio.client import connect
 
 
-async def replay(spool, endpoint, permit, pages=()):
+async def replay(spool, endpoint, permit, lane="replay"):
     url = urlsplit(endpoint)
     if url.scheme != "wss" or url.username or url.password or url.query or url.fragment:
         raise ValueError("Expected a TLS financial endpoint without URL credentials")
     async with connect(
         endpoint,
-        additional_headers={"Authorization": "Bearer " + permit},
+        additional_headers={"Authorization": "Bearer " + permit, "X-Monitor-Scope": "investor-replay"},
         max_size=262144,
         open_timeout=10,
         close_timeout=5,
@@ -24,22 +24,20 @@ async def replay(spool, endpoint, permit, pages=()):
         connection, epoch = spool.owner
         if resume.get("type") != "resume" or resume.get("epoch") != epoch:
             raise ValueError("Unexpected financial stream")
+        spool.resume_sequence(resume["seq"])
         # Resend even when the server reports a newer cursor: removal requires a matching event receipt.
-        pages = iter(pages)
-        lane = "replay"
         print(json.dumps({"metric": "monitor_queue", **spool.metrics()}), flush=True)
         while True:
-            pending = spool.pending()
+            pending = spool.pending(limit=1)
             if not pending:
-                page = next(pages, None)
-                if page is None:
+                if not spool.enqueue_next():
                     break
-                lane = "backfill"
-                spool.append(hashlib.sha256(page).hexdigest(), page)
                 continue
             for seq, event_id, payload in pending:
-                delivery_id = hashlib.sha256(f"{seq}:{event_id}".encode()).hexdigest()
                 frame = json.loads(payload)
+                proof = frame["capture_proof"]
+                index = frame["page_index"]
+                delivery_id = hashlib.sha256(f"{proof}:{index}".encode()).hexdigest()
                 frame.update(
                     schema_version=1,
                     type="deals.batch",
@@ -48,6 +46,11 @@ async def replay(spool, endpoint, permit, pages=()):
                     seq=seq,
                     event_id=delivery_id,
                 )
+                queued = spool.queue_time(seq)
+                if queued is not None:
+                    now_ms = time.time_ns() // 1000000
+                    print(json.dumps({"metric": "monitor_queue_wait", "lane": lane, "at_ms": now_ms,
+                                      "latency_ms": max(0, now_ms - queued)}), flush=True)
                 started = time.monotonic_ns()
                 await ws.send(json.dumps(frame, separators=(",", ":")))
                 ack = json.loads(await asyncio.wait_for(ws.recv(), timeout=15))
@@ -62,7 +65,15 @@ async def replay(spool, endpoint, permit, pages=()):
                 elapsed = (time.monotonic_ns() - started) / 1000000
                 spool.acknowledge(connection, epoch, seq, event_id)
                 print(
-                    json.dumps({"metric": "monitor_ack", "lane": lane, "latency_ms": elapsed, **spool.metrics()}),
+                    json.dumps(
+                        {
+                            "metric": "monitor_ack",
+                            "at_ms": time.time_ns() // 1000000,
+                            "lane": lane,
+                            "latency_ms": elapsed,
+                            **spool.metrics(),
+                        }
+                    ),
                     flush=True,
                 )
 
@@ -105,6 +116,7 @@ class SnapshotStream:
             json.dumps(
                 {
                     "metric": "monitor_capture_ack",
+                    "at_ms": time.time_ns() // 1000000,
                     "lane": "live",
                     "latency_ms": time.time_ns() / 1000000 - capture["captured_at_ms"],
                 }

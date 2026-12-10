@@ -20,6 +20,9 @@ export interface CustomMenuLink {
 }
 
 export interface LivePortfolioSnapshot {
+  observed_at_ms?: number;
+  receivedPerfMs?: number;
+  portfolio_cursor?: number;
   total_balance_usd: number;
   total_equity_usd: number;
   total_floating_pnl_usd: number;

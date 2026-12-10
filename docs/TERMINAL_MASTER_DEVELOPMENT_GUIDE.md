@@ -198,3 +198,5 @@ The [financial surface checklist](./BALANCE_LEDGER.md#financial-surface-acceptan
 ## Stage 7 Exness MT5 monitoring
 
 The [gateway implementation and acceptance record](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md) tracks the separate Compose project on huseynovlar-main, installation-level isolation, monitoring lifecycle and financial history delivery. Keep MT5_MONITOR_ENABLED off pending isolated acceptance.
+
+Stage 7 history WSS uses a signed page manifest and a separate short-lived transport permit. See [gateway history delivery](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md#history-delivery).

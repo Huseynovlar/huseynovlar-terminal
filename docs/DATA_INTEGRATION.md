@@ -107,3 +107,5 @@ Migration 0013 persists backfill pause across restarts. Accounts monitoring stat
 Account Details reads pending_orders from the canonical monitoring projection and replaces the order list on each full account update. An observed empty list clears the table. Missing order coverage leaves it unavailable. Margin and free margin use the same attested observation.
 
 The financial investor-live lane supports session.renew with a fresh per-capture permit on an existing WSS connection. The frontend WSS protocol is unchanged by this renewal.
+
+Stage 7 history WSS uses a signed page manifest and a separate short-lived transport permit. See [gateway history delivery](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md#history-delivery).

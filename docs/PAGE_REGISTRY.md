@@ -93,3 +93,7 @@ The selected account on Accounts & Brokers includes Ledger delivery progress, du
 Account Details and the selected account on Accounts & Brokers use the same Balance Ledger history. Journal and Treasury expose that history for the selected account when reads are enabled. Portfolio uses the existing hub route and the ledger portfolio summary.
 
 Accounts & Brokers includes the Exness read-only connection form inside Add Account when the monitoring catalog supplies allowed servers. See the [Stage 7 contract](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md).
+
+## Stage 7 monitoring
+
+Accounts & Brokers exposes Monitoring Only lifecycle and history coverage in the existing inspector. Account Details uses the same account ID for ledger status and orders.

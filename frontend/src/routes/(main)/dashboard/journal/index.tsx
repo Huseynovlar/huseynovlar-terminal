@@ -612,7 +612,7 @@ function JournalPage() {
                 sortValue: (tr) => tr.entry_price,
                 render: (tr) => (
                   <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                    {tr.entry_price} → {tr.exit_price}
+                    {tr.entry_price ?? "—"} → {tr.exit_price}
                   </span>
                 ),
               },
@@ -634,9 +634,9 @@ function JournalPage() {
                 sortValue: (tr) => tr.mae_usd ?? 0,
                 render: (tr) => (
                   <span className="font-mono text-[11px] tabular-nums">
-                    <span className="text-[var(--color-loss)]">{mask(formatSignedUsd(tr.mae_usd ?? 0))}</span>
+                    <span className="text-[var(--color-loss)]">{tr.mae_usd == null ? "—" : mask(formatSignedUsd(tr.mae_usd))}</span>
                     <span className="text-[var(--text-secondary)]"> / </span>
-                    <span className="text-[var(--color-profit)]">{mask(formatSignedUsd(tr.mfe_usd ?? 0))}</span>
+                    <span className="text-[var(--color-profit)]">{tr.mfe_usd == null ? "—" : mask(formatSignedUsd(tr.mfe_usd))}</span>
                   </span>
                 ),
               },
@@ -648,7 +648,8 @@ function JournalPage() {
                 sortable: true,
                 sortValue: (tr) => tr.r_multiple ?? 0,
                 render: (tr) => {
-                  const raw = tr.r_multiple ?? 0;
+                  if (tr.r_multiple == null) return "—";
+                  const raw = tr.r_multiple;
                   const rMult = Math.abs(raw) < 0.005 ? 0 : raw;
                   return (
                     <span className={`font-mono text-[11px] font-semibold tabular-nums ${rMult > 0 ? "text-[var(--color-profit)]" : rMult < 0 ? "text-[var(--color-loss)]" : "text-[var(--text-secondary)]"}`}>

@@ -40,6 +40,7 @@ export interface RelayedTransportStatus {
 
 export interface RelayedSnapshotPayload {
   livePortfolio?: {
+    portfolio_cursor?: number;
     total_balance_usd: number;
     total_equity_usd: number;
     total_floating_pnl_usd: number;

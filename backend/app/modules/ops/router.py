@@ -1665,6 +1665,8 @@ async def trigger_kill_switch(
     account = await _resolve_account(db, account_id_or_login)
     if not account:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
+    if account.api_key_prefix == "monitor-only":
+        raise HTTPException(409, "Monitoring-only account")
     if getattr(account, "is_archived", False) or not getattr(account, "is_active", True):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

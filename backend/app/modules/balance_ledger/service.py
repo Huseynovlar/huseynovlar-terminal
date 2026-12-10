@@ -389,7 +389,7 @@ async def record_observed_anchor(db, account, snapshot):
 
 
 async def dispatch_outbox(factory, hub):
-    from app.modules.balance_ledger.flags import allowed_accounts
+    from app.modules.balance_ledger.flags import effective_accounts
 
     async with factory.begin() as db:
         items = (
@@ -397,7 +397,7 @@ async def dispatch_outbox(factory, hub):
                 await db.execute(
                     select(s.outbox, s.accounts.c.account_id)
                     .join(s.accounts)
-                    .where(s.outbox.c.sent.is_(False), s.accounts.c.account_id.in_(allowed_accounts()))
+                    .where(s.outbox.c.sent.is_(False), s.accounts.c.account_id.in_(await effective_accounts(db)))
                     .order_by(s.outbox.c.created_at, s.outbox.c.revision)
                     .limit(100)
                     .with_for_update(of=s.outbox, skip_locked=True)

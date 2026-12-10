@@ -1,13 +1,17 @@
 """Financial history transport for attested workers. The verifier signing key lives outside the API."""
 
 import asyncio
+import hashlib
 import json
+import logging
 import time
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
 import jwt
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.keywrap import InvalidUnwrap
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -20,15 +24,31 @@ from app.core.database import get_db, get_session_factory
 from app.core.money import account_amount_to_usd
 from app.core.ws_hub import ws_hub
 from app.db.models import BalanceOperation, Deal, ExnessProfile, OpenPositionLive, TradingAccount
-from app.modules.balance_ledger.domain import money
+from app.modules.balance_ledger.domain import add, money
 from app.modules.balance_ledger.flags import capture
 from app.modules.balance_ledger.history_sync import HistoryEvent
 from app.modules.balance_ledger.service import digest, event_payload, record, record_observed_anchor
 from app.modules.mt5_monitor.router import vault_key
-from app.modules.mt5_monitor.schema_v1 import connections, historical_orders, permits, receipts, store_projection
+from app.modules.mt5_monitor.schema_v1 import (
+    connections,
+    historical_orders,
+    permits,
+    receipts,
+    store_projection,
+    version_portfolio,
+)
 from app.modules.mt5_monitor.vault import unseal
 
 router = APIRouter(tags=["monitor-worker"])
+
+
+async def financial_commit(db, lane):
+    started = time.monotonic_ns()
+    await db.commit()
+    logging.getLogger(__name__).info(json.dumps({
+        "metric": "monitor_db_commit", "lane": lane, "at_ms": time.time_ns() // 1000000,
+        "latency_ms": (time.monotonic_ns() - started) / 1000000,
+    }))
 
 
 class Permit(BaseModel):
@@ -38,10 +58,11 @@ class Permit(BaseModel):
     epoch: int = Field(gt=0)
     iat: int
     exp: int
-    scope: Literal["credential", "investor-history", "investor-live", "diagnostic", "capacity"]
+    scope: Literal["credential", "investor-history", "investor-replay", "investor-live", "diagnostic", "capacity"]
     capture_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     login: str
     server: str
+    company: str | None = None
 
 
 def authorize(headers, scheme, scope, settings):
@@ -102,7 +123,7 @@ async def claim(db, grant):
     except IntegrityError:
         raise HTTPException(403) from None
     values = dict(lease_owner=str(grant.sub), lease_expires=grant.exp)
-    if grant.scope == "investor-history" and row["history_paused"]:
+    if grant.scope == "investor-replay" and row["history_paused"]:
         raise HTTPException(409, "History paused")
     if grant.scope != "credential":
         values["live_session" if grant.scope == "investor-live" else "stream_session"] = str(grant.jti)
@@ -127,7 +148,7 @@ async def worker_credential(request: Request, db=Depends(get_db), settings=Depen
             version=row["credential_version"],
             connection=row["id"],
         ).decode()
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, InvalidTag, InvalidUnwrap):
         raise HTTPException(503, "Credential unavailable") from None
     await db.commit()
     return JSONResponse({"investor_password": password}, headers={"Cache-Control": "no-store"})
@@ -150,7 +171,8 @@ async def waiting_for_capacity(request: Request, db=Depends(get_db), settings=De
 class Diagnostic(BaseModel):
     model_config = ConfigDict(extra="forbid")
     state: Literal[
-        "AUTH_FAILED", "INVESTOR_ACCESS_UNVERIFIED", "IDENTITY_MISMATCH", "DISCONNECTED", "ERROR", "SPOOL_FULL"
+        "AUTH_FAILED", "INVESTOR_ACCESS_UNVERIFIED", "IDENTITY_MISMATCH", "DISCONNECTED", "ERROR", "SPOOL_FULL",
+        "HISTORY_UNAVAILABLE"
     ]
 
 
@@ -167,7 +189,8 @@ async def diagnostic(body: Diagnostic, request: Request, db=Depends(get_db), set
     await db.execute(
         update(connections)
         .where(connections.c.id == row["id"])
-        .values(actual=body.state, live_session=None, stream_session=None)
+        .values(**({"history_error": body.state} if body.state in {"SPOOL_FULL", "HISTORY_UNAVAILABLE"}
+                   else {"actual": body.state, "live_session": None, "stream_session": None}))
     )
     await db.commit()
 
@@ -278,7 +301,8 @@ async def accept_snapshot(db, grant, snapshot, settings):
         or row["account_id"] not in {None, account.id}
     ):
         raise HTTPException(409, "Account identity conflict")
-    if capture(account.id):
+    # The locked connection and authenticated snapshot establish this first account binding.
+    if capture(account.id) or (account.api_key_prefix == "monitor-only" and settings.balance_ledger_enabled):
         from app.modules.ingest.router import LedgerSnapshot
 
         observation = LedgerSnapshot(
@@ -289,7 +313,16 @@ async def accept_snapshot(db, grant, snapshot, settings):
             credit=snapshot.credit,
         )
         await record_observed_anchor(db, account, observation)
-    promoting = row["pending_source"] == "MT5_MONITORING"
+    bridge_owner = account.api_key_prefix != "monitor-only" and row["source_override"] != "MT5_MONITORING"
+    bridge_seen = account.last_seen_at
+    if bridge_seen is not None and bridge_seen.tzinfo is None:
+        bridge_seen = bridge_seen.replace(tzinfo=UTC)
+    bridge_stale = bridge_seen is None or snapshot.captured_at_ms - bridge_seen.timestamp() * 1000 > 30000
+    promoting = row["pending_source"] == "MT5_MONITORING" or (
+        row["pending_source"] is None and bridge_owner and bridge_stale
+    )
+    if promoting and bridge_seen and snapshot.captured_at_ms < bridge_seen.timestamp() * 1000:
+        raise HTTPException(409, "Older than authoritative snapshot")
     primary = ("MT5_MONITORING" if promoting else row["source_override"]) or (
         "MT5_MONITORING" if account.api_key_prefix == "monitor-only" else "TRADING_BRIDGE"
     )
@@ -330,7 +363,8 @@ async def accept_snapshot(db, grant, snapshot, settings):
         .where(connections.c.id == row["id"])
         .values(
             account_id=account.id,
-            **({"source_override": primary, "pending_source": None} if promoting else {}),
+            **({"source_override": primary, "pending_source": None, "source_epoch": row["source_epoch"] + 1}
+               if promoting else {}),
             snapshot=snapshot.model_dump(mode="json"),
             actual="LIVE",
             captured_at_ms=snapshot.captured_at_ms,
@@ -338,10 +372,8 @@ async def accept_snapshot(db, grant, snapshot, settings):
     )
     await db.flush()
     if primary == "MT5_MONITORING":
-        from app.modules.ingest.router import _live_portfolio
-
         stamp = datetime.fromtimestamp(snapshot.captured_at_ms / 1000, UTC)
-        portfolio = await _live_portfolio(db, datetime.now(UTC))
+        portfolio = await version_portfolio(db, datetime.now(UTC))
         positions = [
             {
                 "account_id": account.id,
@@ -375,6 +407,7 @@ async def accept_snapshot(db, grant, snapshot, settings):
             "pending_orders": [order.model_dump() for order in snapshot.orders],
             "open_count": len(positions),
             "source": "MT5_MONITORING",
+            "source_epoch": row["source_epoch"] + int(promoting),
             "margin_level": float(snapshot.margin_level),
             "margin_usd": account_amount_to_usd(snapshot.margin, account.currency, account.currency_divisor),
             "free_margin_usd": account_amount_to_usd(snapshot.margin_free, account.currency, account.currency_divisor),
@@ -383,7 +416,7 @@ async def accept_snapshot(db, grant, snapshot, settings):
             "floating_pnl_usd": account_amount_to_usd(snapshot.profit, account.currency, account.currency_divisor),
         }
         await store_projection(db, account.id, payload)
-    await db.commit()
+    await financial_commit(db, "live")
     if primary == "MT5_MONITORING":
         await ws_hub.broadcast("account_update", payload)
         await ws_hub.broadcast(
@@ -429,7 +462,7 @@ async def project_history(db, account, item):
         ):
             return
         native = {k: money(v) for k, v in components.items()}
-        net = sum(native.values())
+        net = add(add(native["profit"], native["swap"]), add(native["commission"], native["fee"]))
         db.add(
             Deal(
                 **common,
@@ -463,7 +496,7 @@ async def project_history(db, account, item):
         db.add(
             BalanceOperation(
                 **common,
-                op_kind=_classify_balance_op(float(amount), item.comment),
+                op_kind=_classify_balance_op(float(amount), item.comment, item.deal_type),
                 amount=float(amount),
                 amount_usd=account_amount_to_usd(amount, account.currency, account.currency_divisor),
             )
@@ -503,10 +536,68 @@ async def watermark(db, grant):
     )
 
 
-async def accept_batch(db, grant, batch, settings):
+def history_page(wire, grant, settings):
+    """Verify retained capture evidence independently of the current transport lease."""
+    if not isinstance(wire, dict):
+        raise HTTPException(403)
+    frame = dict(wire)
+    token = frame.pop("capture_proof", None)
+    manifest = frame.pop("manifest", None)
+    index = frame.pop("page_index", None)
+    try:
+        if not isinstance(token, str) or len(token) > 4096:
+            raise ValueError
+        claims = jwt.decode(
+            token,
+            settings.mt5_monitor_verifier_key,
+            algorithms=["EdDSA"],
+            issuer=settings.mt5_monitor_installation,
+            audience="mt5-monitor-worker",
+            # Historical signatures survive lost ACKs. The socket grant expires normally.
+            options={"verify_exp": False, "require": ["iat", "exp", "jti", "challenge", "capture_digest"]},
+        )
+        expected = {
+            "scope": "investor-history",
+            "connection_id": str(grant.connection_id),
+            "epoch": grant.epoch,
+            "sub": str(grant.sub),
+            "login": grant.login,
+            "server": grant.server,
+            "company": grant.company,
+        }
+        if not grant.company or any(claims.get(k) != v for k, v in expected.items()):
+            raise ValueError
+        if not isinstance(manifest, dict) or manifest.get("format") != "history-pages-v1":
+            raise ValueError
+        if claims["capture_digest"] != digest(manifest) or not 0 < claims["exp"] - claims["iat"] <= 120:
+            raise ValueError
+        age = claims["iat"] * 1000 - manifest["captured_at_ms"]
+        if not -999 <= age <= 30000:
+            raise ValueError
+        hashes = manifest["pages"]
+        if not isinstance(hashes, list) or type(index) is not int or not 0 <= index < len(hashes):
+            raise ValueError
+        page = {k: frame[k] for k in ("events", "orders", "window_start", "window_end", "complete")}
+        if hashes[index] != digest(page) or page["complete"] is not (index + 1 == len(hashes)):
+            raise ValueError
+
+        def receipt_id(number):
+            return hashlib.sha256(f"{token}:{number}".encode()).hexdigest()
+
+        if frame["event_id"] != receipt_id(index):
+            raise ValueError
+        return Batch.model_validate(frame), receipt_id(index - 1) if index else None
+    except (ValueError, KeyError, TypeError, jwt.PyJWTError):
+        raise HTTPException(403, "Invalid history capture evidence") from None
+
+
+async def accept_batch(db, grant, wire, settings):
+    batch, preceding_receipt = history_page(wire, grant, settings)
     row = await locked(db, grant)
     if (
-        row["stream_session"] != str(grant.jti)
+        grant.scope != "investor-replay"
+        or row["history_paused"]
+        or row["stream_session"] != str(grant.jti)
         or row["lease_owner"] != str(grant.sub)
         or batch.connection_id != grant.connection_id
         or batch.epoch != grant.epoch
@@ -522,7 +613,11 @@ async def accept_batch(db, grant, batch, settings):
         )
         .with_for_update()
     )
-    if not account or not capture(account.id) or row["account_id"] not in {None, account.id}:
+    if (
+        not account
+        or row["account_id"] != account.id
+        or not (capture(account.id) or (account.api_key_prefix == "monitor-only" and settings.balance_ledger_enabled))
+    ):
         raise HTTPException(409, "Canonical account unavailable")
     if (
         batch.window_start is not None
@@ -543,7 +638,8 @@ async def accept_batch(db, grant, batch, settings):
             or any(not batch.window_start * 1000 <= event.time_msc < batch.window_end * 1000 for event in batch.events)
         ):
             raise HTTPException(422, "Invalid history interval")
-        if row["history_until"] is not None and batch.window_start > row["history_until"]:
+        if ((row["history_until"] is not None and batch.window_start > row["history_until"])
+                or (row["history_from"] is not None and batch.window_end < row["history_from"])):
             raise HTTPException(409, "History interval gap")
     checksum = digest(batch.model_dump(mode="json"))
     fields = dict(connection_id=row["id"], epoch=grant.epoch, seq=batch.seq, event_id=batch.event_id)
@@ -564,7 +660,17 @@ async def accept_batch(db, grant, batch, settings):
             raise HTTPException(409, "Replay conflict")
     else:
         if batch.seq != await watermark(db, grant) + 1:
+            logging.getLogger(__name__).warning('{"metric":"monitor_alert","reason":"sequence_gap"}')
             raise HTTPException(409, "Sequence gap")
+        if preceding_receipt is not None and not await db.scalar(
+            select(table.seq).where(
+                table.connection_id == row["id"],
+                table.epoch == grant.epoch,
+                table.seq == batch.seq - 1,
+                table.event_id == preceding_receipt,
+            )
+        ):
+            raise HTTPException(409, "History page gap")
         for item in batch.events:
             await record(db, account, event_payload(item), origin="mt5-monitor", reference=str(item.mt5_deal_ticket))
             await project_history(db, account, item)
@@ -578,19 +684,25 @@ async def accept_batch(db, grant, batch, settings):
             await db.execute(
                 update(connections)
                 .where(connections.c.id == row["id"])
-                .values(history_until=max(row["history_until"] or 0, batch.window_end))
+                .values(
+                    history_error=None,
+                    history_until=max(row["history_until"] or 0, batch.window_end),
+                    history_from=min(row["history_from"], batch.window_start)
+                    if row["history_from"] is not None
+                    else batch.window_start,
+                )
             )
         await db.execute(insert(receipts).values(**fields, digest=checksum))
         await db.execute(update(connections).where(connections.c.id == row["id"]).values(account_id=account.id))
-    await db.commit()
+    await financial_commit(db, "replay" if previous else "backfill")
     return {"type": "ack", **fields}
 
 
 @router.websocket("/ws/account-monitor")
 async def ingest(socket: WebSocket, settings=Depends(get_settings)):
     try:
-        scope = socket.headers.get("x-monitor-scope", "investor-history")
-        if scope not in {"investor-history", "investor-live"}:
+        scope = socket.headers.get("x-monitor-scope", "investor-replay")
+        if scope not in {"investor-replay", "investor-live"}:
             raise HTTPException(403)
         grant = authorize(socket.headers, socket.url.scheme, scope, settings)
         factory = get_session_factory()
@@ -633,7 +745,7 @@ async def ingest(socket: WebSocket, settings=Depends(get_settings)):
                         raise HTTPException(403)
                     ack = await accept_snapshot(db, grant, LiveSnapshot.model_validate(wire), settings)
                 else:
-                    ack = await accept_batch(db, grant, Batch.model_validate_json(message), settings)
+                    ack = await accept_batch(db, grant, json.loads(message), settings)
             await socket.send_json(ack)
         await socket.close(code=1008)
     except WebSocketDisconnect:

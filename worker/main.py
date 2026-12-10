@@ -36,6 +36,7 @@ from app.modules.intelligence.router import (
     run_calendar_refresh,
     run_news_refresh,
 )
+from app.modules.mt5_monitor.schema_v1 import dispatch_projections
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [worker] %(levelname)s %(message)s")
 logger = logging.getLogger("terminal.worker")
@@ -691,6 +692,9 @@ async def run_worker_loop() -> None:
                 and _dispatch_job("ledger_reconcile", lambda: reconcile_accounts(session_factory))
             ):
                 next_reconciliation = now_mono + 60
+
+            if settings.mt5_monitor_enabled:
+                _dispatch_job("monitor_outbox", lambda: dispatch_projections(session_factory, ws_hub))
 
             if settings.balance_ledger_enabled and settings.balance_ledger_reads:
                 _dispatch_job("ledger_outbox", lambda: dispatch_outbox(session_factory, ws_hub))

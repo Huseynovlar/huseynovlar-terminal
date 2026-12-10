@@ -236,9 +236,11 @@ function MenuBarPopoverPage() {
   }, [settingsOpen]);
 
   const summaryRequest = useRef(0);
+  const recentFields = useRef<Partial<AccountSummaryResponse>>({});
   const [loadedMode, setLoadedMode] = useState<string | null>(null);
   const fetchSummary = useCallback(async (mode: string) => {
     const request = ++summaryRequest.current;
+    recentFields.current = {};
     const qs = mode.startsWith("account:")
       ? `?account_id=${encodeURIComponent(mode.slice("account:".length))}`
       : `?env=${encodeURIComponent(mode === "demo" || mode === "all" ? mode : "live")}`;
@@ -249,6 +251,7 @@ function MenuBarPopoverPage() {
       setSummary((prev) => ({
         ...prev,
         ...res,
+        ...recentFields.current,
         accounts: res.accounts ?? prev.accounts ?? [],
       }));
     } catch {
@@ -268,6 +271,16 @@ function MenuBarPopoverPage() {
     let closed = false;
     const unlisteners: Array<() => void> = [];
 
+    let portfolioRevision = 0;
+    const accountRevisions = new Map<string, number>();
+    const updateFields = (incoming: Record<string, unknown>) => {
+      const fields: Partial<AccountSummaryResponse> = {};
+      for (const [key, value] of Object.entries(incoming)) {
+        if (typeof value === "number" && Number.isFinite(value)) Object.assign(fields, { [key]: value });
+      }
+      Object.assign(recentFields.current, fields);
+      setSummary((prev) => ({ ...prev, ...fields }));
+    };
     const applyLiveAccountPayload = (msg: {
       type?: string;
       data?: Record<string, unknown>;
@@ -283,23 +296,30 @@ function MenuBarPopoverPage() {
         const incomingConnected =
           typeof d.terminal_connected === "boolean" ? d.terminal_connected : true;
         if (config.mode === "live" && p) {
-          setSummary((prev) => ({
-            ...prev,
-            bridge_connected: incomingConnected || prev.bridge_connected,
-            total_balance_usd: Number(p.total_balance_usd ?? prev.total_balance_usd),
-            total_equity_usd: Number(p.total_equity_usd ?? prev.total_equity_usd),
-            floating_pnl_usd: Number(p.total_floating_pnl_usd ?? p.floating_pnl_usd ?? prev.floating_pnl_usd),
-            pnl_today_usd: Number(p.pnl_today_usd ?? prev.pnl_today_usd),
-            open_positions_count: Number(p.open_positions_count ?? prev.open_positions_count),
-          }));
+          if (typeof p.portfolio_cursor === "number") {
+            if (p.portfolio_cursor <= portfolioRevision) return;
+            portfolioRevision = p.portfolio_cursor;
+          }
+          setSummary((prev) => ({ ...prev, bridge_connected: incomingConnected }));
+          updateFields({
+            total_balance_usd: p.total_balance_usd,
+            total_equity_usd: p.total_equity_usd,
+            floating_pnl_usd: p.total_floating_pnl_usd ?? p.floating_pnl_usd,
+            pnl_today_usd: p.pnl_today_usd,
+            open_positions_count: p.open_positions_count,
+          });
         } else if (config.mode === `account:${String(d.account_id ?? "")}`) {
-          setSummary((prev) => ({
-            ...prev,
-            bridge_connected: incomingConnected,
-            total_balance_usd: Number(d.balance_usd ?? prev.total_balance_usd),
-            total_equity_usd: Number(d.equity_usd ?? prev.total_equity_usd),
-            floating_pnl_usd: Number(d.floating_pnl_usd ?? prev.floating_pnl_usd),
-          }));
+          if (typeof d.financial_cursor === "number") {
+            const id = String(d.account_id);
+            if (d.financial_cursor <= (accountRevisions.get(id) ?? 0)) return;
+            accountRevisions.set(id, d.financial_cursor);
+          }
+          setSummary((prev) => ({ ...prev, bridge_connected: incomingConnected }));
+          updateFields({
+            total_balance_usd: d.balance_usd,
+            total_equity_usd: d.equity_usd,
+            floating_pnl_usd: d.floating_pnl_usd,
+          });
         } else if (incomingConnected) {
           setSummary((prev) => (prev.bridge_connected ? prev : { ...prev, bridge_connected: true }));
         }
@@ -326,16 +346,8 @@ function MenuBarPopoverPage() {
       unlisteners.push(
         desktopTransportCoordinator.onRelayedSnapshot((snap) => {
           if (closed || !snap?.livePortfolio || config.mode !== "live") return;
-          const lp = snap.livePortfolio;
-          setSummary((prev) => ({
-            ...prev,
-            bridge_connected: snap.connected || prev.bridge_connected,
-            total_balance_usd: Number(lp.total_balance_usd ?? prev.total_balance_usd),
-            total_equity_usd: Number(lp.total_equity_usd ?? prev.total_equity_usd),
-            floating_pnl_usd: Number(lp.total_floating_pnl_usd ?? prev.floating_pnl_usd),
-            pnl_today_usd: Number(lp.pnl_today_usd ?? prev.pnl_today_usd),
-            open_positions_count: Number(lp.open_positions_count ?? prev.open_positions_count),
-          }));
+          applyLiveAccountPayload({ type: "snapshot", portfolio: { ...snap.livePortfolio },
+            data: { terminal_connected: snap.connected } });
         }),
       );
 

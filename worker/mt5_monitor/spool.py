@@ -1,5 +1,6 @@
 """One durable event stream per private worker database; replaceable snapshots bypass this queue."""
 
+import hashlib
 import sqlite3
 import time
 from contextlib import closing
@@ -21,6 +22,10 @@ class Spool:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS pending (seq INTEGER PRIMARY KEY, event_id TEXT UNIQUE, "
                 "payload BLOB NOT NULL, queued_at_ms INTEGER)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS captured (page INTEGER PRIMARY KEY, event_id TEXT, payload BLOB,"
+                " queued_at_ms INTEGER, window_end INTEGER)"
             )
             if "queued_at_ms" not in {row[1] for row in db.execute("PRAGMA table_info(pending)")}:
                 db.execute("ALTER TABLE pending ADD COLUMN queued_at_ms INTEGER")
@@ -56,6 +61,49 @@ class Spool:
     def _check_owner(self, db):
         if db.execute("SELECT connection_id, epoch FROM stream").fetchone() != self.owner:
             raise ValueError("Spool ownership mismatch")
+
+    def resume_sequence(self, committed):
+        if type(committed) is not int or committed < 0:
+            raise ValueError("Invalid server watermark")
+        with closing(self._open()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self._check_owner(db)
+            acknowledged, last = db.execute("SELECT acknowledged,last_seq FROM stream").fetchone()
+            if last == 0:
+                db.execute("UPDATE stream SET acknowledged=?,last_seq=?", (committed, committed))
+            elif not acknowledged <= committed <= last:
+                raise ValueError("Server watermark conflicts with durable queue")
+
+    def stage_window(self, payloads, end):
+        """Make every signed page recoverable together, before opening the transport."""
+        with closing(self._open()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self._check_owner(db)
+            if db.execute("SELECT 1 FROM captured LIMIT 1").fetchone():
+                raise ValueError("History window already queued")
+            queued = time.time_ns() // 1000000
+            db.executemany(
+                "INSERT INTO captured VALUES (?,?,?,?,?)",
+                ((i, hashlib.sha256(page).hexdigest(), page, queued, end) for i, page in enumerate(payloads)),
+            )
+
+    def staged_end(self):
+        with closing(self._open()) as db:
+            self._check_owner(db)
+            return db.execute("SELECT max(window_end) FROM captured").fetchone()[0]
+
+    def enqueue_next(self):
+        with closing(self._open()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self._check_owner(db)
+            row = db.execute("SELECT page,event_id,payload,queued_at_ms FROM captured ORDER BY page LIMIT 1").fetchone()
+            if row is None:
+                return False
+            db.execute("DELETE FROM captured WHERE page=?", (row[0],))
+            seq = db.execute("SELECT last_seq+1 FROM stream").fetchone()[0]
+            db.execute("INSERT INTO pending VALUES (?,?,?,?)", (seq, *row[1:]))
+            db.execute("UPDATE stream SET last_seq=?", (seq,))
+            return True
 
     def append(self, event_id: str, payload: bytes) -> int:
         if not event_id or not payload:
@@ -94,10 +142,17 @@ class Spool:
     def metrics(self):
         with closing(self._open()) as db:
             depth, known, oldest = db.execute(
-                "SELECT COUNT(*), COUNT(queued_at_ms), MIN(queued_at_ms) FROM pending"
+                "SELECT COUNT(*), COUNT(queued_at_ms), MIN(queued_at_ms) FROM (SELECT queued_at_ms FROM pending "
+                "UNION ALL SELECT queued_at_ms FROM captured)"
             ).fetchone()
         age = max(0, time.time_ns() // 1000000 - oldest) if oldest is not None and known == depth else None
         return {"queue_depth": depth, "oldest_unacked_ms": age, "spool_bytes": self.path.stat().st_size}
+
+    def queue_time(self, seq):
+        with closing(self._open()) as db:
+            self._check_owner(db)
+            row = db.execute("SELECT queued_at_ms FROM pending WHERE seq=?", (seq,)).fetchone()
+            return row[0] if row else None
 
     def pending(self, limit: int = 100):
         if not 1 <= limit <= 1000:

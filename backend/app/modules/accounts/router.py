@@ -368,7 +368,8 @@ def _serialize_account(
         "balance_updated_at": hb.isoformat() if (hb and has_balance) else None,
         "has_balance": has_balance,
         **({"ledger_enabled": True} if visible(a.id) else {}),
-        "status_source": "bridge",
+        "status_source": "mt5_monitor" if a.api_key_prefix == "monitor-only" else "bridge",
+        "monitoring_only": a.api_key_prefix == "monitor-only",
         "last_balance": a.last_balance,
         "last_balance_usd": bal_usd,
         "last_equity": a.last_equity,
@@ -939,7 +940,7 @@ async def list_accounts(
         pos_vol_map[p.account_id] = pos_vol_map.get(p.account_id, 0.0) + float(p.volume or 0.0)
 
     profiles = {p.id: p for p in (await db.execute(select(ExnessProfile))).scalars().all()}
-    return page.apply(
+    cards = page.apply(
         [
             _serialize_account(
                 r,
@@ -952,6 +953,19 @@ async def list_accounts(
             for r in rows
         ]
     )
+    if settings.mt5_monitor_enabled and cards:
+        from app.modules.mt5_monitor.schema_v1 import connections
+
+        linked = dict((await db.execute(select(connections.c.account_id, connections.c.projection)
+                      .where(connections.c.account_id.in_([card["id"] for card in cards])))).all())
+        for card in cards:
+            projection = linked.get(card["id"]) or {}
+            if card["monitoring_only"] and card["id"] in linked and visible():
+                card["ledger_enabled"] = True
+            if projection.get("source") == "MT5_MONITORING":
+                card.update(status_source="mt5_monitor", margin_usd=projection.get("margin_usd"),
+                            free_margin_usd=projection.get("free_margin_usd"))
+    return cards
 
 
 @router.get("/accounts/summary")
@@ -976,7 +990,6 @@ async def get_accounts_summary(
 
     accounts = (await db.execute(stmt)).scalars().all()
     acc_ids = [a.id for a in accounts]
-    acc_map = {a.id: a for a in accounts}
     profiles = {p.id: p for p in (await db.execute(select(ExnessProfile))).scalars().all()}
 
     total_balance_usd = sum_accounts_usd(accounts, "last_balance")
@@ -1015,38 +1028,10 @@ async def get_accounts_summary(
             }
         )
 
-    # Realized PnL since 00:00 UTC (excluding ALLINT / INTERNAL_TRANSFER) via SQL GROUP BY
-    now_utc = datetime.now(UTC)
-    start_today_msc = int(now_utc.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
-    today_realized_usd = 0.0
-    if acc_ids:
-        comment_upper = func.upper(func.coalesce(Deal.comment, ""))
-        today_rows = (
-            await db.execute(
-                select(
-                    Deal.account_id,
-                    func.coalesce(
-                        func.sum(
-                            func.coalesce(Deal.profit, 0.0)
-                            + func.coalesce(Deal.commission, 0.0)
-                            + func.coalesce(Deal.swap, 0.0)
-                        ),
-                        0.0,
-                    ),
-                )
-                .where(
-                    Deal.account_id.in_(acc_ids),
-                    Deal.time_msc >= start_today_msc,
-                    ~comment_upper.contains("ALLINT"),
-                )
-                .group_by(Deal.account_id)
-            )
-        ).all()
-        for acc_id_row, net_raw in today_rows:
-            acc = acc_map.get(acc_id_row)
-            div = (acc.currency_divisor or (100.0 if (acc.currency or "").upper() == "USC" else 1.0)) if acc else 1.0
-            today_realized_usd += float(net_raw or 0.0) / div
+    from app.modules.ingest.router import realized_trading_usd_today
 
+    now_utc = datetime.now(UTC)
+    today_realized_usd = await realized_trading_usd_today(db, acc_ids, now_utc)
     pnl_today_usd = round(today_realized_usd + floating_pnl_usd, 2)
     day_start_balance = max(0.01, total_balance_usd - today_realized_usd)
     daily_dd_pct = round(max(0.0, (-pnl_today_usd / day_start_balance) * 100.0), 2) if pnl_today_usd < 0 else 0.0
@@ -1882,6 +1867,9 @@ async def get_account(
         if projection and projection.get("source") == "MT5_MONITORING":
             monitor_fields = {key: projection[key] for key in ("pending_orders", "margin_usd", "free_margin_usd")
                               if key in projection}
+            monitor_fields["status_source"] = "mt5_monitor"
+            if account.api_key_prefix == "monitor-only" and visible():
+                monitor_fields["ledger_enabled"] = True
 
     return {
         **_serialize_account(

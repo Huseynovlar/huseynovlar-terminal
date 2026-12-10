@@ -5,6 +5,7 @@ import os
 import ssl
 import time
 import urllib.request
+from collections import Counter
 from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
@@ -138,6 +139,19 @@ def main():
             )
             with opener.open(request, timeout=5) as response:
                 rows = json.load(response)
+            alerts = Counter(row["actual"] for row in rows if row["actual"] in {
+                "STALE", "SPOOL_FULL", "AUTH_FAILED", "INVESTOR_ACCESS_UNVERIFIED", "IDENTITY_MISMATCH"
+            })
+            alerts.update(row["history_error"] for row in rows if row.get("history_error"))
+            current_ms = int(time.time() * 1000)
+            active = [row for row in rows if row["desired"] == "RUNNING"]
+            ages = [current_ms - row["captured_at_ms"] for row in active if row.get("captured_at_ms")]
+            lag = [current_ms - row["history_until"] * 1000 for row in active if row.get("history_until")]
+            print(json.dumps({"metric": "monitor_pool", "at_ms": current_ms, "assigned_capacity": slots,
+                              "running_desired": len(active), "oldest_capture_ms": max(ages, default=None),
+                              "max_history_lag_ms": max(lag, default=None)}), flush=True)
+            if alerts:
+                print(json.dumps({"metric": "monitor_alerts", "counts": alerts}), flush=True)
             print(
                 json.dumps(
                     {"waiting_for_capacity": reconcile(root, slots, rows, credential_assignment, report_waiting)}

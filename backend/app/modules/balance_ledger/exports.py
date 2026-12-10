@@ -4,7 +4,7 @@ from sqlalchemy import String, cast, exists, select
 
 from app.db.models import Deal
 from app.modules.balance_ledger import schema_v1 as s
-from app.modules.balance_ledger.flags import allowed_accounts, visible
+from app.modules.balance_ledger.flags import effective_accounts, visible
 from app.modules.balance_ledger.router import enrich, serialize
 
 FIELDS = ("event_id", "revision", "source", "status", "currency", "balance_before", "balance_delta", "balance_after")
@@ -58,7 +58,7 @@ async def recovered_statement_rows(db, accounts):
     query = (
         select(s.events, ledger.account_id, ledger.currency, ledger.revision.label("account_revision"))
         .join(s.accounts, ledger.id == e.ledger_account_id)
-        .where(ledger.account_id.in_(set(accounts) & allowed_accounts()), e.source == "MT5", ~legacy)
+        .where(ledger.account_id.in_(set(accounts) & await effective_accounts(db)), e.source == "MT5", ~legacy)
         .order_by(e.time_msc.desc(), e.id.desc())
     )
     for row in (await db.execute(query)).mappings():

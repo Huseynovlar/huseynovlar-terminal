@@ -39,7 +39,7 @@ from app.modules.balance_ledger import history_sync
 from app.modules.balance_ledger.domain import money
 from app.modules.balance_ledger.flags import capture
 from app.modules.balance_ledger.service import event_payload, legacy_raw, record, record_anchor
-from app.modules.mt5_monitor.schema_v1 import connections, store_projection
+from app.modules.mt5_monitor.schema_v1 import connections, store_projection, version_portfolio
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
 
@@ -134,7 +134,13 @@ def _is_valid_ea_candidate(
     return timeframe.strip().upper() != "PERIOD_CURRENT"
 
 
-def _classify_balance_op(amount: float, comment: str) -> str:
+def _classify_balance_op(amount: float, comment: str, deal_type: int = 2) -> str:
+    broker_kind = {
+        3: "CREDIT", 4: "CHARGE", 5: "CORRECTION", 6: "BONUS", 7: "COMMISSION",
+        8: "COMMISSION_DAILY", 9: "COMMISSION_MONTHLY", 10: "AGENT_DAILY", 11: "AGENT_MONTHLY", 12: "INTEREST",
+    }.get(deal_type)
+    if broker_kind:
+        return broker_kind
     low = comment.lower()
     if "vault" in low or "хранилищ" in low:
         return "EXNESS_VAULT"
@@ -145,15 +151,33 @@ def _classify_balance_op(amount: float, comment: str) -> str:
     return "DEPOSIT" if amount >= 0 else "WITHDRAWAL"
 
 
+async def realized_trading_usd_today(db, account_ids, now):
+    start_ms = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
+    return await db.scalar(select(func.coalesce(func.sum(Deal.net_profit_usd), 0)).where(
+        Deal.account_id.in_(account_ids), Deal.deal_type.in_([0, 1]),
+        Deal.time_msc >= start_ms, Deal.time_msc < start_ms + 86400000,
+    ))
+
+
 async def _live_portfolio(db: AsyncSession, now: datetime) -> dict[str, Any]:
     """One USD aggregate for account snapshots and trade events; exact USC->USD truncation applies here."""
-    live_accounts = (await db.execute(select(TradingAccount).where(TradingAccount.is_demo.is_(False)))).scalars().all()
+    live_accounts = (await db.scalars(select(TradingAccount).where(TradingAccount.is_demo.is_(False),
+                                      TradingAccount.is_active.is_(True), TradingAccount.is_archived.is_(False))
+                                      .execution_options(populate_existing=True))).all()
     portfolio: dict[str, Any] = {
         "total_balance_usd": sum_accounts_usd(live_accounts, "last_balance"),
         "total_equity_usd": sum_accounts_usd(live_accounts, "last_equity"),
         "total_floating_pnl_usd": sum_accounts_usd(live_accounts, "last_floating_pnl"),
         "accounts_count": len(live_accounts),
+        "open_positions_count": 0,
+        "active_robots_count": 0,
     }
+    # Freshness of a portfolio requires a financial observation from every member.
+    observed = [account.last_heartbeat_at for account in live_accounts if account.terminal_connected]
+    if observed and len(observed) == len(live_accounts) and all(observed):
+        portfolio["observed_at_ms"] = int(min(
+            (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)).timestamp() for stamp in observed
+        ) * 1000)
     if live_accounts:
         live_ids = [a.id for a in live_accounts]
         portfolio["open_positions_count"] = (
@@ -166,18 +190,7 @@ async def _live_portfolio(db: AsyncSession, now: datetime) -> dict[str, Any]:
         portfolio["active_robots_count"] = sum(
             effective_robot_status(robot, account_map.get(robot.account_id), now) == "RUNNING" for robot in live_robots
         )
-        today_start = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
-        realized_today = (
-            await db.execute(
-                select(func.coalesce(func.sum(Deal.net_profit_usd), 0)).where(
-                    Deal.account_id.in_(live_ids),
-                    Deal.entry_type.in_([1, 2, 3]),
-                    Deal.deal_type.in_([0, 1]),
-                    Deal.time_msc >= today_start,
-                    Deal.time_msc < today_start + 86_400_000,
-                )
-            )
-        ).scalar_one()
+        realized_today = await realized_trading_usd_today(db, live_ids, now)
         portfolio["pnl_today_usd"] = round(float(realized_today) + portfolio["total_floating_pnl_usd"], 2)
     return portfolio
 
@@ -596,16 +609,27 @@ async def bridge_can_project(db, account_id, snapshot=None):
     if not get_settings().mt5_monitor_enabled:
         return True
     row = (await db.execute(
-        select(connections.c.id, connections.c.source_override, connections.c.pending_source)
+        select(connections.c.id, connections.c.source_override, connections.c.pending_source,
+               connections.c.captured_at_ms, connections.c.desired, connections.c.projection)
         .where(connections.c.account_id == account_id).with_for_update()
     )).one_or_none()
     if row is None:
         return True
-    if row.pending_source == "TRADING_BRIDGE" and snapshot is not None:
+    if snapshot is not None:
+        prior_capture = (row.projection or {}).get("bridge_capture_ms")
+        if prior_capture and snapshot.sent_at_msc <= prior_capture:
+            return False
+    now_ms = datetime.now(UTC).timestamp() * 1000
+    stale_monitor = row.source_override == "MT5_MONITORING" and (
+        row.desired != "RUNNING" or now_ms - (row.captured_at_ms or 0) > 30000
+    )
+    if snapshot is not None and (row.pending_source == "TRADING_BRIDGE" or (not row.pending_source and stale_monitor)):
+        if row.captured_at_ms and not row.captured_at_ms < snapshot.sent_at_msc <= now_ms + 1000:
+            return False
         if not snapshot.terminal_connected or "open_positions" not in snapshot.model_fields_set:
             return False
         await db.execute(update(connections).where(connections.c.id == row.id).values(
-            source_override="TRADING_BRIDGE", pending_source=None
+            source_override="TRADING_BRIDGE", pending_source=None, source_epoch=connections.c.source_epoch + 1
         ))
         return True
     return row.source_override != "MT5_MONITORING"
@@ -838,7 +862,9 @@ async def ingest_snapshot(
         }
         for p in body.open_positions
     ]
-    portfolio = await _live_portfolio(db, now)
+    portfolio = (
+        await version_portfolio(db, now) if get_settings().mt5_monitor_enabled else await _live_portfolio(db, now)
+    )
     snapshot_data = {
         "account_id": account.id,
         "mt5_login": account.mt5_login,
@@ -863,6 +889,7 @@ async def ingest_snapshot(
         "ts": now.isoformat(),
     }
     if get_settings().mt5_monitor_enabled:
+        snapshot_data.update(source="TRADING_BRIDGE", bridge_capture_ms=body.sent_at_msc)
         await store_projection(db, account.id, snapshot_data)
     await db.commit()
     await ws_hub.broadcast("snapshot", snapshot_data)
@@ -1007,7 +1034,7 @@ async def ingest_trade_event(
                 await db.commit()
             return {"status": "duplicate", "kind": "balance_operation"}
 
-        op_kind = _classify_balance_op(body.profit, body.comment)
+        op_kind = _classify_balance_op(body.profit, body.comment, body.deal_type)
         amount_usd = round(body.profit / div, 4)
         op = BalanceOperation(
                 account_id=account.id,
@@ -1101,6 +1128,9 @@ async def ingest_trade_event(
 
     if body.mt5_deal_ticket > account.last_synced_deal_ticket:
         account.last_synced_deal_ticket = body.mt5_deal_ticket
+    portfolio = (
+        await version_portfolio(db, now) if get_settings().mt5_monitor_enabled else await _live_portfolio(db, now)
+    )
     await db.commit()
 
     await ws_hub.broadcast(
@@ -1124,7 +1154,7 @@ async def ingest_trade_event(
             "slippage_usd": slippage_usd,
             "comment": body.comment,
             "time_msc": body.time_msc,
-            "portfolio": await _live_portfolio(db, now),
+            "portfolio": portfolio,
         },
     )
     if disc_from_trade is not None:
@@ -1248,6 +1278,17 @@ def _position_tick_event(body: TicksPayload, account: TradingAccount) -> dict[st
     }
 
 
+async def publish_bridge_positions(db, body, account):
+    if not await bridge_can_project(db, account.id):
+        return
+    event = _position_tick_event(body, account)
+    if get_settings().mt5_monitor_enabled:
+        epoch = await db.scalar(select(connections.c.source_epoch).where(connections.c.account_id == account.id))
+        if epoch is not None:
+            event["source_epoch"] = epoch
+    await ws_hub.broadcast("position_tick", event)
+
+
 async def _process_mt5_ticks(symbol: str, ticks: list[TickItem]) -> int:
     raw_sym = symbol.strip().upper()
     canon_sym = canonical_asset_code(raw_sym) or raw_sym
@@ -1286,8 +1327,8 @@ async def ingest_ticks(
 ) -> dict[str, Any]:
     """Ingest sub-second / 1-second millisecond CopyTicks batches from ExnessPanelBridge.mq5."""
     recorded = await _process_mt5_ticks(body.symbol, body.ticks)
-    if body.position_pnl and await bridge_can_project(db, account.id):
-        await ws_hub.broadcast("position_tick", _position_tick_event(body, account))
+    if body.position_pnl:
+        await publish_bridge_positions(db, body, account)
     return {"status": "ok", "recorded": recorded}
 
 
@@ -1442,8 +1483,7 @@ async def ingest_ws_stream(ws: WebSocket) -> None:
                     await _process_mt5_ticks(parsed.symbol, parsed.ticks)
                     if parsed.position_pnl:
                         async def publish_position_tick(db, ticks=parsed):
-                            if await bridge_can_project(db, acc_id):
-                                await ws_hub.broadcast("position_tick", _position_tick_event(ticks, account))
+                            await publish_bridge_positions(db, ticks, account)
                         await _with_db(publish_position_tick)
                 elif mtype == "snapshot":
 

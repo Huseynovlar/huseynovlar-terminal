@@ -17,6 +17,8 @@ interface Connection {
   actual: string;
   captured_at_ms: number | null;
   desired: string;
+  history_error: string | null;
+  history_from: number | null;
   history_until: number | null;
   history_paused: boolean;
   pending_source: string | null;
@@ -150,7 +152,8 @@ export function MonitorConnections({ servers }: { servers: string[] }) {
               Основной источник: {current.primary_source === "TRADING_BRIDGE" ? "Trading Bridge" : current.primary_source === "MT5_MONITORING" ? "MT5 Monitoring" : "—"}
               <br />
               {current.pending_source && <>Ожидается снимок {current.pending_source === "TRADING_BRIDGE" ? "Trading Bridge" : "MT5 Monitoring"}<br /></>}
-              История проверена до: {current.history_until == null ? "—" : new Date(current.history_until * 1000).toLocaleString()}
+              {current.history_error && <>{current.history_error === "SPOOL_FULL" ? "Очередь истории заполнена" : "История временно недоступна"}<br /></>}
+              Получена история: {current.history_from == null ? "—" : new Date(current.history_from * 1000).toLocaleString()} — {current.history_until == null ? "—" : new Date(current.history_until * 1000).toLocaleString()}
             </p>
             <FormField label="Действие" htmlFor="monitor-action">
               <select
@@ -226,6 +229,16 @@ export function MonitorConnections({ servers }: { servers: string[] }) {
               maxLength={128}
             />
           </FormField>
+        )}
+        {(!selected || action === "rotate") && (
+          <label>
+            <input type="checkbox" required /> Подтверждаю, что пароль даёт доступ только для чтения
+          </label>
+        )}
+        {selected && (action === "stop" || action === "resync") && (
+          <label key={action}>
+            <input type="checkbox" required /> {action === "stop" ? "Подтверждаю остановку мониторинга" : "Подтверждаю повторную загрузку истории"}
+          </label>
         )}
         {selected && action === "disconnect" && (
           <label>

@@ -18,7 +18,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
 from app.db.models import TradingAccount, User
 from app.modules.brokers.mt5_monitor import Mt5MonitoringAdapter
-from app.modules.mt5_monitor.schema_v1 import connections, operations
+from app.modules.mt5_monitor.schema_v1 import connections, operations, portfolio_state
 from app.modules.mt5_monitor.vault import load_key, seal
 
 
@@ -41,6 +41,9 @@ public = tuple(
         "account_id",
         "captured_at_ms",
         "history_until",
+        "history_from",
+        "history_error",
+        "source_epoch",
         "history_paused",
         "pending_source",
     )
@@ -201,6 +204,7 @@ async def register(
     settings=Depends(get_settings),
 ):
     body = await secret_body(request, Registration)
+    body.server = settings.mt5_monitor_server_aliases.get(body.server, body.server)
     if body.server not in servers(settings) or int(body.login) >= 2**64 or not body.name.strip():
         raise HTTPException(422, "Invalid account identity")
     key = vault_key(settings)
@@ -229,10 +233,18 @@ async def register(
 
 @router.get("/financial-snapshot")
 async def financial_snapshot(_=Depends(get_current_user), db=Depends(get_db)):
-    rows = await db.execute(
-        select(connections.c.projection, connections.c.projection_cursor).where(connections.c.projection.is_not(None))
-    )
-    return {"accounts": [dict(payload, financial_cursor=cursor) for payload, cursor in rows]}
+    # One SQL statement puts all account cursors and the portfolio on the same MVCC snapshot.
+    aggregate = select(portfolio_state.c.portfolio).where(portfolio_state.c.id == 1).scalar_subquery()
+    rows = await db.execute(select(connections.c.projection, connections.c.projection_cursor, aggregate)
+                            .where(connections.c.projection.is_not(None)))
+    accounts = []
+    for payload, cursor, portfolio in rows:
+        account = dict(payload, financial_cursor=cursor)
+        if portfolio is not None:
+            account["portfolio"] = portfolio
+        accounts.append(account)
+    return {"accounts": accounts}
+
 
 
 @router.get("/{connection_id}/status")
@@ -326,8 +338,8 @@ async def operate(
     elif action != "start" or row["desired"] != "RUNNING":
         changes.update(desired="RUNNING", actual="BACKFILLING" if action == "resync" else "PROVISIONING")
     if action == "resync":
-        changes.update(history_until=None, history_paused=False)
+        changes.update(history_from=None, history_until=None, history_paused=False, history_error=None)
     if changes:
-        changes.update(lease_owner=None, lease_expires=None, stream_session=None)
+        changes.update(lease_owner=None, lease_expires=None, stream_session=None, live_session=None)
         await db.execute(update(connections).where(connections.c.id == cid).values(**changes, epoch=row["epoch"] + 1))
     return await finish(db, user, idempotency_key, intent, action, cid)

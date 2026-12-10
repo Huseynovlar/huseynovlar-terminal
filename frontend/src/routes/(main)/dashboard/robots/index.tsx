@@ -59,6 +59,7 @@ interface BrokerItem {
 }
 
 interface AccountItem {
+  monitoring_only?: boolean;
   id: string;
   mt5_login: string;
   name: string;
@@ -270,7 +271,7 @@ function RobotsAndBridgesPage() {
         apiRequest<DiscoveredItem[]>("/robots/discovered"),
       ]);
       setBrokers(Array.isArray(bRes) ? bRes : []);
-      setAccounts(Array.isArray(aRes) ? aRes : []);
+      setAccounts(Array.isArray(aRes) ? aRes.filter((account) => !account.monitoring_only) : []);
       setDiscovered(Array.isArray(dRes) ? dRes : []);
     } catch {
       // ignore

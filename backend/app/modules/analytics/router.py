@@ -47,7 +47,7 @@ from app.db.models import (
 from app.modules.accounts.bridge_tools import serialize_broker_badge
 from app.modules.analytics.execution_and_portfolios import ext_router
 from app.modules.balance_ledger.exports import FIELDS, export_rows, recovered_statement_rows, safe_text
-from app.modules.balance_ledger.flags import allowed_accounts, capture, visible
+from app.modules.balance_ledger.flags import capture_registered, effective_accounts, visible
 from app.modules.balance_ledger.router import enrich
 from app.modules.balance_ledger.service import manual_revision
 from app.modules.balance_ledger.transfers import portfolio_flows
@@ -1377,12 +1377,10 @@ async def list_journal_round_trip_trades(
         comm_usd = sum(x.commission / div for x in group)
         swap_usd = sum(x.swap / div for x in group)
         fee_usd = sum(x.fee / div for x in group)
-        net_usd = sum(_deal_net_usd(x, acc_map) for x in outs)
-        if net_usd == 0.0 and (gross_usd != 0.0 or comm_usd != 0.0 or swap_usd != 0.0):
-            net_usd = gross_usd + comm_usd + swap_usd + fee_usd
+        net_usd = sum(_deal_net_usd(x, acc_map) for x in group)
 
-        open_msc = first_in.time_msc
-        dur_sec = max(0, int((close_msc - open_msc) // 1000))
+        open_msc = first_in.time_msc if ins else None
+        dur_sec = max(0, int((close_msc - open_msc) // 1000)) if open_msc is not None else None
         vol = round(sum(float(x.volume or 0.0) for x in outs), 4)
 
         raw_tags = [str(t) for t in (last_out.tags or [])]
@@ -1399,8 +1397,6 @@ async def list_journal_round_trip_trades(
         rob_name = robot_map.get((last_out.account_id, magic), "Ручная" if magic == 0 else f"EA #{magic}")
         broker_name = brk.name if brk else ""
         account_display = serialize_broker_badge(broker_name, acc.mt5_login if acc else "", acc.name if acc else "")
-        mae_usd = round(min(0.0, net_usd), 2)
-        mfe_usd = round(max(0.0, net_usd), 2)
 
         return {
             "id": last_out.id,
@@ -1415,17 +1411,19 @@ async def list_journal_round_trip_trades(
             "position_id": int(last_out.position_id or last_out.mt5_deal_ticket),
             "symbol": last_out.symbol,
             "side": trade_side,
-            "open_time_utc": datetime.fromtimestamp(open_msc / 1000, tz=UTC).isoformat(),
+            "open_time_utc": (datetime.fromtimestamp(open_msc / 1000, tz=UTC).isoformat()
+                              if open_msc is not None else None),
             "close_time_utc": datetime.fromtimestamp(close_msc / 1000, tz=UTC).isoformat(),
             "close_time_msc": close_msc,
             "duration_sec": dur_sec,
             "volume_lots": vol,
-            "entry_price": first_in.price,
+            "entry_price": first_in.price if ins else None,
             "exit_price": last_out.price,
-            "mae_usd": mae_usd,
-            "mfe_usd": mfe_usd,
+            "mae_usd": None,
+            "mfe_usd": None,
             "r_multiple": 0.0,
             "gross_pnl_usd": round(gross_usd, 2),
+            "fee_usd": round(fee_usd, 2),
             "commission_usd": round(comm_usd, 2),
             "swap_usd": round(swap_usd, 2),
             "commission_swap_usd": round(comm_usd + swap_usd, 2),
@@ -1480,9 +1478,9 @@ async def list_journal_round_trip_trades(
 
     # Compute R-Multiple relative to average loss (1R)
     loss_vals = [abs(t["net_pnl_usd"]) for t in trades if t["net_pnl_usd"] < 0]
-    avg_r_unit = (sum(loss_vals) / len(loss_vals)) if loss_vals else 10.0
+    avg_r_unit = (sum(loss_vals) / len(loss_vals)) if loss_vals else None
     for t in trades:
-        t["r_multiple"] = round(t["net_pnl_usd"] / avg_r_unit, 2) if avg_r_unit > 1e-6 else 0.0
+        t["r_multiple"] = round(t["net_pnl_usd"] / avg_r_unit, 2) if avg_r_unit and avg_r_unit > 1e-6 else None
 
     # Server-side sorting across all columns (ASC / DESC)
     reverse_sort = sort_dir.lower() == "desc"
@@ -1505,7 +1503,7 @@ async def list_journal_round_trip_trades(
         "robot_name",
     }
     sk = sort_by if sort_by in valid_sort_keys else "close_time_msc"
-    trades.sort(key=lambda x: x.get(sk) if x.get(sk) is not None else "", reverse=reverse_sort)
+    trades.sort(key=lambda x: (x.get(sk) is not None, x.get(sk)), reverse=reverse_sort)
 
     # Server-computed summary bar
     pnls = [t["net_pnl_usd"] for t in trades]
@@ -1517,7 +1515,8 @@ async def list_journal_round_trip_trades(
     wr = round((len(wins) / len(pnls)) * 100.0, 1) if pnls else 0.0
     avg_win = round(gross_win / len(wins), 2) if wins else 0.0
     avg_loss = round(gross_loss / len(losses), 2) if losses else 0.0
-    avg_dur = int(sum(t["duration_sec"] for t in trades) / len(trades)) if trades else 0
+    durations = [t["duration_sec"] for t in trades if t["duration_sec"] is not None]
+    avg_dur = int(sum(durations) / len(durations)) if durations else None
 
     # Per-symbol PnL breakdown (supports multi-asset accounts in Journal)
     sym_agg: dict[str, dict[str, Any]] = {}
@@ -1751,28 +1750,6 @@ async def get_treasury_report(
             continue
         extra_bal_deals.append((bd, raw_amt, amt_usd))
 
-    # Detect paired opposite operations within 60 seconds across user's accounts (same USD amount)
-    pair_candidates: list[tuple[str, str | None, int, float]] = [
-        (o.id, o.account_id, int(o.time_msc), float(o.amount_usd)) for o in ops
-    ] + [
-        (f"deal-{bd.id}", bd.account_id, int(bd.time_msc), amt_usd) for bd, _, amt_usd in extra_bal_deals
-    ]
-    pair_candidates.sort(key=lambda x: x[2], reverse=True)
-
-    paired_internal_ids: set[str] = set()
-    for i, (id_a, acc_a, ts_a, amt_a) in enumerate(pair_candidates):
-        for j in range(i + 1, len(pair_candidates)):
-            id_b, acc_b, ts_b, amt_b = pair_candidates[j]
-            if abs(ts_a - ts_b) > 60_000:
-                break
-            if acc_a == acc_b:
-                continue
-            if amt_a * amt_b < 0:
-                tol = max(0.05, abs(amt_a) * 0.01)
-                if abs(amt_a + amt_b) <= tol:
-                    paired_internal_ids.add(id_a)
-                    paired_internal_ids.add(id_b)
-
     _internal_keywords = ("allint", "internal", "transfer between", "transfer from", "transfer to", "int. transfer")
 
     def _effective_kind(o: BalanceOperation) -> str:
@@ -1780,12 +1757,12 @@ async def get_treasury_report(
             return o.op_kind
         if o.op_kind == "EXNESS_VAULT":
             return "EXNESS_VAULT"
-        if o.op_kind == "INTERNAL_TRANSFER" or o.id in paired_internal_ids:
+        if o.op_kind == "INTERNAL_TRANSFER":
             return "INTERNAL_TRANSFER"
         c = (o.comment or "").lower()
         if any(k in c for k in _internal_keywords):
             return "INTERNAL_TRANSFER"
-        if o.op_kind in ("REBATE", "BONUS", "FEE"):
+        if o.op_kind not in {"DEPOSIT", "WITHDRAWAL"}:
             return o.op_kind
         if o.amount_usd > 0:
             return "DEPOSIT"
@@ -1828,7 +1805,7 @@ async def get_treasury_report(
         snap_ccy = getattr(bd, "currency_snapshot", "") or "USD"
         c_low = (bd.comment or "").lower()
         row_id = f"deal-{bd.id}"
-        if row_id in paired_internal_ids or _is_internal_transfer_deal(bd) or any(
+        if _is_internal_transfer_deal(bd) or any(
             k in c_low for k in _internal_keywords
         ):
             eff = "INTERNAL_TRANSFER"
@@ -1937,7 +1914,7 @@ async def get_treasury_report(
             "balance_discrepancy_usd": discrepancy_usd,
         },
         **(
-            {"ledger_flows": await portfolio_flows(db, allowed_acc_ids & allowed_accounts())}
+            {"ledger_flows": await portfolio_flows(db, allowed_acc_ids & await effective_accounts(db))}
             if visible() else {}
         ),
         "balance_reconciliation": balance_reconciliation,
@@ -2066,7 +2043,7 @@ async def create_treasury_operation(
     )
     db.add(op)
     await db.flush()
-    if capture(account.id):
+    if await capture_registered(db, account.id):
         await manual_revision(db, account, op, "create")
     await record_audit(
         db,
@@ -2108,37 +2085,7 @@ async def get_treasury_operation(
     acc = await db.get(TradingAccount, target_account_id)
     acc_map = {acc.id: acc} if acc else {}
 
-    prior_ops = (
-        (
-            await db.execute(
-                select(BalanceOperation).where(
-                    BalanceOperation.account_id == target_account_id,
-                    BalanceOperation.time_msc < target_time_msc,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    prior_deals = (
-        (
-            await db.execute(
-                select(Deal).where(
-                    Deal.account_id == target_account_id,
-                    Deal.entry_type.in_([1, 2, 3]),
-                    Deal.time_msc <= target_time_msc,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    balance_before = round(
-        sum(p.amount_usd for p in prior_ops) + sum(_deal_net_usd(d, acc_map) for d in prior_deals),
-        2,
-    )
     if op is not None:
-        balance_after = round(balance_before + op.amount_usd, 2)
         payload = _serialize_treasury_op(op, acc_map)
     else:
         assert synthetic_deal is not None
@@ -2155,7 +2102,6 @@ async def get_treasury_operation(
             if _is_internal_transfer_deal(synthetic_deal)
             else ("DEPOSIT" if amt_usd >= 0 else "WITHDRAWAL")
         )
-        balance_after = round(balance_before + amt_usd, 2)
         payload = {
             "id": f"deal-{synthetic_deal.id}",
             "account_id": synthetic_deal.account_id,
@@ -2173,8 +2119,14 @@ async def get_treasury_operation(
             "time_msc": target_time_msc,
             "is_manual": False,
         }
-    payload["balance_before_usd"] = balance_before
-    payload["balance_after_usd"] = balance_after
+    from app.modules.balance_ledger.domain import money, usd
+
+    await enrich(db, [payload])
+    ledger = payload.get("ledger") or {}
+    for field in ("balance_before", "balance_after"):
+        native = ledger.get(field)
+        converted = usd(money(native), ledger["currency"]) if native is not None else None
+        payload[field + "_usd"] = float(converted) if converted is not None else None
     return payload
 
 
@@ -2239,7 +2191,7 @@ async def update_treasury_operation(
     acc = await db.get(TradingAccount, op.account_id)
     div = acc.currency_divisor if acc and acc.currency_divisor else 1.0
 
-    if capture(op.account_id) and op.is_manual and acc:
+    if await capture_registered(db, op.account_id) and op.is_manual and acc:
         await manual_revision(db, acc, op, "before_edit")
     if body.op_kind is not None:
         op.op_kind = body.op_kind
@@ -2252,7 +2204,7 @@ async def update_treasury_operation(
     if body.notes is not None:
         op.notes = body.notes.strip()
 
-    if capture(op.account_id) and op.is_manual and acc:
+    if await capture_registered(db, op.account_id) and op.is_manual and acc:
         await manual_revision(db, acc, op, "edit")
     await record_audit(
         db,
@@ -2281,9 +2233,9 @@ async def delete_treasury_operation(
     op = await db.get(BalanceOperation, op_id)
     if not op:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Treasury operation not found")
-    if capture(op.account_id) and not op.is_manual:
+    if await capture_registered(db, op.account_id) and not op.is_manual:
         raise HTTPException(403, "Broker evidence is immutable")
-    if capture(op.account_id) and op.is_manual:
+    if await capture_registered(db, op.account_id) and op.is_manual:
         account = await db.get(TradingAccount, op.account_id)
         if not account:
             raise HTTPException(409, "Archived manual evidence requires review")

@@ -1,5 +1,9 @@
 """Additive monitor control state. Each installation owns a dedicated database."""
 
+import json
+import logging
+import time
+
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -12,6 +16,7 @@ from sqlalchemy import (
     Table,
     UniqueConstraint,
     false,
+    select,
 )
 
 metadata = MetaData()
@@ -22,6 +27,8 @@ connections = Table(
     Column("login", String(20), nullable=False),
     Column("server", String(128), nullable=False),
     Column("name", String(120), nullable=False),
+    Column("source_epoch", BigInteger, nullable=False, server_default="0"),
+    Column("published_cursor", BigInteger, nullable=False, server_default="0"),
     Column("projection_cursor", BigInteger, nullable=False, server_default="0"),
     Column("projection", JSON(none_as_null=True)),
     Column("pending_source", String(24)),
@@ -35,6 +42,8 @@ connections = Table(
     Column("stream_session", String(36)),
     Column("account_id", String(36)),
     Column("history_paused", Boolean, nullable=False, server_default=false()),
+    Column("history_error", String(32)),
+    Column("history_from", BigInteger),
     Column("history_until", BigInteger),
     Column("captured_at_ms", BigInteger),
     Column("snapshot", JSON(none_as_null=True)),
@@ -80,10 +89,67 @@ historical_orders = Table(
 )
 
 
+portfolio_state = Table(
+    "mt5_monitor_portfolio",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("revision", BigInteger, nullable=False),
+    Column("portfolio", JSON, nullable=False),
+)
+
+
+async def version_portfolio(db, now):
+    from sqlalchemy.dialects.postgresql import insert
+
+    from app.modules.ingest.router import _live_portfolio
+
+    await db.execute(insert(portfolio_state).values(id=1, revision=0, portfolio={}).on_conflict_do_nothing())
+    revision = await db.scalar(
+        portfolio_state.update()
+        .where(portfolio_state.c.id == 1)
+        .values(revision=portfolio_state.c.revision + 1)
+        .returning(portfolio_state.c.revision)
+    )
+    portfolio = dict(await _live_portfolio(db, now), portfolio_cursor=revision)
+    await db.execute(portfolio_state.update().where(portfolio_state.c.id == 1).values(portfolio=portfolio))
+    return portfolio
+
+
+async def dispatch_projections(factory, hub):
+    async with factory.begin() as db:
+        rows = (
+            await db.execute(
+                select(connections.c.id, connections.c.projection_cursor, connections.c.projection)
+                .where(connections.c.projection_cursor > connections.c.published_cursor)
+                .order_by(connections.c.id)
+                .limit(64)
+                .with_for_update(skip_locked=True)
+            )
+        ).all()
+        for connection_id, cursor, payload in rows:
+            started = time.monotonic_ns()
+            await hub.publish_durable_notice("account_update", dict(payload, financial_cursor=cursor))
+            logging.getLogger(__name__).info(json.dumps({
+                "metric": "monitor_redis_publish", "lane": "live", "at_ms": time.time_ns() // 1000000,
+                "latency_ms": (time.monotonic_ns() - started) / 1000000,
+            }))
+            await db.execute(
+                connections.update().where(connections.c.id == connection_id).values(published_cursor=cursor)
+            )
+
+
 async def store_projection(db, account_id, payload):
     """Assign a per-account cursor atomically with the canonical balance and positions."""
-    revision = await db.scalar(connections.update().where(connections.c.account_id == account_id).values(
-        projection=payload, projection_cursor=connections.c.projection_cursor + 1
-    ).returning(connections.c.projection_cursor))
+    target = connections.c.account_id == account_id
+    epoch = await db.scalar(select(connections.c.source_epoch).where(target).with_for_update())
+    if epoch is None:
+        return
+    payload["source_epoch"] = epoch
+    revision = await db.scalar(
+        connections.update()
+        .where(connections.c.account_id == account_id)
+        .values(projection=payload, projection_cursor=connections.c.projection_cursor + 1)
+        .returning(connections.c.projection_cursor)
+    )
     if revision is not None:
         payload["financial_cursor"] = revision

@@ -19,7 +19,7 @@ async def factory(monkeypatch):
     from app.modules.balance_ledger import flags, router
 
     monkeypatch.setattr(flags, "allowed_accounts", lambda: {"a", "b"})
-    monkeypatch.setattr(router, "allowed_accounts", lambda: {"a", "b"})
+    monkeypatch.setattr(router, "effective_accounts", AsyncMock(return_value={"a", "b"}))
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -259,7 +259,7 @@ async def test_cross_surface_export_mask_and_filtered_boundaries(factory, monkey
         exported = (await exports.export_rows(db, [obj]))["d"]
         page = await entries("a", db, limit=1, kind="TRADE_EXECUTION", from_msc=20, to_msc=21)
         item = page["items"][0]
-        monkeypatch.setattr(exports, "allowed_accounts", lambda: {"a"})
+        monkeypatch.setattr(exports, "effective_accounts", AsyncMock(return_value={"a"}))
         recovered = [row async for row in exports.recovered_statement_rows(db, {"a": account})]
         assert len(recovered) == 1 and recovered[0][3] == str(obj.mt5_deal_ticket)
         assert recovered[0][-len(exports.FIELDS):] == exported
@@ -281,8 +281,8 @@ async def test_periodic_reconciliation_and_operator_status(factory, monkeypatch)
     monkeypatch.setattr(h, "MIN_BROKER_MSC", 1)  # Synthetic relative-time fixture
     monkeypatch.setattr(h, "capture", lambda key: key == "a")
     monkeypatch.setattr(flags, "capture", lambda key: key == "a")
-    monkeypatch.setattr(flags, "visible", lambda key: False)
-    monkeypatch.setattr(automatic, "allowed_accounts", lambda: {"a", "b"})
+    monkeypatch.setattr(flags, "visible", lambda key=None: False)
+    monkeypatch.setattr(automatic, "effective_accounts", AsyncMock(return_value={"a", "b"}))
     async with factory.kw["bind"].begin() as conn:
         await conn.run_sync(h.metadata.create_all)
         await conn.execute(text("ALTER TABLE ledger_events ADD COLUMN last_history_pass VARCHAR(32)"))
@@ -340,7 +340,7 @@ async def test_periodic_reconciliation_and_operator_status(factory, monkeypatch)
         await record(db, account, raw("8", 5000, "-1.25"), origin="bridge", reference="8")
         await db.commit()
     await automatic.reconcile_accounts(factory)
-    monkeypatch.setattr(flags, "visible", lambda key: True)
+    monkeypatch.setattr(flags, "visible", lambda key=None: True)
     async with factory() as db:
         state = await automatic.account_status(db, await db.get(TradingAccount, "a"))
         assert state["reason"] == "BALANCE_DIFFERENCE"
@@ -499,7 +499,7 @@ async def test_repair_legacy_case_conflicts(factory, monkeypatch):
     from app.modules.balance_ledger import automatic
     from app.modules.balance_ledger import history_sync as h
 
-    monkeypatch.setattr(automatic, "allowed_accounts", lambda: {"a"})
+    monkeypatch.setattr(automatic, "effective_accounts", AsyncMock(return_value={"a"}))
     async with factory.kw["bind"].begin() as conn:
         await conn.run_sync(h.metadata.create_all)
     async with factory.begin() as db:

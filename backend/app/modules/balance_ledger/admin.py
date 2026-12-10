@@ -13,7 +13,7 @@ from sqlalchemy import func, insert, select, update
 from app.core.database import get_session_factory
 from app.db.models import AuditLog, BalanceOperation, Deal, TradingAccount
 from app.modules.balance_ledger import schema_v1 as s
-from app.modules.balance_ledger.flags import capture
+from app.modules.balance_ledger.flags import capture_registered, effective_accounts
 from app.modules.balance_ledger.reconcile import reconcile_statement
 from app.modules.balance_ledger.service import legacy_raw, lock_account, record
 
@@ -64,10 +64,10 @@ async def main():
     parser.add_argument("--statement", type=Path)
     parser.add_argument("--confirm", choices=["apply"])
     args = parser.parse_args()
-    if args.confirm and not capture(args.account):
-        parser.error("Enable ledger in this administrative process to apply")
     factory = get_session_factory()
     async with factory() as db:
+        if args.confirm and not await capture_registered(db, args.account):
+            parser.error("Enable ledger in this administrative process to apply")
         account = await db.get(TradingAccount, args.account)
         if not account:
             parser.error("Unknown account UUID")
@@ -100,7 +100,8 @@ async def main():
             if args.operation == "transfer":
                 from app.modules.balance_ledger.transfers import link_transfer
 
-                if not all(capture(leg["account_uuid"]) for leg in statement["legs"]) or args.account not in {
+                scope = await effective_accounts(db)
+                if not all(leg["account_uuid"] in scope for leg in statement["legs"]) or args.account not in {
                     leg["account_uuid"] for leg in statement["legs"]
                 }:
                     parser.error("Transfer does not include requested account")

@@ -10,6 +10,7 @@ import { balanceDifference, brokerTime, coveredTime, period } from "./ledger-syn
 type Range = [number, number];
 interface SyncStatus {
   state: string;
+  source?: string;
   available?: Range;
   confirmed?: Range[];
   gaps?: Range[];
@@ -99,11 +100,11 @@ export function LedgerSyncPanel({ accountId }: { accountId: string }) {
     if (event.data?.account_id === accountId) refresh.current?.();
   });
   const rows =
-    status?.available && !failed
+    status && (status.available || status.source === "MT5_MONITORING") && !failed
       ? [
           ["Доступная история · время брокера", period(status.available)],
           ["Доставленные интервалы", status.confirmed?.length ? status.confirmed.map(period).join(" / ") : MISSING_VALUE],
-          ["Покрытие доступного периода", coveredTime(status.available, status.confirmed ?? [])],
+          ["Покрытие доступного периода", status.available ? coveredTime(status.available, status.confirmed ?? []) : MISSING_VALUE],
           ["Текущее окно с", brokerTime(status.window_start)],
           ["Последний durable ACK", instant(status.last_ack)],
           [
@@ -113,9 +114,9 @@ export function LedgerSyncPanel({ accountId }: { accountId: string }) {
                 (status.cursor_ticket ? ` · #${privacy ? "••••" : status.cursor_ticket}` : "")
               : MISSING_VALUE,
           ],
-          ["Обработано с повторами / уникальных в Ledger", `${status.processed} / ${status.operations}`],
+          ["Обработано с повторами / уникальных в Ledger", `${status.processed ?? MISSING_VALUE} / ${status.operations ?? MISSING_VALUE}`],
           ["Последняя полная доставка", instant(status.last_sync)],
-          ["Пропуски доставки", status.gaps?.length ? status.gaps.map(period).join(" / ") : "Не обнаружены"],
+          ["Пропуски доставки", status.gaps?.length ? status.gaps.map(period).join(" / ") : status.gaps ? "Не обнаружены" : MISSING_VALUE],
           [
             "Финансовая сверка",
             status.reconciliation_phase === "RECONCILING" ? "Выполняется" : instant(status.last_reconciliation),

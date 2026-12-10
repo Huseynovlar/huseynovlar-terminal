@@ -71,16 +71,19 @@ class Handler(socketserver.StreamRequestHandler):
                 journal,
                 stat.st_ino if stat else None,
                 stat.st_size if stat else 0,
-                set(),
+                {},
             )
             return nonce
         nonce, started, cid, epoch, path, inode, offset, issued = self.server.pending
         scope = msg["scope"]
+        stamp = msg.get("captured_at_ms", started * 1000)
         if (
-            scope not in {"investor-live", "investor-history"}
-            or scope in issued
+            scope not in {"investor-live", "investor-history", "investor-replay"}
+            or type(stamp) is not int
+            or not -999 <= now * 1000 - stamp <= 30000
+            or stamp <= issued.get(scope, 0)
             or msg["challenge"] != nonce
-            or now - started > 60
+            or (not issued and now - started > 60)
             or (cid, epoch, path) != (row["connection_id"], row["epoch"], journal)
             or not re.fullmatch("[0-9a-f]{64}", msg["capture_digest"])
         ):
@@ -93,7 +96,10 @@ class Handler(socketserver.StreamRequestHandler):
             lines = handle.read(131073).decode("utf-16-le").splitlines()
         if not authorize_records(lines, row, policy):
             raise ValueError("Read-only session unconfirmed")
-        issued.add(scope)
+        issued[scope] = stamp
+        # Pin a journal created by the first login as well as a pre-existing one.
+        if inode is None:
+            self.server.pending = (nonce, started, cid, epoch, path, stat.st_ino, offset, issued)
         return jwt.encode(
             {
                 "iss": os.environ["MT5_MONITOR_INSTALLATION"],

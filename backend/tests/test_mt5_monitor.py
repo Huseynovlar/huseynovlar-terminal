@@ -81,6 +81,7 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
     test_settings.mt5_monitor_installation = "fixture"
     test_settings.mt5_monitor_key_id = "test-key"
     test_settings.mt5_monitor_servers = "Exness-Test"
+    test_settings.mt5_monitor_server_aliases = {"DemoAlias": "Exness-Test"}
     key = tmp_path / "kek"
     key.write_bytes(os.urandom(32))
     key.chmod(0o600)
@@ -88,7 +89,7 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
     async with get_session_factory()() as db:
         await (await db.connection()).run_sync(metadata.create_all)
         await db.commit()
-    registration = dict(login="101", name="Fixture", server="Exness-Test", investor_password="fixture-only")
+    registration = dict(login="101", name="Fixture", server="DemoAlias", investor_password="fixture-only")
     assert (await client.post(path.replace("https:", "http:"), headers=headers, json=registration)).status_code == 403
     invalid = await client.post(path, headers=headers, json={**registration, "login": "invalid"})
     assert invalid.status_code == 422 and "fixture-only" not in invalid.text
@@ -98,6 +99,7 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
     assert (await client.post(path, headers=headers, json={**registration, "name": "other"})).status_code == 409
     cid = result.json()["connection_id"]
     status = await client.get(f"{path}/{cid}/status", headers=headers)
+    assert status.json()["server"] == "Exness-Test"
     assert status.json()["actual"] == "PROVISIONING" and "credential" not in status.text
     for action, paused in (("pause-history", True), ("resume-history", False)):
         headers["Idempotency-Key"] = str(uuid4())
@@ -629,3 +631,297 @@ def test_verifier_denial_reports_diagnostic_without_financial_publication(tmp_pa
     assert json.loads(requests[0].data) == {"state": "INVESTOR_ACCESS_UNVERIFIED"}
     assert issubclass(jwt.DecodeError, jwt.PyJWTError)
     sys.modules.pop("session", None)
+
+
+def test_history_proof_authenticates_contents_epoch_and_completion():
+    import hashlib
+    import time
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from fastapi import HTTPException
+    from worker.mt5_monitor.attestation import capture_digest, history_manifest
+
+    from app.modules.mt5_monitor.ingress import history_page
+
+    key = Ed25519PrivateKey.generate()
+    settings = SimpleNamespace(mt5_monitor_verifier_key=key.public_key(), mt5_monitor_installation="fixture")
+    grant = SimpleNamespace(connection_id=uuid4(), sub=uuid4(), epoch=2, login="123", server="demo", company="Demo")
+    stamp = int(time.time()) - 300
+    manifest, pages = history_manifest(
+        {
+            "start": 0,
+            "end": 1,
+            "events": [],
+            "orders": [dict(ticket=i + 1, time_done_msc=100, details={}) for i in range(65)],
+        },
+        stamp * 1000,
+    )
+    proof = jwt.encode(
+        dict(
+            scope="investor-history",
+            sub=str(grant.sub),
+            connection_id=str(grant.connection_id),
+            epoch=2,
+            login="123",
+            server="demo",
+            iat=stamp,
+            exp=stamp + 30,
+            jti=str(uuid4()),
+            challenge="fixture",
+            iss="fixture",
+            aud="mt5-monitor-worker",
+            company="Demo",
+            capture_digest=capture_digest(manifest),
+        ),
+        key,
+        algorithm="EdDSA",
+    )
+    frames = [
+        dict(
+            page,
+            manifest=manifest,
+            page_index=i,
+            capture_proof=proof,
+            schema_version=1,
+            type="deals.batch",
+            connection_id=str(grant.connection_id),
+            epoch=2,
+            seq=i + 1,
+            event_id=hashlib.sha256(f"{proof}:{i}".encode()).hexdigest(),
+        )
+        for i, page in enumerate(pages)
+    ]
+    first, preceding = history_page(frames[0], grant, settings)
+    last, previous = history_page(frames[1], grant, settings)
+    assert preceding is None and previous == first.event_id and last.complete
+    for change in (dict(orders=[]), dict(complete=True), dict(window_end=2), dict(manifest={}), dict(page_index=1)):
+        with pytest.raises(HTTPException):
+            history_page(dict(frames[0], **change), grant, settings)
+    grant.epoch += 1
+    with pytest.raises(HTTPException):
+        history_page(frames[0], grant, settings)
+
+
+async def test_later_live_cycles_continue_while_history_waits_for_ack(monkeypatch):
+    import asyncio
+    import importlib
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2] / "worker" / "mt5_monitor"))
+    session = importlib.import_module("session")
+    waiting = asyncio.Event()
+    cancelled = asyncio.Event()
+    frames = []
+
+    async def blocked_history():
+        waiting.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    async def live():
+        await waiting.wait()
+        for capture in range(3):
+            await asyncio.sleep(0)
+            frames.append(capture)
+
+    await asyncio.wait_for(session.run_lanes(live, blocked_history), 1)
+    assert frames == [0, 1, 2] and cancelled.is_set()
+
+
+@pytest.mark.parametrize("failure", ["socket", "history-permit", "blocked-ack"])
+async def test_supervisor_capture_and_history_faults(tmp_path, monkeypatch, failure):
+    import asyncio
+    import importlib
+    import json
+    from pathlib import Path
+    from unittest.mock import AsyncMock
+
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2] / "worker" / "mt5_monitor"))
+    session = importlib.import_module("session")
+    transport = importlib.import_module("transport")
+    attestation = importlib.import_module("attestation")
+    identity = (str(uuid4()), 1)
+    assignment = dict(
+        connection_id=identity[0], epoch=1, login="123", company="fixture", server="demo", credential_permit="fixture"
+    )
+    (tmp_path / "desired.json").write_text(json.dumps(assignment))
+    (tmp_path / "public.pem").write_bytes(b"fixture")
+    monkeypatch.setattr(session, "ASSIGNMENT", tmp_path / "desired.json")
+    monkeypatch.setattr(
+        session, "Path", lambda name: tmp_path if name == "/state/checkpoints" else tmp_path / Path(name).name
+    )
+    monkeypatch.setenv("MONITOR_BACKEND_ORIGIN", "https://test.invalid")
+    monkeypatch.setenv("WINEPREFIX", str(tmp_path))
+    monkeypatch.setenv("MT5_MONITOR_INSTALLATION", "fixture")
+    monkeypatch.setattr(session.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(session, "credential", lambda *args: "fixture")
+    # Exercise actual Unix socket connect failure in the first case.
+    if failure != "socket":
+
+        def verifier(fields):
+            if fields["scope"] == "begin":
+                return "a" * 64
+            if fields["scope"] == "investor-history" and failure == "history-permit":
+                raise session.VerificationDenied
+            return "test-proof"
+
+        monkeypatch.setattr(session, "verifier_request", verifier)
+    else:
+
+        def unavailable(*args):
+            raise ConnectionRefusedError
+
+        monkeypatch.setattr(session, "socket", SimpleNamespace(socket=unavailable, AF_UNIX=1))
+    monkeypatch.setattr(attestation, "verify_capture", lambda *args: None)
+    commands = []
+    child = SimpleNamespace(
+        stdin=SimpleNamespace(write=lambda line: commands.append(json.loads(line)), drain=AsyncMock())
+    )
+    launches = AsyncMock(return_value=child)
+    monkeypatch.setattr(session.asyncio, "create_subprocess_exec", launches)
+    monkeypatch.setattr(session, "close_capture", AsyncMock())
+    stamp = session.time.time_ns() // 1000000
+    captures = []
+    waiting = asyncio.Event()
+    done = asyncio.Event()
+
+    async def frame(_):
+        command = commands[-1]
+        if command["type"] == "snapshot":
+            return dict(type="account.state", equity=str(100 + len(captures)),
+                        captured_at_ms=stamp + len(captures) + 1, challenge="a" * 64)
+        start, end = command["history_window"]
+        return dict(
+            type="history.window",
+            captured_at_ms=1,
+            challenge="a" * 64,
+            history=dict(start=start, end=end, orders=[], events=[]),
+        )
+
+    async def publish(_, endpoint, token, assignment, result):
+        captures.append(result["captured_at_ms"])
+        if waiting.is_set() and len(captures) == 3:
+            done.set()
+
+    async def replay(*args):
+        waiting.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(session, "read_frame", frame)
+    monkeypatch.setattr(transport.SnapshotStream, "publish", publish)
+    monkeypatch.setattr(transport, "replay", replay)
+    monkeypatch.setattr(session, "desired", lambda: None if done.is_set() else identity)
+    if failure == "blocked-ack":
+        assert await asyncio.wait_for(session.supervise(assignment, identity), 5) == 0
+        assert captures == [stamp + 1, stamp + 2, stamp + 3] and launches.await_count == 1
+    else:
+        with pytest.raises(session.VerificationDenied):
+            await asyncio.wait_for(session.supervise(assignment, identity), 3)
+        assert len(captures) == (1 if failure == "history-permit" else 0)
+        assert not waiting.is_set()
+
+
+async def test_ledger_admission_and_offline_key_rotation(client, test_settings, tmp_path, monkeypatch):
+    from app.db.models import ExnessProfile, TradingAccount
+    from app.modules.balance_ledger import flags
+    from app.modules.mt5_monitor.rotate_key import rotate
+
+    old_key, new_key = os.urandom(32), os.urandom(32)
+    keyfile = tmp_path / "old"
+    keyfile.write_bytes(old_key)
+    keyfile.chmod(0o600)
+    test_settings.mt5_monitor_enabled = test_settings.balance_ledger_enabled = True
+    test_settings.mt5_monitor_installation = "fixture"
+    test_settings.mt5_monitor_profile_id = "profile"
+    test_settings.mt5_monitor_key_id = "old"
+    test_settings.mt5_monitor_kek_file = str(keyfile)
+    test_settings.balance_ledger_accounts = "allowlisted"
+    monkeypatch.setattr(flags, "get_settings", lambda: test_settings)
+    context = dict(installation="fixture", connection="registered", version=1)
+    factory = get_session_factory()
+    async with factory.begin() as db:
+        await (await db.connection()).run_sync(metadata.create_all)
+        db.add(ExnessProfile(id="profile", name="fixture"))
+        await db.flush()
+        for name, prefix in (("registered", "monitor-only"), ("unlinked", "monitor-only"), ("bridge", "bridge")):
+            db.add(TradingAccount(
+                id=name, name=name, profile_id="profile", mt5_login=name, mt5_server="demo",
+                api_key_prefix=prefix, api_key_hash=name,
+            ))
+        for name in ("registered", "bridge"):
+            await db.execute(connections.insert().values(
+                id=name, name=name, account_id=name, server="demo", login=name, epoch=1,
+                desired="STOPPED", actual="STOPPED", credential_version=1,
+                credential=seal("fixture", old_key, key_id="old", **context) if name == "registered" else None,
+            ))
+    async with factory.begin() as db:
+        assert await flags.effective_accounts(db) == {"allowlisted", "registered"}
+        with pytest.raises(ValueError):
+            await rotate(db, test_settings, new_key, "new")
+    test_settings.mt5_monitor_enabled = False
+    async with factory.begin() as db:
+        assert await flags.effective_accounts(db) == {"allowlisted"}
+        assert await rotate(db, test_settings, new_key, "new") == 1
+    async with factory.begin() as db:
+        assert await rotate(db, test_settings, new_key, "new") == 0
+        row = (await db.execute(select(connections).where(connections.c.id == "registered"))).mappings().one()
+        assert row["epoch"] == 2
+        assert unseal(row["credential"], new_key, **context) == b"fixture"
+
+
+async def test_signed_spool_restart_after_commit_without_ack(tmp_path, monkeypatch):
+    import json
+    from contextlib import asynccontextmanager
+
+    from worker.mt5_monitor import transport
+    from worker.mt5_monitor.spool import Spool
+
+    cid = str(uuid4())
+    path = tmp_path / "spool"
+    spool = Spool(path, cid, 1, max_bytes=1024 * 1024)
+    payloads = [json.dumps(dict(page_index=i, capture_proof="fixture", window_end=1)).encode() for i in range(2)]
+
+    def broken_capture():
+        yield payloads[0]
+        raise ValueError("incomplete capture")
+
+    with pytest.raises(ValueError, match="incomplete"):
+        spool.stage_window(broken_capture(), 1)
+    assert spool.staged_end() is None and not spool.pending()
+    spool.stage_window(payloads, 1)
+    committed = {}
+    sent = []
+    lose_ack = True
+
+    @asynccontextmanager
+    async def connect(*args, **kwargs):
+        receipt = {"type": "resume", "seq": len(committed), "epoch": 1}
+
+        async def send(body):
+            nonlocal receipt
+            frame = json.loads(body)
+            seq = frame["seq"]
+            assert committed.setdefault(seq, frame) == frame
+            sent.append(seq)
+            receipt = {k: frame[k] for k in ("seq", "epoch", "connection_id", "event_id")}
+            receipt["type"] = "ack"
+
+        async def recv():
+            nonlocal lose_ack
+            if lose_ack and receipt["type"] == "ack":
+                lose_ack = False
+                raise ConnectionResetError
+            return json.dumps(receipt)
+
+        yield SimpleNamespace(send=send, recv=recv)
+
+    monkeypatch.setattr(transport, "connect", connect)
+    with pytest.raises(ConnectionResetError):
+        await transport.replay(spool, "wss://test.invalid", "fixture")
+    restarted = Spool.resume(path, cid, 1, max_bytes=1024 * 1024)
+    await transport.replay(restarted, "wss://test.invalid", "renewed")
+    assert sent == [1, 1, 2]
+    assert not restarted.pending() and restarted.staged_end() is None

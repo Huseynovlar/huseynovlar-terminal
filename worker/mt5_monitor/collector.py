@@ -80,7 +80,7 @@ def capture_history(mt5, window):
     }
 
 
-def capture(mt5, request):
+def authenticate(mt5, request):
     expected = (int(request["login"]), request["server"], request["company"])
     journal = TERMINAL.parent / "logs" / (datetime.now().strftime("%Y%m%d") + ".log")
     offset = journal.stat().st_size if journal.exists() else 0
@@ -108,6 +108,11 @@ def capture(mt5, request):
         time.sleep(0.25)
     else:
         raise ValueError("INVESTOR_ACCESS_UNVERIFIED")
+    return expected
+
+
+def snapshot(mt5, expected, challenge):
+    check_identity(mt5, expected)
     positions = mt5.positions_get()
     orders = mt5.orders_get()
     account = check_identity(mt5, expected)
@@ -119,9 +124,9 @@ def capture(mt5, request):
         if not value.is_finite():
             raise ValueError("SNAPSHOT_UNAVAILABLE")
         amounts[name] = format(value, "f")
-    yield {
+    return {
         "type": "account.state",
-        "challenge": request["challenge"],
+        "challenge": challenge,
         "captured_at_ms": time.time_ns() // 1000000,
         "currency": account.currency,
         "is_demo": account.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO,
@@ -131,14 +136,23 @@ def capture(mt5, request):
         "orders": [item._asdict() for item in orders],
     }
 
+
+def history_frame(mt5, expected, request):
+    check_identity(mt5, expected)
     history = capture_history(mt5, request["history_window"])
     check_identity(mt5, expected)
-    yield {
+    return {
         "type": "history.window",
         "challenge": request["challenge"],
         "history": history,
         "captured_at_ms": time.time_ns() // 1000000,
     }
+
+
+def capture(mt5, request):
+    expected = authenticate(mt5, request)
+    yield snapshot(mt5, expected, request["challenge"])
+    yield history_frame(mt5, expected, request)
 
 
 def main():
@@ -148,7 +162,25 @@ def main():
         data = sys.stdin.buffer.readline(4097)
         if len(data) > 4096 or not data.endswith(b"\n"):
             return 2
-        for result in capture(mt5, json.loads(data)):
+        request = json.loads(data)
+        expected = authenticate(mt5, request)
+        challenge = request["challenge"]
+        while line := sys.stdin.buffer.readline(4097):
+            if len(line) > 4096 or not line.endswith(b"\n"):
+                return 2
+            command = json.loads(line)
+            if command["type"] == "snapshot":
+                result = snapshot(mt5, expected, challenge)
+            elif command["type"] == "history":
+                try:
+                    result = history_frame(mt5, expected, dict(command, challenge=challenge))
+                except ValueError as exc:
+                    if str(exc) != "HISTORY_UNAVAILABLE":
+                        raise
+                    check_identity(mt5, expected)
+                    result = {"type": "error", "code": "HISTORY_UNAVAILABLE"}
+            else:
+                return 2
             print(json.dumps(result, allow_nan=False), flush=True)
         return 0
     except ValueError as exc:

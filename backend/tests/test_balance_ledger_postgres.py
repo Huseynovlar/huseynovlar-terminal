@@ -187,9 +187,12 @@ async def test_large_history_indexed_keyset_plan(pg_engine, record_property):
 
 
 async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
+    import hashlib
     import time
     from types import SimpleNamespace
 
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from fastapi import HTTPException
     from sqlalchemy import func, insert
     from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -214,7 +217,8 @@ async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
         epoch=1,
         iat=now,
         exp=now + 120,
-        scope="investor-history",
+        scope="investor-replay",
+        company="Demo",
         login="123",
         server="fixture",
     )
@@ -235,6 +239,7 @@ async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
         await db.execute(
             insert(monitor.connections).values(
                 id=str(cid),
+                account_id="account",
                 login="123",
                 server="fixture",
                 name="fixture",
@@ -285,16 +290,40 @@ async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
             ),
         ],
     )
-    settings = SimpleNamespace(mt5_monitor_profile_id="profile")
+    key = Ed25519PrivateKey.generate()
+    settings = SimpleNamespace(
+        mt5_monitor_profile_id="profile", mt5_monitor_verifier_key=key.public_key(), mt5_monitor_installation="fixture"
+    )
+    wire = batch.model_dump(mode="json")
+    page = {k: wire[k] for k in ("events", "orders", "window_start", "window_end", "complete")}
+    manifest = dict(format="history-pages-v1", captured_at_ms=now * 1000, pages=[ingress.digest(page)])
+    token = jwt.encode(
+        dict(
+            grant.model_dump(mode="json"),
+            scope="investor-history",
+            iss="fixture",
+            aud="mt5-monitor-worker",
+            challenge="fixture",
+            capture_digest=ingress.digest(manifest),
+        ),
+        key,
+        algorithm="EdDSA",
+    )
+    wire.update(
+        manifest=manifest, page_index=0, capture_proof=token, event_id=hashlib.sha256(f"{token}:0".encode()).hexdigest()
+    )
     monkeypatch.setattr(ingress, "capture", lambda key: key == "account")
     async with factory.begin() as db:
         await record(
             db, await db.get(TradingAccount, "account"), event_payload(batch.events[0]), origin="bridge", reference="42"
         )
     async with factory() as db:
-        ack = await ingress.accept_batch(db, grant, batch, settings)
+        with pytest.raises(HTTPException, match="Invalid history capture"):
+            await ingress.accept_batch(db, grant, dict(wire, complete=False), settings)
+        assert await db.scalar(select(func.count()).select_from(monitor.receipts)) == 0
+        ack = await ingress.accept_batch(db, grant, wire, settings)
     async with factory() as db:
-        assert await ingress.accept_batch(db, grant, batch, settings) == ack
+        assert await ingress.accept_batch(db, grant, wire, settings) == ack
         assert await db.scalar(select(func.count()).select_from(ledger.events)) == 2
         assert await db.scalar(select(func.count()).select_from(ledger.evidence)) == 3
         assert await db.scalar(select(func.count()).select_from(monitor.receipts)) == 1
@@ -309,7 +338,7 @@ async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
         )
         assert (cash.account_id, cash.mt5_deal_ticket, cash.amount_usd) == ("account", 43, 50)
         with pytest.raises(HTTPException, match="Sequence gap"):
-            await ingress.accept_batch(db, grant, batch.model_copy(update={"seq": 3}), settings)
+            await ingress.accept_batch(db, grant, dict(wire, seq=3), settings)
 
 
 @pytest.mark.asyncio
@@ -399,7 +428,9 @@ async def test_financial_projection_cursor_survives_reconnect_and_rollback(pg_en
     async with factory.begin() as writer, factory.begin() as reader:
         await store_projection(writer, "account", {"account_id": "account", "balance_usd": 14})
         snapshot = await financial_snapshot(db=reader)
-        assert snapshot["accounts"] == [{"account_id": "account", "balance_usd": 12, "financial_cursor": 1}]
+        assert snapshot["accounts"] == [
+            {"account_id": "account", "balance_usd": 12, "source_epoch": 0, "financial_cursor": 1}
+        ]
         await writer.rollback()
     async with factory.begin() as writer:
         delta = {"account_id": "account", "balance_usd": 13}
@@ -407,3 +438,93 @@ async def test_financial_projection_cursor_survives_reconnect_and_rollback(pg_en
         assert delta["financial_cursor"] == 2
     async with factory.begin() as new_window:
         assert (await financial_snapshot(db=new_window))["accounts"] == [delta]
+
+
+async def test_automatic_fallback_and_retriable_publication(pg_engine, monkeypatch):
+    import time
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.modules.ingest import router as bridge
+    from app.modules.mt5_monitor import schema_v1 as monitor
+
+    monkeypatch.setattr(bridge, "get_settings", lambda: SimpleNamespace(mt5_monitor_enabled=True))
+    now = int(time.time() * 1000)
+    factory = async_sessionmaker(pg_engine)
+    async with pg_engine.begin() as conn:
+        await conn.run_sync(monitor.metadata.create_all)
+        await conn.execute(
+            monitor.connections.insert().values(
+                id=str(uuid4()),
+                login="42",
+                name="demo",
+                server="demo",
+                desired="RUNNING",
+                actual="LIVE",
+                epoch=1,
+                source_epoch=2,
+                credential_version=1,
+                account_id="a",
+                source_override="MT5_MONITORING",
+                captured_at_ms=now,
+            )
+        )
+    full = bridge.SnapshotPayload(balance=9, equity=10, open_positions=[], sent_at_msc=now)
+    async with factory.begin() as db:
+        assert not await bridge.bridge_can_project(db, "a", full)
+        await db.execute(monitor.connections.update().values(captured_at_ms=now - 60000))
+        assert not await bridge.bridge_can_project(db, "a", full.model_copy(update={"sent_at_msc": now - 61000}))
+        assert not await bridge.bridge_can_project(db, "a", bridge.SnapshotPayload(balance=9, equity=10))
+        assert await bridge.bridge_can_project(db, "a", full)
+        await monitor.store_projection(db, "a", dict(account_id="a", balance_usd=9, bridge_capture_ms=now))
+        assert not await bridge.bridge_can_project(db, "a", full)
+    hub = SimpleNamespace(publish_durable_notice=AsyncMock(side_effect=ConnectionError))
+    with pytest.raises(ConnectionError):
+        await monitor.dispatch_projections(factory, hub)
+    async with factory() as db:
+        assert await db.scalar(select(monitor.connections.c.published_cursor)) == 0
+    hub.publish_durable_notice = AsyncMock()
+    await monitor.dispatch_projections(factory, hub)
+    await monitor.dispatch_projections(factory, hub)
+    hub.publish_durable_notice.assert_awaited_once()
+    projected = hub.publish_durable_notice.await_args.args[1]
+    assert (projected["source_epoch"], projected["financial_cursor"], projected["balance_usd"]) == (3, 1, 9)
+
+
+async def test_monitor_lifecycle_concurrent_stop_start_revokes_lease(pg_engine):
+    import asyncio
+    from types import SimpleNamespace
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.db.models import User
+    from app.modules.mt5_monitor import router as control
+    from app.modules.mt5_monitor.schema_v1 import connections, metadata
+
+    await reconcile_schema(pg_engine)
+    async with pg_engine.begin() as conn:
+        await conn.run_sync(metadata.create_all)
+    factory = async_sessionmaker(pg_engine, expire_on_commit=False)
+    owner = SimpleNamespace(id=str(uuid4()))
+    cid = uuid4()
+    async with factory.begin() as db:
+        db.add(User(id=owner.id, username="operator", email="operator@example.invalid", password_hash="fixture"))
+        await db.execute(connections.insert().values(
+            id=str(cid), name="fixture", login="123", server="fixture", desired="RUNNING", actual="LIVE",
+            epoch=1, lease_owner=str(uuid4()), lease_expires=9999999999, stream_session=str(uuid4()),
+            live_session=str(uuid4()), credential={"fixture": True}, credential_version=1,
+        ))
+
+    async def act(action, key):
+        async with factory() as db:
+            return await control.operate(cid, action, None, key, owner, db, None)
+
+    key = uuid4()
+    first, duplicate, _ = await asyncio.gather(act("stop", key), act("stop", key), act("start", uuid4()))
+    assert first == duplicate
+    async with factory() as db:
+        result = (await db.execute(select(connections))).mappings().one()
+        assert (result["desired"], result["epoch"]) in {("RUNNING", 3), ("STOPPED", 2)}
+        assert all(result[k] is None for k in ("lease_owner", "lease_expires", "stream_session", "live_session"))

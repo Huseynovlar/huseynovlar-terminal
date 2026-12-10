@@ -266,7 +266,7 @@ function HomeCommandCenterPage() {
             const nextAccounts = prev.accounts_pulse.map((a) => {
               if (a.id !== accId) return a;
               const online = nextConnected ?? a.terminal_connected;
-              const keepPrevBal = !online || (incomingBal === 0 && a.balance_usd > 0);
+              const keepPrevBal = !online || (d.source !== "MT5_MONITORING" && incomingBal === 0 && a.balance_usd > 0);
               return {
                 ...a,
                 balance_usd: !keepPrevBal && incomingBal !== undefined ? incomingBal : a.balance_usd,
@@ -274,7 +274,7 @@ function HomeCommandCenterPage() {
                 floating_pnl_usd:
                   d.floating_pnl_usd != null ? Number(d.floating_pnl_usd) : a.floating_pnl_usd,
                 terminal_connected: online,
-                last_seen_at: new Date().toISOString(),
+                last_seen_at: typeof d.ts === "string" ? d.ts : a.last_seen_at,
               };
             });
             return { ...prev, accounts_pulse: nextAccounts };

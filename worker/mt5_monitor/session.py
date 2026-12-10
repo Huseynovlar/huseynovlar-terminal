@@ -3,12 +3,11 @@
 import asyncio
 import json
 import os
-import secrets
 import socket
 import sqlite3
 import subprocess
 import time
-from contextlib import ExitStack, suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from urllib.request import Request, build_opener
 
@@ -18,7 +17,10 @@ from supervisor import ASSIGNMENT, desired
 
 
 async def read_frame(process):
-    data = await asyncio.wait_for(process.stdout.readline(), timeout=65)
+    try:
+        data = await asyncio.wait_for(process.stdout.readline(), timeout=65)
+    except TimeoutError as exc:
+        raise ValueError("DISCONNECTED") from exc
     return json.loads(data)
 
 
@@ -29,163 +31,262 @@ async def close_capture(process):
     await asyncio.wait_for(process.communicate(), timeout=10)
 
 
-def capture_once(runner, stream, assignment, resources):
-    identity = (assignment["connection_id"], assignment["epoch"])
-    origin = os.environ["MONITOR_BACKEND_ORIGIN"]
-    if desired() != identity or not origin.startswith("https://"):
-        return 1
+class VerificationDenied(Exception):
+    pass
+
+
+def verifier_request(fields):
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(5)
+            client.connect("/run/monitor-verifier/service.sock")
+            client.sendall(json.dumps(fields).encode() + b"\n")
+            with client.makefile("rb") as reader:
+                reply = reader.readline(4097).decode().strip()
+        if not reply or reply == "DENIED" or len(reply) > 4096:
+            raise ValueError
+        return reply
+    except (ValueError, OSError) as exc:
+        raise VerificationDenied from exc
+
+
+def credential(origin, assignment):
     request = Request(
         origin.rstrip("/") + "/api/v1/internal/mt5-monitor/credential",
         data=b"",
         headers={"Authorization": "Bearer " + assignment["credential_permit"]},
     )
     with build_opener(NoRedirect()).open(request, timeout=5) as response:
-        password = json.loads(response.read(4096))["investor_password"]
-    if desired() != identity:
+        return json.loads(response.read(4096))["investor_password"]
+
+
+@contextmanager
+def history_slot():
+    import fcntl
+
+    directory = os.environ.get("MONITOR_HISTORY_LOCK_DIR")
+    if directory is None:
+        # Unpooled standalone slot.
+        yield True
+        return
+    count = int(os.environ.get("MONITOR_HISTORY_CONCURRENCY", 1))
+    if not 1 <= count <= 50:
+        raise ValueError("Invalid history capacity")
+    for index in range(count):
+        with (Path(directory) / str(index)).open("rb") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            yield True
+            return
+    yield False
+
+
+async def run_lanes(live, history):
+    tasks = [asyncio.create_task(fn()) for fn in (live, history)]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def supervise(assignment, identity):
+    from attestation import capture_digest, history_manifest, verify_capture
+    from spool import Spool
+    from transport import SnapshotStream, replay
+    from websockets.exceptions import WebSocketException
+
+    origin = os.environ["MONITOR_BACKEND_ORIGIN"]
+    if desired() != identity or not origin.startswith("https://"):
         return 1
-    packet = {key: assignment[key] for key in ("login", "server", "company")}
-    packet["investor_password"] = password
-    python = Path(os.environ["WINEPREFIX"]) / "drive_c/monitor-python/python.exe"
-    # End every process in this slot's private prefix before observing the new login.
-    subprocess.run(["wineserver", "-k"], check=True, timeout=10, capture_output=True)
-    subprocess.run(["wineserver", "-w"], check=True, timeout=15, capture_output=True)
-    if desired() != identity:
-        return 1
-    challenge = secrets.token_hex(32)
-    verifier_socket = Path("/run/monitor-verifier/service.sock")
-    if verifier_socket.is_socket():
-        with socket.socket(socket.AF_UNIX) as verifier:
-            verifier.settimeout(10)
-            verifier.connect(str(verifier_socket))
-            verifier.sendall(
-                json.dumps({"scope": "begin", "connection_id": identity[0], "epoch": identity[1]}).encode() + b"\n"
-            )
-            with verifier.makefile("rb") as reader:
-                candidate = reader.readline(128).decode().strip()
-            if len(candidate) == 64:
-                challenge = candidate
-    packet["challenge"] = challenge
-    checkpoint = Path("/state/checkpoints/history-until")
-    now = int(time.time())
-    cursor = (
-        int(assignment["history_until"])
-        if assignment.get("history_until") is not None
-        else int(os.environ.get("MONITOR_HISTORY_START", 946684800))
-    )
-    start = max(0, min(cursor, now) - 120)
-    packet["history_window"] = None if assignment.get("history_paused") else [start, min(now, start + 86400)]
-    child = runner.run(
-        asyncio.create_subprocess_exec(
-            "xvfb-run",
-            "-a",
-            "wine",
-            str(python),
-            r"C:\monitor-tools\collector.py",
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-            limit=8 * 1024 * 1024,
+    endpoint = "wss://" + origin.removeprefix("https://").rstrip("/") + "/api/v1/ws/account-monitor"
+    base = {"connection_id": identity[0], "epoch": identity[1]}
+    # Only reset this private prefix when establishing a new authenticated session.
+    for action, timeout in [("-k", 10), ("-w", 15)]:
+        await asyncio.to_thread(
+            subprocess.run, ["wineserver", action], check=True, timeout=timeout, capture_output=True
         )
-    )
-    resources.callback(lambda: runner.run(close_capture(child)))
-    child.stdin.write(json.dumps(packet).encode() + b"\n")
-    child.stdin.close()
+    packet = {key: assignment[key] for key in ("login", "server", "company")}
+    packet["investor_password"] = await asyncio.to_thread(credential, origin, assignment)
+    challenge = await asyncio.to_thread(verifier_request, dict(base, scope="begin"))
+    if len(challenge) != 64:
+        raise VerificationDenied
+    packet["challenge"] = challenge
     if desired() != identity:
         return 1
-    # A diagnostic capture alone cannot authorize a snapshot or a history permit.
-    result = runner.run(read_frame(child))
-    state = "INVESTOR_ACCESS_UNVERIFIED" if result.get("type") == "account.state" else result.get("code")
-    if result.get("type") == "account.state" and result.pop("challenge", None) == challenge:
-        # A private, operator-provisioned verifier may issue a grant only after runtime acceptance.
-        # With no verifier installed, the diagnostic path remains fail-closed.
-        verifier_socket = Path("/run/monitor-verifier/service.sock")
-        if verifier_socket.is_socket():
-            from attestation import capture_digest, verify_capture
+    python = Path(os.environ["WINEPREFIX"]) / "drive_c/monitor-python/python.exe"
+    child = await asyncio.create_subprocess_exec(
+        "xvfb-run",
+        "-a",
+        "wine",
+        str(python),
+        r"C:\monitor-tools\collector.py",
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        limit=8 * 1024 * 1024,
+    )
+    lock = asyncio.Lock()
+    stream = SnapshotStream()
 
-            def permit(scope, capture):
-                evidence = {
-                    "challenge": challenge,
-                    "connection_id": identity[0],
-                    "epoch": identity[1],
-                    "scope": scope,
-                    "capture_digest": capture_digest(capture),
-                }
-                with socket.socket(socket.AF_UNIX) as verifier:
-                    verifier.settimeout(5)
-                    verifier.connect(str(verifier_socket))
-                    verifier.sendall(json.dumps(evidence).encode() + b"\n")
-                    with verifier.makefile("rb") as reader:
-                        token = reader.readline(4097).decode().strip()
-                verify_capture(
-                    token,
-                    Path("/run/monitor-verifier/public.pem").read_bytes(),
-                    os.environ["MT5_MONITOR_INSTALLATION"],
-                    assignment,
-                    capture,
-                    challenge,
-                    scope,
-                )
-                return token
-
-            try:
-                token = permit("investor-live", result)
-            except (ValueError, OSError, jwt.PyJWTError):
-                state = "INVESTOR_ACCESS_UNVERIFIED"
-                token = None
-            if token is None:
-                resources.close()
-                return report_diagnostic(identity, state)
-            if desired() != identity:
-                return 1
-            endpoint = "wss://" + origin.removeprefix("https://").rstrip("/") + "/api/v1/ws/account-monitor"
-            runner.run(stream.publish(endpoint, token, assignment, result))
-            frame = runner.run(read_frame(child))
-            if frame.get("type") != "history.window" or frame.get("challenge") != challenge or desired() != identity:
-                return 1
-            history = frame["history"]
-            if history is None:
-                return 0
-            from spool import Spool
-            from transport import replay
-
-            evidence = {"captured_at_ms": frame["captured_at_ms"], **history}
-            history_token = permit("investor-history", evidence)
-            spool = Spool.resume(
-                Path("/state/checkpoints/events.sqlite"),
-                *identity,
-                max_bytes=int(os.environ.get("MONITOR_SPOOL_BYTES", 67108864)),
+    async def read(command, expected):
+        # The Windows process is the sole owner of MT5 IPC and processes one command at a time.
+        async with lock:
+            child.stdin.write(json.dumps(command).encode() + b"\n")
+            await child.stdin.drain()
+            started = time.monotonic_ns()
+            frame = await read_frame(child)
+            print(
+                json.dumps(
+                    {
+                        "metric": "monitor_ipc",
+                        "lane": "live" if expected == "account.state" else "backfill",
+                        "latency_ms": (time.monotonic_ns() - started) / 1e6,
+                        "at_ms": time.time_ns() // 1000000,
+                    }
+                ),
+                flush=True,
             )
+        if frame.get("type") == "error":
+            raise ValueError(frame.get("code"))
+        if desired() != identity or frame.get("type") != expected or frame.pop("challenge", None) != challenge:
+            raise VerificationDenied
+        return frame
 
-            def pages():
-                count = max(1, len(history["events"]), len(history["orders"]))
-                for offset in range(0, count, 64):
-                    yield json.dumps(
-                        {
-                            "events": history["events"][offset : offset + 64],
-                            "orders": history["orders"][offset : offset + 64],
-                            "window_start": history["start"],
-                            "window_end": history["end"],
-                            "complete": offset + 64 >= count,
-                        },
-                        sort_keys=True,
-                    ).encode()
+    async def permit(scope, capture):
+        try:
+            token = await asyncio.to_thread(
+                verifier_request,
+                dict(
+                    base,
+                    scope=scope,
+                    challenge=challenge,
+                    captured_at_ms=capture["captured_at_ms"],
+                    capture_digest=capture_digest(capture),
+                ),
+            )
+            verify_capture(
+                token,
+                Path("/run/monitor-verifier/public.pem").read_bytes(),
+                os.environ["MT5_MONITOR_INSTALLATION"],
+                assignment,
+                capture,
+                challenge,
+                scope,
+            )
+            return token
+        except (ValueError, OSError, jwt.PyJWTError) as exc:
+            raise VerificationDenied from exc
 
+    ready = asyncio.Event()
+    last_live = {}
+    live_updated = asyncio.Condition()
+
+    async def live():
+        published = None
+        published_at = 0.0
+        while desired() == identity:
+            result = await read({"type": "snapshot"}, "account.state")
+            token = await permit("investor-live", result)
+            state = {key: value for key, value in result.items() if key != "captured_at_ms"}
+            if state == published and time.monotonic() - published_at < 5:
+                await asyncio.sleep(0.5)
+                continue
             try:
-                runner.run(replay(spool, endpoint, history_token, pages()))
+                await stream.publish(endpoint, token, assignment, result)
+                published, published_at = state, time.monotonic()
+                async with live_updated:
+                    last_live.update(captured_at_ms=result["captured_at_ms"])
+                    live_updated.notify_all()
+                ready.set()
+            except (TimeoutError, OSError, WebSocketException):
+                await stream.close()
+                await asyncio.sleep(1)
+            await asyncio.sleep(0.5)
+
+    async def history():
+        await ready.wait()
+        spool = Spool.resume(
+            Path("/state/checkpoints") / f"history-v1-{identity[0]}-{identity[1]}.sqlite",
+            *identity,
+            max_bytes=int(os.environ.get("MONITOR_SPOOL_BYTES", 67108864)),
+        )
+        cursor = assignment.get("history_until")
+        if cursor is None:
+            cursor = int(os.environ.get("MONITOR_HISTORY_START", 946684800))
+        last_replay_stamp = 0
+        while desired() == identity:
+            current = json.loads(ASSIGNMENT.read_text())
+            if current.get("history_paused"):
+                await asyncio.sleep(1)
+                continue
+            now = int(time.time())
+            start = max(0, min(cursor, now) - 120)
+            end = min(now, start + 86400)
+            backlog_end = spool.staged_end()
+            pending = spool.pending(limit=1)
+            if pending and backlog_end is None:
+                backlog_end = json.loads(pending[0][2])["window_end"]
+            lane = "replay" if backlog_end is not None else "backfill"
+            try:
+                if backlog_end is None:
+                    with history_slot() as acquired:
+                        if acquired:
+                            frame = await read({"type": "history", "history_window": [start, end]}, "history.window")
+                    if not acquired:
+                        await asyncio.sleep(0.5)
+                        continue
+                    manifest, pages = history_manifest(frame["history"], frame["captured_at_ms"])
+                    token = await permit("investor-history", manifest)
+                    payloads = (
+                        json.dumps(
+                            dict(page, manifest=manifest, page_index=i, capture_proof=token),
+                            sort_keys=True,
+                            allow_nan=False,
+                        ).encode()
+                        for i, page in enumerate(pages)
+                    )
+                    await asyncio.to_thread(spool.stage_window, payloads, end)
+                else:
+                    end = backlog_end
+                async with live_updated:
+                    await live_updated.wait_for(
+                        lambda previous=last_replay_stamp: last_live.get("captured_at_ms", 0) > previous
+                        and time.time_ns() // 1000000 - last_live["captured_at_ms"] <= 30000
+                    )
+                    replay_capture = dict(last_live)
+                last_replay_stamp = replay_capture["captured_at_ms"]
+                token = await permit("investor-replay", replay_capture)
+                await replay(spool, endpoint, token, lane)
+                cursor = end
+            except (TimeoutError, OSError, WebSocketException):
+                await asyncio.sleep(1)
+            except ValueError as exc:
+                if str(exc) != "HISTORY_UNAVAILABLE":
+                    raise
+                await asyncio.to_thread(report_diagnostic, identity, "HISTORY_UNAVAILABLE")
+                await asyncio.sleep(5)
             except sqlite3.OperationalError as exc:
                 if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_FULL:
                     raise
-                state = "SPOOL_FULL"
-            else:
-                if desired() == identity:
-                    temporary = checkpoint.with_suffix(".tmp")
-                    temporary.write_text(str(history["end"]))
-                    temporary.replace(checkpoint)
-                return 0
-    resources.close()
-    if state not in {"AUTH_FAILED", "INVESTOR_ACCESS_UNVERIFIED", "IDENTITY_MISMATCH", "DISCONNECTED", "SPOOL_FULL"}:
-        state = "ERROR"
-    return report_diagnostic(identity, state)
+                await asyncio.to_thread(report_diagnostic, identity, "SPOOL_FULL")
+                await asyncio.sleep(5)
+            await asyncio.sleep(1)
+
+    try:
+        child.stdin.write(json.dumps(packet).encode() + b"\n")
+        packet.clear()
+        await child.stdin.drain()
+        await run_lanes(live, history)
+    finally:
+        await close_capture(child)
+        await stream.close()
+    return 0
 
 
 def report_diagnostic(identity, state):
@@ -200,7 +301,7 @@ def report_diagnostic(identity, state):
     with build_opener(NoRedirect()).open(diagnostic, timeout=5) as response:
         if response.status != 204:
             return 1
-    if state in {"DISCONNECTED", "SPOOL_FULL", "ERROR"}:
+    if state in {"DISCONNECTED", "SPOOL_FULL", "HISTORY_UNAVAILABLE", "ERROR"}:
         return 1
     while desired() == identity:
         time.sleep(1)
@@ -208,27 +309,21 @@ def report_diagnostic(identity, state):
 
 
 def main():
-    from transport import SnapshotStream
-
     identity = desired()
-    stream = SnapshotStream()
-    previous = None
-    with asyncio.Runner() as runner:
-        try:
-            while identity and desired() == identity:
-                assignment = json.loads(ASSIGNMENT.read_text())
-                current = assignment["credential_permit"]
-                if previous == current:
-                    time.sleep(0.25)
-                    continue
-                previous = current
-                with ExitStack() as resources:
-                    status = capture_once(runner, stream, assignment, resources)
-                if status:
-                    return status
-        finally:
-            runner.run(stream.close())
-    return 0
+    if not identity:
+        return 1
+    try:
+        return asyncio.run(supervise(json.loads(ASSIGNMENT.read_text()), identity))
+    except VerificationDenied:
+        return report_diagnostic(identity, "INVESTOR_ACCESS_UNVERIFIED")
+    except ValueError as exc:
+        state = str(exc)
+        return report_diagnostic(
+            identity,
+            state
+            if state in {"AUTH_FAILED", "IDENTITY_MISMATCH", "DISCONNECTED", "INVESTOR_ACCESS_UNVERIFIED"}
+            else "ERROR",
+        )
 
 
 if __name__ == "__main__":

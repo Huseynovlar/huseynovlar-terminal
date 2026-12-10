@@ -39,6 +39,9 @@ _INDEXES: list[tuple[str, str, str]] = [
 
 def upgrade() -> None:
     bind = op.get_bind()
+    # This revision's existing identifier exceeds Alembic's 32-character default.
+    if bind.dialect.name == "postgresql":
+        op.execute("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)")
     inspector = sa.inspect(bind)
     existing_tables = set(inspector.get_table_names())
     for idx_name, table_name, cols_sql in _INDEXES:

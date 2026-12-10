@@ -8,7 +8,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.modules.balance_ledger import schema_v1 as s
 from app.modules.balance_ledger.domain import historical_usd
-from app.modules.balance_ledger.flags import allowed_accounts, visible
+from app.modules.balance_ledger.flags import effective_accounts, visible
 from app.modules.balance_ledger.service import digest
 
 
@@ -22,7 +22,7 @@ parent = "/accounts/{account_id}/balance-ledger"
 
 
 async def state(db, account_id):
-    if account_id not in allowed_accounts():
+    if account_id not in await effective_accounts(db):
         raise HTTPException(404)
     obj = (
         (
@@ -221,10 +221,11 @@ async def enrich(db, rows):
         return rows
     from sqlalchemy import tuple_
 
+    scope = await effective_accounts(db)
     keys = {
         (r.get("account_id"), "MANUAL" if r.get("is_manual") else "MT5", str(r["mt5_deal_ticket"]))
         for r in rows
-        if r.get("account_id") in allowed_accounts() and r.get("mt5_deal_ticket") is not None
+        if r.get("account_id") in scope and r.get("mt5_deal_ticket") is not None
     }
     e, a = s.events.c, s.accounts.c
     mapped = {}
@@ -254,7 +255,7 @@ async def portfolio_summary(db: AsyncSession = Depends(get_db)):
     from app.modules.balance_ledger.domain import usd
     from app.modules.balance_ledger.transfers import portfolio_flows
 
-    scope = allowed_accounts()
+    scope = await effective_accounts(db)
     ranked = select(
         s.anchors.c.ledger_account_id,
         s.anchors.c.balance,

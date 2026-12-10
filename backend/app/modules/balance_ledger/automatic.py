@@ -11,7 +11,7 @@ from sqlalchemy import exists, func, insert, or_, select, text
 from app.db.models import TradingAccount
 from app.modules.balance_ledger import schema_v1 as s
 from app.modules.balance_ledger.domain import add
-from app.modules.balance_ledger.flags import allowed_accounts
+from app.modules.balance_ledger.flags import effective_accounts
 from app.modules.balance_ledger.history_sync import confirmed, sync
 from app.modules.balance_ledger.service import digest, repair_symbol_conflict
 from app.modules.balance_ledger.service import observation_anchors as anchors
@@ -203,6 +203,8 @@ async def compare_and_record(db, ledger, start, end, pair):
     )
     if previous:
         return
+    if status == "MISMATCH":
+        logger.warning('{"metric":"ledger_reconciliation_discrepancy"}')
     coverage_id = await db.scalar(
         insert(s.coverage)
         .values(
@@ -272,7 +274,9 @@ async def refresh_statement(db, account, ledger):
 
 
 async def reconcile_accounts(factory):
-    for account_id in sorted(allowed_accounts()):
+    async with factory() as db:
+        scope = await effective_accounts(db)
+    for account_id in sorted(scope):
         try:
             async with factory.begin() as db:
                 if db.get_bind().dialect.name == "postgresql":
@@ -319,7 +323,7 @@ async def reconcile_accounts(factory):
                 delivery = (
                     (await db.execute(select(sync).where(sync.c.ledger_account_id == ledger["id"]))).mappings().first()
                 )
-                if delivery and not await refresh_statement(db, account, ledger):
+                if not await refresh_statement(db, account, ledger) and delivery:
                     await assess(db, ledger, delivery)
         except Exception:
             logger.exception("Automatic ledger reconciliation failed for %s", account_id)
@@ -329,25 +333,37 @@ async def account_status(db, account):
     from datetime import UTC, datetime
 
     from app.modules.balance_ledger.domain import usd
-    from app.modules.balance_ledger.flags import capture, visible
+    from app.modules.balance_ledger.flags import capture_registered, visible
     from app.modules.balance_ledger.history_sync import live, plausible, receipts
 
-    if not capture(account.id):
+    if not await capture_registered(db, account.id):
         return {"state": "DISABLED"}
     ledger = (await db.execute(select(s.accounts).where(s.accounts.c.account_id == account.id))).mappings().first()
     if not ledger:
         return {"state": "INITIALIZING"}
     owner = ledger["id"]
     row = (await db.execute(select(sync).where(sync.c.ledger_account_id == owner))).mappings().first()
+    monitor = None
     if not row:
-        return {"state": "INITIALIZING"}
-    ranges = confirmed(row)
-    gaps = row["missing_ranges"] or []
+        from app.core.config import get_settings
+        from app.modules.mt5_monitor.schema_v1 import connections
+
+        if get_settings().mt5_monitor_enabled:
+            monitor = (await db.execute(select(
+                connections.c.actual, connections.c.history_from, connections.c.history_until,
+                connections.c.history_paused
+            ).where(connections.c.account_id == account.id))).mappings().first()
+        if not monitor:
+            return {"state": "INITIALIZING"}
+    ranges = confirmed(row) if row else []
+    if monitor and monitor["history_from"] is not None and monitor["history_until"] is not None:
+        ranges = [[monitor["history_from"] * 1000, monitor["history_until"] * 1000]]
+    gaps = (row["missing_ranges"] or []) if row else None
     r = receipts.c
     last_ack = await db.scalar(
         select(r.ack).where(r.ledger_account_id == owner).order_by(r.committed_at.desc()).limit(1)
     )
-    if row["last_ack_at"] is None:
+    if not row or row["last_ack_at"] is None:
         last_ack = None
     e = s.events.c
     counts = (
@@ -422,7 +438,7 @@ async def account_status(db, account):
         )
         if unresolved:
             assessment, current = unresolved, True
-    difference = assessment["difference"] if current and visible(account.id) else None
+    difference = assessment["difference"] if current and visible() else None
     status = assessment["status"] if current else "UNVERIFIED"
     reason = assessment["manifest"].get("reason", "STATEMENT") if current else "AWAITING_RECONCILIATION"
     if counts[2]:
@@ -443,6 +459,15 @@ async def account_status(db, account):
         """),
             {"key": "ledger-reconcile/" + account.id},
         )
+    if monitor:
+        return {
+            "state": "PAUSED" if monitor["history_paused"] else monitor["actual"],
+            "source": "MT5_MONITORING", "confirmed": ranges, "operations": counts[0],
+            "verified_operations": counts[1], "currency": ledger["currency"], "financial_status": status,
+            "last_reconciliation": last_checked, "reason": reason,
+            "financial_interval": [assessment["start_msc"], assessment["end_msc"]] if current else None,
+            "difference": format(difference, "f") if difference is not None else None,
+        }
     expired = not live(row, datetime.now(UTC))
     diagnostic = row["diagnostic"] or {}
     phase = diagnostic.get("phase", row["state"])

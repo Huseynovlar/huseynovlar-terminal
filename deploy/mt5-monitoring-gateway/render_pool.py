@@ -26,6 +26,8 @@ def render(template: dict, count: int, state_root: Path, network_prefix: str) ->
         service["environment"]["MONITOR_SLOT"] = name
         service["environment"]["MONITOR_HISTORY_START"] = "${MONITOR_HISTORY_START:-946684800}"
         service["environment"]["MONITOR_SPOOL_BYTES"] = "${MONITOR_SPOOL_BYTES:-67108864}"
+        service["environment"]["MONITOR_HISTORY_LOCK_DIR"] = "/run/monitor-history"
+        service["environment"]["MONITOR_HISTORY_CONCURRENCY"] = "${MONITOR_HISTORY_CONCURRENCY:-1}"
         service["networks"] = [name]
         service["volumes"] = [
             {"type": "bind", "source": str(state_root / name), "target": "/state", "bind": {"create_host_path": False}}
@@ -48,6 +50,10 @@ def render(template: dict, count: int, state_root: Path, network_prefix: str) ->
                 "bind": {"create_host_path": False},
             }
         )
+        service["volumes"].append({
+            "type": "bind", "source": str(state_root / "history-locks"), "target": "/run/monitor-history",
+            "read_only": True, "bind": {"create_host_path": False},
+        })
         result["services"][name] = service
         result["networks"][name] = {"driver_opts": {"com.docker.network.bridge.name": f"{network_prefix}{number:02d}"}}
     result["networks"]["management"] = {}
@@ -117,6 +123,13 @@ if __name__ == "__main__":
     if args.prepare:
         if os.geteuid() != 10001:
             cli.error("--prepare requires the collector UID 10001 on the host")
+        locks = args.state_root / "history-locks"
+        locks.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if locks.is_symlink() or locks.stat().st_uid != 10001 or locks.stat().st_mode & 0o077:
+            cli.error("Insecure history lock directory")
+        for number in range(args.slots):
+            fd = os.open(locks / str(number), os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600)
+            os.close(fd)
         for index in range(1, args.slots + 1):
             name = f"slot-{index:02d}"
             for directory in (

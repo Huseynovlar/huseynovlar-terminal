@@ -353,6 +353,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
     const isAuthRoute = () => window.location.pathname.startsWith("/auth");
 
     const financialCursors = new FinancialCursors();
+    const sourceEpochs = new Map<string, number>();
     let recovering = false;
     const recoverFinancialState = async () => {
       if (recovering || disposed || isAuthRoute()) return;
@@ -372,13 +373,51 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    let portfolioCursor = 0;
+    const applyPortfolio = (p: Record<string, unknown>) => {
+      const cursor = p.portfolio_cursor;
+      if (typeof cursor === "number" && cursor <= portfolioCursor) return;
+      const previous = useTerminalStore.getState().livePortfolio;
+      const amount = (value: unknown, fallback?: number) =>
+        typeof value === "number" && Number.isFinite(value) ? value : fallback;
+      const balance = amount(p.total_balance_usd, previous?.total_balance_usd);
+      const equity = amount(p.total_equity_usd, previous?.total_equity_usd);
+      const floating = amount(p.total_floating_pnl_usd ?? p.floating_pnl_usd, previous?.total_floating_pnl_usd);
+      const accounts = amount(p.accounts_count, previous?.accounts_count);
+      const positions = amount(p.open_positions_count, previous?.open_positions_count);
+      const robots = amount(p.active_robots_count, previous?.active_robots_count);
+      if (balance === undefined || equity === undefined || floating === undefined ||
+          accounts === undefined || positions === undefined || robots === undefined) return;
+      if (typeof cursor === "number") portfolioCursor = cursor;
+      useTerminalStore.getState().setLivePortfolio({
+        observed_at_ms: amount(p.observed_at_ms),
+        portfolio_cursor: typeof cursor === "number" ? cursor : undefined,
+        receivedPerfMs: typeof cursor === "number" ? performance.now() : undefined,
+        total_balance_usd: balance, total_equity_usd: equity, total_floating_pnl_usd: floating,
+        accounts_count: accounts, open_positions_count: positions, active_robots_count: robots,
+        pnl_today_usd: amount(p.pnl_today_usd, previous?.pnl_today_usd),
+      });
+    };
+
     const processIncomingEvent = (raw: LiveWsEvent, fromRelay: boolean, recovery = false) => {
+      if (raw.type === "position_tick" && typeof raw.data?.source_epoch === "number" &&
+          sourceEpochs.get(String(raw.data.account_id)) !== raw.data.source_epoch) return;
       if ((raw.type === "snapshot" || raw.type === "positions_update") && typeof raw.data?.financial_cursor === "number") return;
+      const portfolio = raw.portfolio ?? raw.data?.portfolio;
+      if (portfolio && typeof portfolio === "object") {
+        const projection = portfolio as Record<string, unknown>;
+        if (typeof projection.portfolio_cursor === "number" && projection.portfolio_cursor <= portfolioCursor) {
+          raw = { ...raw, portfolio: undefined, data: { ...raw.data, portfolio: undefined } };
+        } else {
+          applyPortfolio(projection);
+        }
+      }
       if (raw.type === "account_update" && typeof raw.data?.financial_cursor === "number") {
         const id = String(raw.data.account_id);
         const cursor = raw.data.financial_cursor;
         const decision = financialCursors.accept(id, cursor);
         if (decision === "ignore") return;
+        if (typeof raw.data.source_epoch === "number") sourceEpochs.set(id, raw.data.source_epoch);
         if (!recovery && decision === "gap") void recoverFinancialState();
       }
       if ((raw.type as string) === "app.frontend_updated" || (raw as { event?: string }).event === "app.frontend_updated") {
@@ -412,33 +451,6 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
             // BroadcastChannel unavailable
           }
         }
-      }
-
-      const portfolio = raw.portfolio ?? (evt.data?.portfolio as Record<string, unknown> | undefined);
-      if (portfolio && typeof portfolio === "object") {
-        const p = portfolio;
-        const previous = useTerminalStore.getState().livePortfolio;
-        const liveNumber = (key: string, fallback: number) => {
-          const value = p[key];
-          return value == null || !Number.isFinite(Number(value)) ? fallback : Number(value);
-        };
-        const floatingRaw = p.total_floating_pnl_usd ?? p.floating_pnl_usd;
-        const floatingVal =
-          floatingRaw == null || !Number.isFinite(Number(floatingRaw))
-            ? (previous?.total_floating_pnl_usd ?? 0)
-            : Number(floatingRaw);
-        useTerminalStore.getState().setLivePortfolio({
-          total_balance_usd: liveNumber("total_balance_usd", previous?.total_balance_usd ?? 0),
-          total_equity_usd: liveNumber("total_equity_usd", previous?.total_equity_usd ?? 0),
-          total_floating_pnl_usd: floatingVal,
-          pnl_today_usd:
-            p.pnl_today_usd == null
-              ? previous?.pnl_today_usd
-              : liveNumber("pnl_today_usd", previous?.pnl_today_usd ?? 0),
-          accounts_count: liveNumber("accounts_count", previous?.accounts_count ?? 0),
-          open_positions_count: liveNumber("open_positions_count", previous?.open_positions_count ?? 0),
-          active_robots_count: liveNumber("active_robots_count", previous?.active_robots_count ?? 0),
-        });
       }
 
       // Only the owner plays sounds & native OS notifications to prevent duplicate chimes across windows
