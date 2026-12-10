@@ -5,7 +5,6 @@ import json
 import os
 import socket
 import sqlite3
-import subprocess
 import time
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -14,7 +13,7 @@ from urllib.request import Request, build_opener
 import jwt
 from bootstrap import prepare_terminal
 from manager import NoRedirect
-from supervisor import ASSIGNMENT, desired
+from supervisor import ASSIGNMENT, desired, stop_terminal
 
 
 async def read_frame(process):
@@ -26,10 +25,14 @@ async def read_frame(process):
 
 
 async def close_capture(process):
-    if process.returncode is None:
+    # EOF lets Windows Python run mt5.shutdown() and xvfb-run reap its display.
+    process.stdin.close()
+    try:
+        await asyncio.wait_for(process.wait(), timeout=5)
+    except TimeoutError:
         with suppress(ProcessLookupError):
             process.kill()
-    await asyncio.wait_for(process.communicate(), timeout=10)
+        await asyncio.wait_for(process.wait(), timeout=5)
 
 
 class VerificationDenied(Exception):
@@ -121,13 +124,7 @@ async def supervise(assignment, identity):
     endpoint = "wss://" + origin.removeprefix("https://").rstrip("/") + "/api/v1/ws/account-monitor"
     base = {"connection_id": identity[0], "epoch": identity[1]}
     # Only reset this private prefix when establishing a new authenticated session.
-    for action, timeout in [("-k", 10), ("-w", 15)]:
-        result = await asyncio.to_thread(
-            subprocess.run, ["wineserver", action], check=False, timeout=timeout, capture_output=True
-        )
-        # Wine can return 1 when the new prefix has no server to terminate.
-        if result.returncode != 0 and (action != "-k" or result.returncode != 1):
-            raise ValueError("TERMINAL_BOOTSTRAP_FAILED")
+    await asyncio.to_thread(stop_terminal)
     packet = {key: assignment[key] for key in ("login", "server", "company")}
     packet["investor_password"] = await asyncio.to_thread(credential, origin, assignment)
     await asyncio.to_thread(prepare_terminal, assignment, Path(os.environ["WINEPREFIX"]) / "drive_c/monitor-terminal",
@@ -322,8 +319,13 @@ async def supervise(assignment, identity):
             raise VerificationDenied
         await run_lanes(live, history)
     finally:
-        await close_capture(child)
-        await stream.close()
+        try:
+            await close_capture(child)
+        finally:
+            try:
+                await asyncio.to_thread(stop_terminal)
+            finally:
+                await stream.close()
     return 0
 
 

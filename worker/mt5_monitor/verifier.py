@@ -57,7 +57,14 @@ class Handler(socketserver.StreamRequestHandler):
             or (policy["server"], policy["company"]) != (row["server"], row["company"])
         ):
             raise ValueError("Runtime acceptance required")
-        journal = TERMINAL / "logs" / (datetime.now().strftime("%Y%m%d") + ".log")
+        log_dirs = [p for p in TERMINAL.iterdir() if p.name.casefold() == "logs"]
+        if len(log_dirs) > 1 or any(p.is_symlink() or not p.is_dir() for p in log_dirs):
+            raise ValueError("Ambiguous terminal journal directory")
+        # Wine may create Logs after the challenge begins. Pin the file identity once observed.
+        day = datetime.now().strftime("%Y%m%d")
+        journal = (log_dirs[0] if log_dirs else TERMINAL / "logs") / (day + ".log")
+        if journal.is_symlink():
+            raise ValueError("Unexpected terminal journal link")
         if msg["scope"] == "begin":
             with (TERMINAL / "terminal64.exe").open("rb") as handle:
                 binary = hashlib.file_digest(handle, "sha256").hexdigest()
@@ -70,13 +77,13 @@ class Handler(socketserver.StreamRequestHandler):
                 now,
                 row["connection_id"],
                 row["epoch"],
-                journal,
+                day,
                 stat.st_ino if stat else None,
                 stat.st_size if stat else 0,
                 {},
             )
             return nonce
-        nonce, started, cid, epoch, path, inode, offset, issued = self.server.pending
+        nonce, started, cid, epoch, journal_day, inode, offset, issued = self.server.pending
         scope = msg["scope"]
         stamp = msg.get("captured_at_ms", now * 1000 if scope == "verify-access" else started * 1000)
         if (
@@ -86,7 +93,7 @@ class Handler(socketserver.StreamRequestHandler):
             or stamp <= issued.get(scope, 0)
             or msg["challenge"] != nonce
             or (not issued and now - started > 60)
-            or (cid, epoch, path) != (row["connection_id"], row["epoch"], journal)
+            or (cid, epoch, journal_day) != (row["connection_id"], row["epoch"], day)
             or (scope != "verify-access" and not re.fullmatch("[0-9a-f]{64}", msg["capture_digest"]))
         ):
             raise ValueError("Invalid session")
@@ -95,13 +102,16 @@ class Handler(socketserver.StreamRequestHandler):
             if (inode is not None and stat.st_ino != inode) or not 0 < stat.st_size - offset <= 131072:
                 raise ValueError("Journal changed")
             handle.seek(offset)
-            lines = handle.read(131073).decode("utf-16-le").splitlines()
+            tail = handle.read(131073)
+            if len(tail) > 131072 or not tail.endswith(b"\n\x00"):
+                raise ValueError("Incomplete terminal journal")
+            lines = tail.decode("utf-16-le").splitlines()
         if not authorize_records(lines, row, policy):
             raise ValueError("Read-only session unconfirmed")
         issued[scope] = stamp
         # Pin a journal created by the first login as well as a pre-existing one.
         if inode is None:
-            self.server.pending = (nonce, started, cid, epoch, path, stat.st_ino, offset, issued)
+            self.server.pending = (nonce, started, cid, epoch, day, stat.st_ino, offset, issued)
         if scope == "verify-access":
             return "INVESTOR_VERIFIED"
         return jwt.encode(

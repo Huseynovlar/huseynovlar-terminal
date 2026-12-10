@@ -502,7 +502,8 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
         book.close()
 
 
-def test_runtime_verifier_rejects_stale_journal_and_reconnect(tmp_path, monkeypatch):
+@pytest.mark.parametrize("fresh", [False, True])
+def test_runtime_verifier_rejects_stale_journal_and_reconnect(tmp_path, monkeypatch, fresh):
     import importlib
     import json
     import time
@@ -533,12 +534,13 @@ def test_runtime_verifier_rejects_stale_journal_and_reconnect(tmp_path, monkeypa
     monkeypatch.setattr(verifier, "TERMINAL", tmp_path)
     monkeypatch.setenv("MT5_MONITOR_INSTALLATION", "fixture")
     (tmp_path / "terminal64.exe").write_bytes(b"test")
-    (tmp_path / "logs").mkdir()
-    journal = tmp_path / "logs" / (datetime.now().strftime("%Y%m%d") + ".log")
+    journal = tmp_path / "Logs" / (datetime.now().strftime("%Y%m%d") + ".log")
     auth = "'123': authorized on Fixture"
     marker = "'123': trading has been disabled - investor mode"
     lines = ("A\t0\t12:00\tNetwork\t" + auth + "\r\nA\t0\t12:00\tNetwork\t" + marker + "\r\n").encode("utf-16-le")
-    journal.write_bytes(lines)
+    if not fresh:
+        journal.parent.mkdir()
+        journal.write_bytes(lines)
     approval = {
         "server": "Fixture",
         "company": "Demo",
@@ -560,10 +562,17 @@ def test_runtime_verifier_rejects_stale_journal_and_reconnect(tmp_path, monkeypa
     base = {"connection_id": cid, "epoch": 1}
     nonce = handler.process({**base, "scope": "begin"})
     message = {**base, "challenge": nonce, "scope": "investor-live", "capture_digest": "0" * 64}
+    if fresh:
+        journal.parent.mkdir()
+        journal.touch()
     with pytest.raises(ValueError):
         handler.process(message)
     with journal.open("ab") as file:
-        file.write(lines)
+        file.write(lines[:-4])
+    with pytest.raises(ValueError, match="Incomplete terminal journal"):
+        handler.process(message)
+    with journal.open("ab") as file:
+        file.write(lines[-4:])
     assert handler.process({**base, "scope": "verify-access", "challenge": nonce}) == "INVESTOR_VERIFIED"
     token = handler.process(message)
     assert jwt.decode(token, private.public_key(), algorithms=["EdDSA"], audience="mt5-monitor-worker")["sub"] == worker
@@ -845,7 +854,8 @@ async def test_supervisor_capture_and_history_faults(tmp_path, monkeypatch, fail
     monkeypatch.setenv("MONITOR_BACKEND_ORIGIN", "https://test.invalid")
     monkeypatch.setenv("WINEPREFIX", str(tmp_path))
     monkeypatch.setenv("MT5_MONITOR_INSTALLATION", "fixture")
-    monkeypatch.setattr(session.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0))
+    stopped = []
+    monkeypatch.setattr(session, "stop_terminal", lambda: stopped.append(True))
     monkeypatch.setattr(session, "credential", lambda *args: "fixture")
     monkeypatch.setattr(session, "prepare_terminal", lambda *args, **kw: None)
     monkeypatch.setattr(session, "report_progress", lambda *args: None)
@@ -920,6 +930,7 @@ async def test_supervisor_capture_and_history_faults(tmp_path, monkeypatch, fail
             await asyncio.wait_for(session.supervise(assignment, identity), 3)
         assert len(captures) == (1 if failure == "history-permit" else 0)
         assert not waiting.is_set()
+    assert len(stopped) == 2
 
 
 async def test_ledger_admission_and_offline_key_rotation(client, test_settings, tmp_path, monkeypatch):

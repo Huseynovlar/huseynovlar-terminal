@@ -28,6 +28,14 @@ def desired(path=ASSIGNMENT):
         return None
 
 
+def stop_terminal():
+    # Wine selects the server by this slot's WINEPREFIX. A new prefix can have no running server.
+    result = subprocess.run(["wineserver", "-k"], timeout=10, capture_output=True)
+    if result.returncode not in (0, 1):
+        raise ValueError("TERMINAL_BOOTSTRAP_FAILED")
+    subprocess.run(["wineserver", "-w"], timeout=15, capture_output=True, check=True)
+
+
 def terminate(process):
     if process is None:
         return
@@ -39,6 +47,8 @@ def terminate(process):
         process.wait()
     except ProcessLookupError:
         process.wait()
+    finally:
+        stop_terminal()
 
 
 def main():
