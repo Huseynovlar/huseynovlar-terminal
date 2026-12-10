@@ -114,4 +114,6 @@ Migration 0015 allows a historical deal or balance operation to retain native cu
 
 Gateway connection progress uses POST /api/v1/internal/mt5-monitor/progress with an assignment-signed progress scope and ordered transitions. Catalog responses include server-to-company mappings. Status responses include access_status and the initial SYNCING_HISTORY phase. Fresh snapshots and durable history use the existing financial permits.
 
+Gateway containers expose allowlisted bootstrap diagnostics on stderr. The Windows collector keeps the ordered progress and financial JSON frames on stdout. See the [bootstrap runbook](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md#диагностика-запуска-под-wine-1110).
+
 Accounts & Brokers polls GET /api/v1/accounts/monitoring every five seconds and refreshes after registration and lifecycle commands. The list includes broker and account identity, control availability and a nullable financial summary from the canonical primary-source projection. Today P&L uses the existing realized USD calculation and observed floating P&L when the projection and committed UTC-day history checkpoint are current. Unknown values remain unavailable. Status and financial freshness are evaluated independently. The POST response contains the connection UUID used before account_id exists.

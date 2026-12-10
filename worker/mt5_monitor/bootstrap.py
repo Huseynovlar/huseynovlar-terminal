@@ -5,13 +5,20 @@ import json
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
+
+if __package__:
+    from .runtime_diagnostics import emit
+else:
+    from runtime_diagnostics import emit
 
 REGISTRY = Path("/run/monitor-brokers")
 MAX_CATALOG = 16 * 1024 * 1024
 
 
 def prepare_terminal(assignment, terminal, registry=REGISTRY, on_prepare=None):
+    started = time.monotonic()
     try:
         manifest = json.loads((registry / "registry.json").read_bytes())
         entry = manifest["servers"][assignment["server"]]
@@ -35,8 +42,24 @@ def prepare_terminal(assignment, terminal, registry=REGISTRY, on_prepare=None):
         if not 0 < len(catalog) <= MAX_CATALOG or hashlib.sha256(catalog).hexdigest() != digest:
             raise ValueError
     except (KeyError, ValueError, OSError, TypeError, AttributeError) as exc:
+        fields = {"errno": exc.errno or 0} if isinstance(exc, OSError) else {}
+        emit("catalog_validation", "rejected", started=started, **fields)
         raise ValueError("BROKER_DISCOVERY_FAILED") from exc
+    emit("catalog_validation", "ok", started=started)
 
+    if on_prepare:
+        on_prepare()
+    started = time.monotonic()
+    try:
+        install_catalog(terminal, catalog, digest)
+    except (OSError, ValueError) as exc:
+        fields = {"errno": exc.errno or 0} if isinstance(exc, OSError) else {}
+        emit("catalog_install", "rejected", started=started, **fields)
+        raise ValueError("TERMINAL_BOOTSTRAP_FAILED") from exc
+    emit("catalog_install", "ok", started=started)
+
+
+def install_catalog(terminal, catalog, digest):
     # Wine installations can spell Config and servers.dat with different case.
     def child(directory, name):
         matches = [path for path in directory.iterdir() if path.name.casefold() == name]
@@ -44,8 +67,6 @@ def prepare_terminal(assignment, terminal, registry=REGISTRY, on_prepare=None):
             raise ValueError("TERMINAL_BOOTSTRAP_FAILED")
         return matches[0] if matches else directory / name
 
-    if on_prepare:
-        on_prepare()
     directory = child(terminal, "config")
     directory.mkdir(exist_ok=True)
     target = child(directory, "servers.dat")

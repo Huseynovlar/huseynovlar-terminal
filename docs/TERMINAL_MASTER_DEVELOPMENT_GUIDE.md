@@ -205,4 +205,4 @@ Stage 7 history WSS uses a signed page manifest and a separate short-lived trans
 
 Historical financial projections preserve native postings and require event-specific FX evidence for non-USD/USC currencies. See the [Stage 7 verification matrix](STAGE_7_COMPLETION_HANDOFF.md) and [demo acceptance checklist](STAGE_7_RUNTIME_ACCEPTANCE_CHECKLIST.md).
 
-The MT5 Gateway prepares a private portable terminal from a versioned broker catalog. Release evidence and the MAIN procedure are tracked in the [broker bootstrap runbook](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md).
+The MT5 Gateway prepares a private portable terminal from a versioned broker catalog. Release evidence and the MAIN procedure are tracked in the [broker bootstrap runbook](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md). The runbook also defines the credential-free probe, scoped image update and rollback with the original persistent state. Server runtime acceptance is tracked separately.

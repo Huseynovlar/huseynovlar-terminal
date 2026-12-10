@@ -5,6 +5,7 @@ import getpass
 import json
 import os
 import sys
+import time
 import warnings
 from pathlib import Path
 
@@ -27,7 +28,30 @@ def inspect_session(account, terminal, *, login, server, company, directory, dem
     }
 
 
+def bootstrap_only():
+    from first_run import check_single_terminal, close_terminal, launch_terminal, wait_for_terminal
+    from runtime_diagnostics import emit
+
+    emit("windows_python", "entered")
+    process = None
+    started = time.monotonic()
+    try:
+        process = launch_terminal(Path(r"C:\monitor-terminal\terminal64.exe"), Path(__file__).with_name("monitor.ini"))
+        wait_for_terminal(process)
+        check_single_terminal(process, started)
+    except Exception:
+        emit("runtime", "failed", started=started)
+        return 2
+    else:
+        emit("runtime", "probe_ready", started=started)
+    finally:
+        cleaned = close_terminal(process)
+    return 0 if cleaned else 2
+
+
 def main():
+    if sys.argv[1:] == ["--bootstrap-only"]:
+        return bootstrap_only() if os.name == "nt" else 2
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("--login", type=int, required=True)

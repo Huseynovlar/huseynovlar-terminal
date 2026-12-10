@@ -1,12 +1,19 @@
 """Windows-side, single-session capture. The private Linux supervisor owns transport."""
 
 import json
-import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+
+if __package__:
+    from .first_run import check_alive, check_single_terminal, close_terminal, launch_terminal, wait_for_terminal
+    from .runtime_diagnostics import emit
+else:
+    from first_run import check_alive, check_single_terminal, close_terminal, launch_terminal, wait_for_terminal
+    from runtime_diagnostics import emit
 
 TERMINAL = Path(r"C:\monitor-terminal\terminal64.exe")
 
@@ -87,27 +94,22 @@ def capture_history(mt5, window):
     }
 
 
-def authenticate(mt5, request, progress=None):
+def authenticate(mt5, request, progress=None, resources=None):
     expected = (int(request["login"]), request["server"], request["company"])
     journal = TERMINAL.parent / "logs" / (datetime.now().strftime("%Y%m%d") + ".log")
     offset = journal.stat().st_size if journal.exists() else 0
+    launched = None
+    started = time.monotonic()
     if progress:
         progress("CONNECTING_BROKER")
-        # The child inherits the private X display. Configuration contains policy only.
-        config = Path(__file__).with_name("monitor.ini")
-        launched = subprocess.Popen([str(TERMINAL), "/portable", "/config:" + str(config)],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        from ctypes import WinDLL, wintypes
-
-        from first_run import dismiss_account_wizard
-
-        wait_idle = WinDLL("user32").WaitForInputIdle
-        wait_idle.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-        wait_idle.restype = wintypes.DWORD
-        if wait_idle(int(launched._handle), 10000) != 0 or launched.poll() is not None:
-            raise ValueError("TERMINAL_BOOTSTRAP_FAILED")
-        dismiss_account_wizard(launched)
+        launched = launch_terminal(TERMINAL, Path(__file__).with_name("monitor.ini"))
+        resources.callback(close_terminal, launched)
+        wait_for_terminal(launched)
+        check_single_terminal(launched, started)
         progress("AUTHENTICATING")
+    started = time.monotonic()
+    if launched is not None:
+        check_alive(launched, started)
     if not mt5.initialize(
         str(TERMINAL),
         login=expected[0],
@@ -117,23 +119,37 @@ def authenticate(mt5, request, progress=None):
         timeout=30000,
     ):
         code = mt5.last_error()[0]
+        emit("mt5_initialize", "failed", started=started, sdk_code=code)
+        if launched is not None:
+            check_alive(launched, started)
         if code == -6:
             raise ValueError("AUTH_FAILED")
         if code in {-10000, -10001, -10002, -10003, -10005}:
             raise ValueError("IPC_HANDSHAKE_FAILED")
         raise ValueError("TERMINAL_CONNECT_FAILED")
+    emit("mt5_initialize", "ok", started=started)
+    if launched is not None:
+        check_single_terminal(launched, started)
     if progress:
         progress("INITIALIZING_IPC")
-    check_identity(mt5, expected)
+    started = time.monotonic()
+    try:
+        check_identity(mt5, expected)
+    except ValueError:
+        emit("identity_check", "rejected", started=started)
+        raise
+    emit("identity_check", "ok", started=started)
     if progress:
         progress("VERIFYING_INVESTOR_ACCESS")
-    deadline = time.monotonic() + 10
+    started = time.monotonic()
+    deadline = started + 10
     while time.monotonic() < deadline:
         if journal.exists():
             with journal.open("rb") as stream:
                 stream.seek(offset)
                 tail = stream.read(131073)
             if len(tail) > 131072:
+                emit("investor_marker", "missing", started=started)
                 raise ValueError("INVESTOR_ACCESS_UNVERIFIED")
             # A buffered write can end between UTF-16 units or within an unfinished record.
             complete = tail.rfind(b"\n\x00")
@@ -142,7 +158,9 @@ def authenticate(mt5, request, progress=None):
                 break
         time.sleep(0.25)
     else:
+        emit("investor_marker", "missing", started=started)
         raise ValueError("INVESTOR_ACCESS_UNVERIFIED")
+    emit("investor_marker", "found", started=started)
     return expected
 
 
@@ -191,15 +209,24 @@ def capture(mt5, request):
 
 
 def main():
-    import MetaTrader5 as mt5
-
+    mt5 = None
+    resources = ExitStack()
+    emit("windows_python", "entered")
     try:
+        started = time.monotonic()
+        try:
+            import MetaTrader5 as mt5
+        except Exception:
+            emit("sdk_load", "failed", started=started)
+            raise
+        emit("sdk_load", "ok", started=started)
+
         data = sys.stdin.buffer.readline(4097)
         if len(data) > 4096 or not data.endswith(b"\n"):
             return 2
         request = json.loads(data)
         expected = authenticate(
-            mt5, request, lambda state: print(json.dumps({"type": "progress", "state": state}), flush=True)
+            mt5, request, lambda state: print(json.dumps({"type": "progress", "state": state}), flush=True), resources
         )
         print('{"type":"authenticated"}', flush=True)
         challenge = request["challenge"]
@@ -243,7 +270,11 @@ def main():
         print('{"type":"error","code":"CAPTURE_REJECTED"}', flush=True)
         return 2
     finally:
-        mt5.shutdown()
+        try:
+            if mt5 is not None:
+                mt5.shutdown()
+        finally:
+            resources.close()
 
 
 if __name__ == "__main__":

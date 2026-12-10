@@ -591,7 +591,7 @@ def test_runtime_verifier_rejects_stale_journal_and_reconnect(tmp_path, monkeypa
         "authorization_record": "'{login}': authorized on {server}",
         "terminal_sha256": verifier.hashlib.sha256(b"test").hexdigest(),
     }
-    (tmp_path / "runtime_approval").write_text(json.dumps(approval))
+    policy = tmp_path / "runtime_approval"
     private = Ed25519PrivateKey.generate()
     (tmp_path / "financial_signer").write_bytes(
         private.private_bytes(
@@ -602,6 +602,14 @@ def test_runtime_verifier_rejects_stale_journal_and_reconnect(tmp_path, monkeypa
     handler = object.__new__(verifier.Handler)
     handler.server = SimpleNamespace(pending=None)
     base = {"connection_id": cid, "epoch": 1}
+    with pytest.raises(OSError):
+        handler.process({**base, "scope": "begin"})
+    for override in ({"status": "PENDING"}, {"valid_until": now - 1}, {"terminal_sha256": "0" * 64}):
+        policy.write_text(json.dumps(approval | override))
+        with pytest.raises(ValueError):
+            handler.process({**base, "scope": "begin"})
+        assert handler.server.pending is None
+    policy.write_text(json.dumps(approval))
     nonce = handler.process({**base, "scope": "begin"})
     message = {**base, "challenge": nonce, "scope": "investor-live", "capture_digest": "0" * 64}
     if fresh:
@@ -923,6 +931,7 @@ async def test_supervisor_capture_and_history_faults(tmp_path, monkeypatch, fail
     monkeypatch.setattr(attestation, "verify_capture", lambda *args: None)
     commands = []
     child = SimpleNamespace(
+        stderr=SimpleNamespace(read=AsyncMock(return_value=b"")),
         stdin=SimpleNamespace(write=lambda line: commands.append(json.loads(line)), drain=AsyncMock())
     )
     launches = AsyncMock(return_value=child)

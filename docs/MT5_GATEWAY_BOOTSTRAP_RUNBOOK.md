@@ -110,3 +110,107 @@ sudo ss -ltnp
 Для остановки тестового Gateway выполните `"${gateway[@]}" stop`. Сохраните оба state, registry, manifest и журналы приёмки. Повторное использование spool требует прежней привязки к счёту.
 
 **BLOCKED на момент реализации.** На MAIN не подтверждены текущий путь и digest исходного файла, TCP endpoint, установка на пустой prefix, фактическое закрытие диалога, оба вида паролей, неверные реквизиты, сбой сети и IPC, рестарт двух слотов и отсутствие утечки в файлах MT5. Второй брокер требует отдельного demo-счёта. Данные от ранее авторизованного терминала подтверждают существование пары компания/сервер. Приёмка нового образа и выпуск финансовой политики требуют нового наблюдения.
+
+## Диагностика запуска под Wine 11.10
+
+В Wine 11.10 `WaitForInputIdle` ждёт дескриптор процесса и событие idle. Завершение процесса по первому дескриптору возвращает `0`. Win32 также допускает возврат после перехода **любого** потока в idle. Поэтому код `0` не устанавливает готовность к авторизации или IPC. Старый Collector объединял оба отказа ожидания и выход процесса в один статус. Когда Wine ещё не создал idle event, GetLastError может остаться нулём. В опубликованном наборе патчей Staging v11.10 нет прямых изменений WaitForInputIdle или get_process_idle_event. Фактический результат того запуска на Exness-MT5Real50 из имеющихся журналов восстановить нельзя. [Wine 11.10, NtUserWaitForInputIdle](https://github.com/wine-mirror/wine/blob/wine-11.10/dlls/win32u/message.c#L3330-L3374) · [Microsoft, WaitForInputIdle](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-waitforinputidle) · [Wine Staging v11.10](https://github.com/wine-staging/wine-staging/tree/v11.10/patches)
+
+Collector регистрирует `wait_result` и немедленно читает `win32_error` при `WAIT_FAILED`. Результат ожидания служит диагностикой. До истечения общего бюджета 13 с проверяется живой PID запущенного терминала и одно видимое отзывчивое окно класса `MetaQuotes::MetaTrader::5.00` этого PID. Сохраняется минимум 3 с наблюдения за wizard. Для известного английского диалога подтверждается исчезновение после Cancel. Чужие, неизвестные и зависшие окна не закрываются. Перед запуском проверяется отсутствие другого терминала. По обе стороны вызова MT5 SDK проверяется, что в приватном Wine prefix существует ровно один `terminal64.exe` с исходным PID. Успешная готовность окна предшествует авторизации, IPC и проверке Investor Access. [Класс главного окна MT5](https://www.mql5.com/en/book/advanced/libraries/libraries_dll)
+
+Логи контейнера показывают `stage`, `result`, длительность и применимые числовые коды Win32, MT5 SDK, процесса или ОС. Маркеры `display.ready`, `windows_python.entered` и `sdk_load` разделяют Xvfb, запуск Windows Python и импорт SDK. Windows stderr пропускает только известные события. Строки Wine SDK, текст исключений и Journal в Docker logs не передаются. Stdout Windows Collector остаётся JSON IPC, а не журналом.
+
+Supervisor держит блокировку слота, завершает оставшуюся группу процессов и ждёт остановки wineserver этого prefix перед повтором. Для повторного запуска нужен обновлённый credential permit от Manager. Бюджет составляет пять запусков на эпоху за один жизненный цикл Supervisor. Краткий разрыв lease в той же эпохе бюджет не сбрасывает. После `session_retry.exhausted` оператор может создать новую эпоху через Reconnect после устранения причины. Ошибки каталога, идентичности, пароля или verifier ожидают смены назначения. При `session_group.failed` или ошибке остановки Wine попытка не запускается поверх старой. Проверяйте повторные перезапуски контейнера в дополнение к статусу Backend.
+
+### Offline probe без счёта
+
+Запустите образ с тем же базовым Wine и MT5, что и кандидат на обновление. Тест выполняется с временным prefix и без сети, внешних mounts, секретов и вызовов MT5 SDK. Он ничего не отправляет в Backend, не регистрирует счёт и не читает финансовые данные.
+
+```bash
+: "${candidate:?Установите локальный тег проверяемого образа}"
+docker run --rm --init --network none --read-only --ipc private \
+  --user 10001:10001 --security-opt no-new-privileges --cap-drop ALL \
+  --pids-limit 256 --cpus 2 --memory 3g --memory-swap 3g \
+  --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 \
+  --tmpfs /state:rw,nosuid,nodev,size=1g,uid=10001,gid=10001,mode=0700 \
+  -e HOME=/state/home -e WINEPREFIX=/state/prefix "$candidate" --bootstrap-probe
+```
+
+Ожидаются код выхода `0`, согласованные маркеры `terminal_readiness.ready`, `runtime.probe_ready`, `terminal_cleanup.exited` и `wine_wait.ok`. Сохраните digest образа и числовые события. Приватный demo-стенд с двумя слотами по-прежнему нужен для проверки реальной авторизации, Investor Access и повторных попыток.
+
+### Независимая приёмка Investor Verifier
+
+Процесс verifier должен запускаться отдельно для каждого слота, без сети, с read-only доступом к prefix и assignment, и с собственным Unix socket. Его ключ финансовой подписи доступен только ему. Сначала на demo выполните вход без принятой политики. Даже если Collector видит свежий investor marker, Backend должен показать `INVESTOR_ACCESS_UNVERIFIED` без нового snapshot, истории, receipt или финансового permit.
+
+В приватной сессии зафиксируйте хеш `terminal64.exe`, версию Wine, build терминала и точный порядок **всех** записей `Network` после начала challenge. Текущий verifier принимает только точную последовательность из подтверждения авторизации и investor marker нужного логина. Проверьте форму строк, пунктуацию, UTF-16 и завершение записи, задержку сброса буфера и время между challenge и проверкой. Первая проверка должна уложиться в 60 с от `begin`, включая запуск Xvfb, инициализацию SDK и появление Journal. Старый журнал, ротация журнала, дополнительная запись Network, неверная эпоха и неподходящий хеш должны приводить к отказу. Сравните investor и master с Algo Trading в обоих положениях. Флаг `trade_allowed=false` не является доказательством investor access. Файл approval оформляется только по фактическим наблюдениям для конкретной пары server/company и хеша. Этот выпуск не содержит такой политики и не меняет verifier. [Контракт verifier](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md) · [Runtime checklist](STAGE_7_RUNTIME_ACCEPTANCE_CHECKLIST.md)
+
+### Подготовка адресного обновления Gateway
+
+Выполняйте команды на Docker-хосте только после отдельного разрешения на обновление. Возьмите существующие Compose project, manifest и env-file, из которых запущен Gateway. Используйте новый checkout с исправлением только как контекст сборки. Сохраните исходные параметры и путь mounts. Список `collectors` включает только слоты, которые разрешено обновить. Сначала повторите весь цикл на demo.
+
+```bash
+set -euo pipefail
+umask 077
+: "${gateway_project:?Существующее имя проекта Gateway}"
+: "${gateway_manifest:?Абсолютный путь к действующему Compose manifest}"
+: "${gateway_env:?Абсолютный путь к действующему env-file}"
+: "${MONITOR_BASE_IMAGE:?Проверенный базовый образ по digest}"
+[[ "$MONITOR_BASE_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]
+export MONITOR_BASE_IMAGE
+cd "$(git rev-parse --show-toplevel)"
+candidate="mt5-monitor-gateway:$(git rev-parse --short=12 HEAD)"
+docker build --build-arg "MONITOR_BASE_IMAGE=$MONITOR_BASE_IMAGE" \
+  -f deploy/mt5-monitoring-gateway/Dockerfile -t "$candidate" .
+docker image inspect --format '{{.Id}}' "$candidate"
+
+gateway=(docker compose --env-file "$gateway_env" -p "$gateway_project" -f "$gateway_manifest")
+collectors=(slot-01) # Укажите точные имена согласованных слотов.
+"${gateway[@]}" config --quiet
+manager_id=$("${gateway[@]}" ps -q manager)
+test -n "$manager_id"
+previous_image=$(docker inspect --format '{{.Image}}' "$manager_id")
+rollback_image="mt5-monitor-gateway:rollback-${previous_image:7:12}"
+docker image tag "$previous_image" "$rollback_image"
+printf 'Rollback image %s (%s)\n' "$rollback_image" "$previous_image"
+for slot in "${collectors[@]}"; do
+  id=$("${gateway[@]}" ps -q "$slot")
+  test -n "$id"
+  test "$(docker inspect --format '{{.Image}}' "$id")" = "$previous_image"
+  docker inspect --format '{{.Name}} {{range .Mounts}}{{if eq .Destination "/state"}}{{.Source}} {{.Destination}}{{end}}{{end}}' "$id"
+done
+```
+
+Запишите идентификаторы образов и источники mount `/state` из вывода. Если старые образы Manager и Collector различаются, остановитесь и зафиксируйте rollback по каждому сервису. Перед обновлением сделайте согласованный защищённый снимок хранилища слотов в покое, включая prefix, checkpoints и spool, и директорий назначений. Не меняйте catalog, backend, signer, verifier, Feeder, EA или торговые терминалы в рамках этой операции.
+
+```bash
+"${gateway[@]}" stop -t 90 manager "${collectors[@]}"
+# Сохраните защищённый снимок на уровне хранилища перед следующим шагом.
+MONITOR_IMAGE="$candidate" "${gateway[@]}" up -d --no-deps --no-build manager
+MONITOR_IMAGE="$candidate" "${gateway[@]}" up -d --no-deps --no-build "${collectors[@]}"
+MONITOR_IMAGE="$candidate" "${gateway[@]}" ps manager "${collectors[@]}"
+for service in manager "${collectors[@]}"; do
+  id=$("${gateway[@]}" ps -q "$service")
+  test "$(docker inspect --format '{{.Image}}' "$id")" = "$(docker image inspect --format '{{.Id}}' "$candidate")"
+  docker inspect --format '{{.Name}} {{range .Mounts}}{{if eq .Destination "/state"}}{{.Source}} {{.Destination}}{{end}}{{end}}' "$id"
+done
+"${gateway[@]}" logs --since 5m "${collectors[@]}"
+```
+
+Сверьте источники mounts с исходными. Переиспользуются тот же `/state/prefix`, привязка connection, checkpoints и spool. После приёмки зафиксируйте новый `MONITOR_IMAGE` в конфигурации оператора для следующих **адресных** запусков. Compose использует общий image для Manager, Collector и verifier. Полный `up` при сменившемся теге пересоздаст также verifier.
+
+### Rollback Gateway
+
+Используйте сохранённый `rollback_image`, тот же проект, manifest, env-file и список слотов. Откат возвращает образ поверх текущего persistent state. Старый образ восстановит собственные Windows-скрипты при старте. Если хранилище повреждено, сохраняйте его для разбора и согласуйте восстановление отдельно. Не откатывайте Ledger по снимку prefix.
+
+```bash
+docker image inspect --format '{{.Id}}' "$rollback_image"
+"${gateway[@]}" stop -t 90 manager "${collectors[@]}"
+MONITOR_IMAGE="$rollback_image" "${gateway[@]}" up -d --no-deps --no-build manager
+MONITOR_IMAGE="$rollback_image" "${gateway[@]}" up -d --no-deps --no-build "${collectors[@]}"
+for service in manager "${collectors[@]}"; do
+  id=$("${gateway[@]}" ps -q "$service")
+  test "$(docker inspect --format '{{.Image}}' "$id")" = "$(docker image inspect --format '{{.Id}}' "$rollback_image")"
+done
+"${gateway[@]}" ps manager "${collectors[@]}"
+```
+
+Сверьте прежние привязки и mounts, lease Manager и отсутствие дублей. Если ранее наблюдался bootstrap failure, он может вернуться на прежнем образе. При фиксации прежнего тега сохраните остальные настройки. `down`, снятие volumes и массовый restart для этой процедуры не нужны.

@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import sqlite3
+import sys
 import time
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -13,26 +14,46 @@ from urllib.request import Request, build_opener
 import jwt
 from bootstrap import prepare_terminal
 from manager import NoRedirect
-from supervisor import ASSIGNMENT, desired, stop_terminal
+from runtime_diagnostics import emit, forward_stderr
+from supervisor import ASSIGNMENT, WINDOWS_LAUNCHER, desired, stop_terminal
 
 
 async def read_frame(process):
+    started = time.monotonic()
     try:
         data = await asyncio.wait_for(process.stdout.readline(), timeout=65)
     except TimeoutError as exc:
+        emit("ipc", "timeout", started=started)
         raise ValueError("DISCONNECTED") from exc
-    return json.loads(data)
+    except ValueError as exc:
+        emit("ipc", "invalid", started=started)
+        raise ValueError("IPC_HANDSHAKE_FAILED") from exc
+    if not data:
+        code = process.returncode
+        emit("ipc", "eof", started=started, **({"returncode": code} if code is not None else {}))
+        raise ValueError("IPC_HANDSHAKE_FAILED")
+    try:
+        frame = json.loads(data)
+        if not isinstance(frame, dict):
+            raise ValueError
+    except (ValueError, RecursionError) as exc:
+        emit("ipc", "invalid", started=started)
+        raise ValueError("IPC_HANDSHAKE_FAILED") from exc
+    return frame
 
 
 async def close_capture(process):
-    # EOF lets Windows Python run mt5.shutdown() and xvfb-run reap its display.
+    # EOF lets Windows Python shut down MT5 and xvfb-run reap its display.
+    started = time.monotonic()
     process.stdin.close()
     try:
-        await asyncio.wait_for(process.wait(), timeout=5)
+        status = await asyncio.wait_for(process.wait(), timeout=5)
     except TimeoutError:
+        emit("windows_python", "close_timeout", started=started)
         with suppress(ProcessLookupError):
             process.kill()
-        await asyncio.wait_for(process.wait(), timeout=5)
+        status = await asyncio.wait_for(process.wait(), timeout=5)
+    emit("windows_python", "exited", started=started, returncode=status)
 
 
 class VerificationDenied(Exception):
@@ -129,28 +150,34 @@ async def supervise(assignment, identity):
     packet["investor_password"] = await asyncio.to_thread(credential, origin, assignment)
     await asyncio.to_thread(prepare_terminal, assignment, Path(os.environ["WINEPREFIX"]) / "drive_c/monitor-terminal",
                             on_prepare=lambda: report_progress(origin, identity, "PREPARING_TERMINAL"))
+    started = time.monotonic()
     try:
         challenge = await asyncio.to_thread(verifier_request, dict(base, scope="begin"))
         if len(challenge) != 64:
             raise VerificationDenied
+        emit("verifier", "begin_allowed", started=started)
     except VerificationDenied:
+        emit("verifier", "begin_denied", started=started)
         # Diagnostic login may identify a master/invalid password without opening financial lanes.
         challenge = None
     packet["challenge"] = challenge
     if desired() != identity:
         return 1
     python = Path(os.environ["WINEPREFIX"]) / "drive_c/monitor-python/python.exe"
-    child = await asyncio.create_subprocess_exec(
-        "xvfb-run",
-        "-a",
-        "wine",
-        str(python),
-        r"C:\monitor-tools\collector.py",
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-        limit=8 * 1024 * 1024,
-    )
+    started = time.monotonic()
+    try:
+        child = await asyncio.create_subprocess_exec(
+            *WINDOWS_LAUNCHER, str(python), r"C:\monitor-tools\collector.py",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            limit=8 * 1024 * 1024,
+        )
+    except OSError as exc:
+        emit("windows_python", "spawn_failed", started=started, errno=exc.errno or 0)
+        raise ValueError("TERMINAL_BOOTSTRAP_FAILED") from exc
+    emit("windows_python", "spawned", started=started)
+    diagnostics = asyncio.create_task(forward_stderr(child.stderr, started=started))
     lock = asyncio.Lock()
     stream = SnapshotStream()
 
@@ -225,7 +252,11 @@ async def supervise(assignment, identity):
                     live_updated.notify_all()
                 ready.set()
             except (TimeoutError, OSError, WebSocketException):
-                await stream.close()
+                try:
+                    with suppress(TimeoutError):
+                        await asyncio.wait_for(diagnostics, timeout=2)
+                finally:
+                    await stream.close()
                 await asyncio.sleep(1)
             await asyncio.sleep(0.5)
 
@@ -299,9 +330,14 @@ async def supervise(assignment, identity):
             await asyncio.sleep(1)
 
     try:
-        child.stdin.write(json.dumps(packet).encode() + b"\n")
-        packet.clear()
-        await child.stdin.drain()
+        try:
+            child.stdin.write(json.dumps(packet).encode() + b"\n")
+            await child.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError) as exc:
+            emit("ipc", "stdin_closed", started=started)
+            raise ValueError("IPC_HANDSHAKE_FAILED") from exc
+        finally:
+            packet.clear()
         for stage in ("CONNECTING_BROKER", "AUTHENTICATING", "INITIALIZING_IPC", "VERIFYING_INVESTOR_ACCESS"):
             frame = await read_frame(child)
             if frame.get("type") == "error":
@@ -314,9 +350,15 @@ async def supervise(assignment, identity):
             raise ValueError(ready_frame.get("code"))
         if ready_frame != {"type": "authenticated"} or challenge is None:
             raise VerificationDenied
-        verdict = await asyncio.to_thread(verifier_request, dict(base, scope="verify-access", challenge=challenge))
-        if verdict != "INVESTOR_VERIFIED":
-            raise VerificationDenied
+        started = time.monotonic()
+        try:
+            verdict = await asyncio.to_thread(verifier_request, dict(base, scope="verify-access", challenge=challenge))
+            if verdict != "INVESTOR_VERIFIED":
+                raise VerificationDenied
+        except VerificationDenied:
+            emit("verifier", "access_denied", started=started)
+            raise
+        emit("verifier", "access_allowed", started=started)
         await run_lanes(live, history)
     finally:
         try:
@@ -325,7 +367,11 @@ async def supervise(assignment, identity):
             try:
                 await asyncio.to_thread(stop_terminal)
             finally:
-                await stream.close()
+                try:
+                    with suppress(TimeoutError):
+                        await asyncio.wait_for(diagnostics, timeout=2)
+                finally:
+                    await stream.close()
     return 0
 
 
@@ -345,6 +391,7 @@ def report_diagnostic(identity, state):
         "DISCONNECTED",
         "IPC_HANDSHAKE_FAILED",
         "TERMINAL_CONNECT_FAILED",
+        "TERMINAL_BOOTSTRAP_FAILED",
         "SPOOL_FULL",
         "HISTORY_UNAVAILABLE",
         "ERROR",
@@ -356,11 +403,19 @@ def report_diagnostic(identity, state):
 
 
 def main():
-    identity = desired()
-    if not identity:
+    if len(sys.argv) != 3:
+        return 1
+    identity = (sys.argv[1], int(sys.argv[2]))
+    if desired() != identity:
         return 1
     try:
-        return asyncio.run(supervise(json.loads(ASSIGNMENT.read_text()), identity))
+        packet = sys.stdin.buffer.readline(8194)
+        if not packet.endswith(b"\n") or len(packet) > 8193:
+            return 1
+        assignment = json.loads(packet)
+        if (assignment["connection_id"], assignment["epoch"]) != identity or time.time() >= assignment["expires_at"]:
+            return 1
+        return asyncio.run(supervise(assignment, identity))
     except VerificationDenied:
         return report_diagnostic(identity, "INVESTOR_ACCESS_UNVERIFIED")
     except ValueError as exc:
@@ -388,5 +443,6 @@ if __name__ == "__main__":
     try:
         status = main()
     except Exception:
+        emit("runtime", "failed")
         status = 1
     raise SystemExit(status)
