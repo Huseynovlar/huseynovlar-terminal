@@ -13,7 +13,7 @@ WORKDIR /app
 
 RUN apk add --no-cache nginx curl
 
-COPY deploy/nginx/terminal.conf /etc/nginx/terminal.conf
+COPY deploy/nginx/terminal.conf deploy/nginx/terminal-proxy-headers.conf /etc/nginx/
 
 RUN printf '#!/bin/sh\nset -e\nPORT=3000 HOST=127.0.0.1 node /app/.output/server/index.mjs &\nexec nginx -e /dev/stderr -c /etc/nginx/terminal.conf -g "daemon off;"\n' > /app/start.sh \
     && chmod +x /app/start.sh

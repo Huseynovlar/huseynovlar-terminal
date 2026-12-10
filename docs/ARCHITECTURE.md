@@ -15,6 +15,7 @@ flowchart LR
     end
 
     subgraph VPS["VPS Server (huseynovlar.org Host)"]
+        CADDY["Caddy TLS + NetBird IP ACL"]
         subgraph MT5C["MT5 Docker Containers (mt5-xau, mt5-ustec)"]
             EA1["Trading EA (Chart Tab 1)<br/>+ optional ExnessPanelHook.mqh"]
             BR1["ExnessPanelBridge.mq5 (Chart Tab 2)<br/>Ticks, Bars, Deals, Snapshots, Sibling EAs"]
@@ -35,8 +36,9 @@ flowchart LR
         BOT["server_telegram_bot (huseynovlar-core:8080)<br/>POST /internal/webhooks/trading"]
     end
 
-    USER -->|"HTTPS / WSS (NetBird Only)"| NGINX
-    NGINX --> API
+    USER -->|"HTTPS / WSS (NetBird Only)"| CADDY
+    CADDY -->|"loopback :18443 / panel_edge"| NGINX
+    NGINX -->|"panel_proxy"| API
     BR1 -->|"exness_mt5_ingest (<1ms)<br/>http://ingest.terminal.local:8000/api/v1/ingest<br/>Header: X-Account-Api-Key: htk_..."| API
     ETC -.->|"env_file (required: false)"| API
     ETC -.->|"env_file (required: false)"| WORKER
@@ -52,11 +54,13 @@ flowchart LR
 ```
 
 ### Сетевые сегменты (`deploy/docker-compose.yml`)
-1. **`panel_internal` (`internal: true`):** изолированная шина для `postgres`, `redis`, `backend`, `worker`, `frontend`.
+1. **`panel_internal` (`internal: true`):** изолированная шина для `postgres`, `redis`, `backend`, `worker`.
 2. **`panel_egress` (bridge + `dns: [1.1.1.1, 9.9.9.9]`):** исходящий доступ в интернет для `backend` и `worker`. Входящих публичных портов нет.
 3. **`exness_mt5_ingest` (`external: true`, internal):** выделенная сеть для MT5-контейнеров. Сервис `backend` зарегистрирован под доменным алиасом **`ingest.terminal.local`** (`http://ingest.terminal.local:8000/api/v1/ingest`), что проходит валидацию *«Разрешить WebRequest»* в MT5 (решает `err=4014`).
 4. **`panel_docker_proxy` (`internal: true`):** изолированный канал между `backend` и `tecnativa/docker-socket-proxy` (`CONTAINERS=1`, `POST=1`, `INFO=1`, `NETWORKS=1`).
 5. **`huseynovlar_webhooks`:** опциональная общая сеть с `server_telegram_bot` (`huseynovlar-core`).
+6. **`panel_edge`:** сеть входящего соединения к loopback publish Nginx с Caddy на хосте. Схема и клиентский адрес принимаются Nginx только с выделенного gateway.
+7. **`panel_proxy` (`internal: true`):** соединение Nginx → Uvicorn. Uvicorn принимает proxy headers только с адреса Nginx. [Границы доверия и приёмка](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md#приёмка-https-reverse-proxy)
 
 ---
 

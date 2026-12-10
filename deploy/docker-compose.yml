@@ -6,6 +6,8 @@
 # Network policy:
 #   - `frontend` binds ONLY to 127.0.0.1:${FRONTEND_LOCAL_PORT:-18443}:8080 (proxied by existing NetBird Caddy; 0 public ports).
 #   - `backend` binds ONLY to ${BACKEND_PRIVATE_BIND_IP}:8000:8000 (NetBird private IP, e.g. 100.104.165.77; never 0.0.0.0; no fallback).
+#   - `panel_edge` handles Caddy's host-loopback handoff.
+#   - `panel_proxy` is an internal network exclusively for Nginx and Uvicorn.
 #   - `panel_internal` is isolated (no internet).
 #   - `exness_mt5_ingest` is a shared internal Docker network for zero-latency MT5 Bridge EA traffic (<1ms).
 #   - `panel_docker_proxy` isolates `docker-socket-proxy` from every service except `backend`.
@@ -32,7 +34,10 @@ services:
       - "127.0.0.1:${FRONTEND_LOCAL_PORT:-18443}:8080"
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=32m
-    networks: [panel_internal, panel_egress]
+    networks:
+      panel_edge: {}
+      panel_proxy:
+        ipv4_address: 172.30.247.10
     depends_on:
       backend:
         condition: service_healthy
@@ -53,7 +58,7 @@ services:
     container_name: terminal-backend
     ports:
       - "${BACKEND_PRIVATE_BIND_IP:?BACKEND_PRIVATE_BIND_IP required}:8000:8000"
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--loop", "uvloop", "--http", "httptools", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--loop", "uvloop", "--http", "httptools", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips=172.30.247.10"]
     env_file:
       - path: /etc/huseynovlar/config.env
         required: false
@@ -100,6 +105,8 @@ services:
     networks:
       panel_internal: {}
       panel_egress: {}
+      panel_proxy:
+        ipv4_address: 172.30.247.11
       panel_docker_proxy: {}
       exness_mt5_ingest:
         aliases:
@@ -316,6 +323,17 @@ services:
       start_period: 10s
 
 networks:
+  panel_edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.247.0/29
+          gateway: 172.30.247.1
+  panel_proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.247.8/29
   panel_internal:
     internal: true
   panel_docker_proxy:

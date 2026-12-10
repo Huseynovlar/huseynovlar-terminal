@@ -26,7 +26,7 @@ def test_settings() -> Settings:
 
 
 @pytest.fixture
-async def client(test_settings: Settings) -> AsyncGenerator[AsyncClient, None]:
+async def api_app(test_settings: Settings):
     clear_local_raw_cache()
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", future=True)
     async with engine.begin() as conn:
@@ -49,9 +49,14 @@ async def client(test_settings: Settings) -> AsyncGenerator[AsyncClient, None]:
     app.dependency_overrides[get_settings] = lambda: test_settings
 
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
-            yield ac
+        yield app
     finally:
         clear_local_raw_cache()
         db_mod._session_factory = prev_factory
         await engine.dispose()
+
+
+@pytest.fixture
+async def client(api_app) -> AsyncGenerator[AsyncClient, None]:
+    async with AsyncClient(transport=ASGITransport(app=api_app), base_url="http://testserver") as ac:
+        yield ac

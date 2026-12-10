@@ -25,3 +25,8 @@
 - [ ] Подтвердить отсутствие terminal64.exe перед запуском и ровно один экземпляр до и после инициализации SDK. Проверить отказ, смену эпохи и временный пропуск lease. Убедиться в использовании нового credential permit на каждом повторе, остановке на пятой попытке и независимости соседнего слота.
 - [ ] Провести отдельную приёмку Investor Verifier по [runbook](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md#независимая-приёмка-investor-verifier), включая master, отсутствующую или неприменимую политику, неполный Journal и отключённый verifier. Сверить отсутствие финансовой публикации при отказе.
 - [ ] Проверить адресное обновление и rollback только Manager и Collector на demo. Сверить digest образа, сохранённый Wine prefix, checkpoint, spool, verifier и соседние сервисы. Пройти сверку снимков и Ledger на demo после подтверждения Investor Access.
+
+## HTTPS Reverse Proxy
+
+- [ ] На Docker-стенде подтвердить схему HTTPS через Caddy, Nginx и Uvicorn и отказ для plain HTTP с поддельным forwarded-протоколом. Сверить ACL, loopback publish, source IP от Docker и содержимое release image. [Процедура проверки](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md#приёмка-https-reverse-proxy)
+- [ ] Повторить Monitoring Only в Browser и Desktop, включая проверку Origin и ADMIN. Сверить WSS, downloads, SSR, MT5 Bridge, Market Feeder и Balance Ledger.

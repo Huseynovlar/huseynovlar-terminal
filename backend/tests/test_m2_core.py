@@ -240,16 +240,21 @@ async def test_2fa_qr_backup_codes_disable_and_change_password(client: AsyncClie
 
 
 @pytest.mark.asyncio
-async def test_sessions_login_history_ip_lookup_and_webauthn_fields(client: AsyncClient) -> None:
-    boot = await _bootstrap_admin(client, xff="100.104.22.33, 10.0.0.1")
+async def test_sessions_login_history_ip_lookup_and_webauthn_fields(client: AsyncClient, api_app) -> None:
+    async with AsyncClient(
+        transport=ASGITransport(app=api_app, client=("100.104.22.33", 12345)), base_url="http://testserver",
+    ) as first:
+        boot = await _bootstrap_admin(first, xff="192.0.2.33, 10.0.0.1")
     h = {"Authorization": f"Bearer {boot['access_token']}"}
 
-    # Second login
-    login2 = await client.post(
-        "/api/v1/auth/login",
-        headers={"X-Real-IP": "100.104.99.88"},
-        json={"username": "owner", "password": "VeryStrongPassword!2026"},
-    )
+    async with AsyncClient(
+        transport=ASGITransport(app=api_app, client=("100.104.99.88", 12346)), base_url="http://testserver",
+    ) as second:
+        login2 = await second.post(
+            "/api/v1/auth/login",
+            headers={"X-Real-IP": "192.0.2.88"},
+            json={"username": "owner", "password": "VeryStrongPassword!2026"},
+        )
     assert login2.status_code == 200
 
     sessions = (await client.get("/api/v1/auth/sessions", headers=h)).json()
