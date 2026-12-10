@@ -6,9 +6,13 @@ Entry point and operational contract for AI coding agents and engineers working 
 
 ## 1. Mandatory Reading Order
 
-At the start of every new task or session, before inspecting or modifying project code, verify `git branch --show-current` is `main` and run `git status --short`. If the working tree is clean, run `git pull --ff-only origin main` and verify the result. If the tree is dirty, the pull fails, or local and remote history diverge, stop and report the issue without discarding changes, auto-stashing, rebasing, or force-pushing. Work only on `main`; never create branches or worktrees. Recheck remote changes before pushing; never overwrite concurrent changes.
+At the start of every new task or resumed session, verify `git branch --show-current` is `main` and run `git status --short`. Work only on `main`; never create branches or worktrees.
 
-After successful synchronization, use task-scoped mandatory reading instead of loading every document in full. All normative requirements remain binding.
+- **New task or clean working tree:** require a clean tree, run `git pull --ff-only origin main`, and verify the result before implementation. If a new task encounters uncommitted changes, stop and report unless the user explicitly authorizes resuming the existing work.
+- **Resuming the same unfinished task with a dirty tree:** inspect status and diffs, and reconcile them with verified task progress or user confirmation. Continue only when all outstanding changes are attributable to that task, no other writer is active, and there are no conflicts or unknown changes. Do not pull into a dirty tree. Use `git fetch origin main` to check remote history without modifying the working tree; require `origin/main` to be an ancestor of local `HEAD` before resuming. If the remote has advanced beyond local history, ownership is uncertain, or verification fails, stop and report.
+- Before pushing, refresh remote history and verify the push is fast-forward. Never discard changes, auto-stash, rebase, force-push, or overwrite concurrent changes. Stop and report failed synchronization or divergence.
+
+After successful synchronization or verified safe resumption, use task-scoped mandatory reading instead of loading every document in full. All normative requirements remain binding.
 
 - Always read this root AGENTS.md and applicable nested AGENTS.md files.
 - Start with the relevant sections of [master guide](./docs/TERMINAL_MASTER_DEVELOPMENT_GUIDE.md); locate headings before extracting sections.
