@@ -207,4 +207,4 @@ Historical financial projections preserve native postings and require event-spec
 
 The MT5 Gateway prepares a private portable terminal from a versioned broker catalog. Release evidence and the MAIN procedure are tracked in the [broker bootstrap runbook](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md). The runbook also defines the credential-free probe, scoped image update and rollback with the original persistent state. Server runtime acceptance is tracked separately.
 
-Monitoring Only HTTPS depends on the Caddy, Nginx and Uvicorn trust boundary. The [proxy acceptance procedure](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md#приёмка-https-reverse-proxy) covers the private routes, role and origin checks, and release image parity.
+Monitoring Only HTTPS depends on the Caddy, Nginx and Uvicorn trust boundary. Run the proxy network preflight before applying Caddy or changing services. The installed deploy entrypoint repeats the check under its deploy lock. [Proxy acceptance and release procedure](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md#приёмка-https-reverse-proxy)

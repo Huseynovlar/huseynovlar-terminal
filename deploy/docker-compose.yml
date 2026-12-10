@@ -1,5 +1,6 @@
 # Huseynovlar Terminal — Multi-Container Production Stack
 # Run on VPS:
+#   bash deploy/scripts/deploy.sh --check-proxy-networks "$PWD/deploy/docker-compose.yml"
 #   docker network create exness_mt5_ingest --internal || true
 #   docker compose -p huseynovlar-terminal --env-file /opt/huseynovlar-terminal/.env -f deploy/docker-compose.yml up -d
 #
@@ -37,7 +38,7 @@ services:
     networks:
       panel_edge: {}
       panel_proxy:
-        ipv4_address: 172.30.247.10
+        ipv4_address: 10.247.30.10
     depends_on:
       backend:
         condition: service_healthy
@@ -58,7 +59,7 @@ services:
     container_name: terminal-backend
     ports:
       - "${BACKEND_PRIVATE_BIND_IP:?BACKEND_PRIVATE_BIND_IP required}:8000:8000"
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--loop", "uvloop", "--http", "httptools", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips=172.30.247.10"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--loop", "uvloop", "--http", "httptools", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips=10.247.30.10"]
     env_file:
       - path: /etc/huseynovlar/config.env
         required: false
@@ -106,7 +107,8 @@ services:
       panel_internal: {}
       panel_egress: {}
       panel_proxy:
-        ipv4_address: 172.30.247.11
+        ipv4_address: 10.247.30.11
+        aliases: [terminal-backend-proxy]
       panel_docker_proxy: {}
       exness_mt5_ingest:
         aliases:
@@ -327,13 +329,14 @@ networks:
     driver: bridge
     ipam:
       config:
-        - subnet: 172.30.247.0/29
-          gateway: 172.30.247.1
+        - subnet: 10.247.30.0/29
+          gateway: 10.247.30.1
   panel_proxy:
+    driver: bridge
     internal: true
     ipam:
       config:
-        - subnet: 172.30.247.8/29
+        - subnet: 10.247.30.8/29
   panel_internal:
     internal: true
   panel_docker_proxy:

@@ -59,8 +59,8 @@ flowchart LR
 3. **`exness_mt5_ingest` (`external: true`, internal):** выделенная сеть для MT5-контейнеров. Сервис `backend` зарегистрирован под доменным алиасом **`ingest.terminal.local`** (`http://ingest.terminal.local:8000/api/v1/ingest`), что проходит валидацию *«Разрешить WebRequest»* в MT5 (решает `err=4014`).
 4. **`panel_docker_proxy` (`internal: true`):** изолированный канал между `backend` и `tecnativa/docker-socket-proxy` (`CONTAINERS=1`, `POST=1`, `INFO=1`, `NETWORKS=1`).
 5. **`huseynovlar_webhooks`:** опциональная общая сеть с `server_telegram_bot` (`huseynovlar-core`).
-6. **`panel_edge`:** сеть входящего соединения к loopback publish Nginx с Caddy на хосте. Схема и клиентский адрес принимаются Nginx только с выделенного gateway.
-7. **`panel_proxy` (`internal: true`):** соединение Nginx → Uvicorn. Uvicorn принимает proxy headers только с адреса Nginx. [Границы доверия и приёмка](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md#приёмка-https-reverse-proxy)
+6. **`panel_edge` (`10.247.30.0/29`)** обслуживает входящее соединение с Caddy через порт Nginx на loopback. Схема и клиентский адрес принимаются Nginx от gateway `10.247.30.1`.
+7. **`panel_proxy` (`10.247.30.8/29`, `internal: true`)** соединяет Nginx `10.247.30.10` с Uvicorn `10.247.30.11` через scoped alias `terminal-backend-proxy`. SSR выполняется внутри Frontend через локальный Nitro. [Границы доверия и приёмка](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md#приёмка-https-reverse-proxy)
 
 ---
 

@@ -7,6 +7,126 @@
 set -euo pipefail
 
 BASE=/opt/huseynovlar-terminal
+
+check_proxy_networks() {
+  local compose_file="$1"
+  local -a compose_files=(-f "$compose_file")
+  if [ -f "$BASE/docker-compose.override.yml" ]; then
+    compose_files+=(-f "$BASE/docker-compose.override.yml")
+  fi
+  python3 - "$BASE" "${compose_files[@]}" << 'PYEOF'
+import ipaddress
+import json
+import subprocess
+import sys
+
+project = "huseynovlar-terminal"
+base, *compose_files = sys.argv[1:]
+
+
+def read(command, description):
+    try:
+        return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        # Rendered Compose and its interpolation errors may contain credentials.
+        raise SystemExit(f"ERROR: Proxy network preflight could not read {description}.") from None
+
+
+def read_json(command, description):
+    try:
+        return json.loads(read(command, description))
+    except ValueError:
+        raise SystemExit(f"ERROR: Proxy network preflight got invalid JSON for {description}.") from None
+
+
+def fail(message):
+    raise SystemExit(f"ERROR: Proxy network preflight: {message}")
+
+
+def check():
+    compose = read_json([
+        "docker", "compose", "-p", project, "--project-directory", base,
+        "--env-file", f"{base}/.env", *compose_files, "config", "--format", "json",
+    ], "candidate Compose")
+    candidates = {}
+    for key in ("panel_edge", "panel_proxy"):
+        network = compose["networks"][key]
+        if network.get("external") or network.get("driver") != "bridge":
+            fail(f"{key} must be a managed bridge")
+        [ipam] = network["ipam"]["config"]
+        subnet = ipaddress.IPv4Network(ipam["subnet"])
+        candidates[key] = (network["name"], subnet, ipam.get("gateway"), bool(network.get("internal")))
+
+    edge_name, edge, _, _ = candidates["panel_edge"]
+    proxy_name, proxy, _, _ = candidates["panel_proxy"]
+    if edge_name == proxy_name or edge.overlaps(proxy):
+        fail(f"candidate bridges conflict ({edge_name} {edge}, {proxy_name} {proxy})")
+
+    ids = read(["docker", "network", "ls", "--quiet", "--no-trunc"], "Docker network IDs").split()
+    networks = read_json(["docker", "network", "inspect", *ids], "Docker network inventory") if ids else []
+    if {network["Id"] for network in networks} != set(ids):
+        fail("Docker network inventory changed during inspection")
+    routes = read_json(["ip", "-j", "-4", "route", "show", "table", "all"], "IPv4 host routes")
+
+    for key, (name, subnet, gateway, internal) in candidates.items():
+        existing_bridge = None
+        for network in networks:
+            configs = (network.get("IPAM") or {}).get("Config") or []
+            allocations = [
+                (ipaddress.ip_network(config["Subnet"]), config.get("Gateway"))
+                for config in configs if config.get("Subnet")
+            ]
+            if network["Name"] == name:
+                labels = network.get("Labels") or {}
+                if (
+                    labels.get("com.docker.compose.project") != project
+                    or labels.get("com.docker.compose.network") != key
+                    or network["Driver"] != "bridge"
+                    or network["Internal"] != internal
+                    or len(allocations) != 1
+                    or allocations[0][0] != subnet
+                    or (gateway is not None and allocations[0][1] != gateway)
+                ):
+                    fail(f"existing Docker network {name} does not match candidate {subnet}")
+                bridge_options = network.get("Options") or {}
+                existing_bridge = bridge_options.get("com.docker.network.bridge.name") or f"br-{network['Id'][:12]}"
+                continue
+            for allocated, _ in allocations:
+                if allocated.version == 4 and subnet.overlaps(allocated):
+                    fail(f"{name} {subnet} overlaps Docker network {network['Name']} {allocated}")
+
+        for route in routes:
+            destination = route.get("dst", "default")
+            if destination in ("default", "0.0.0.0/0"):
+                continue
+            prefix = ipaddress.IPv4Network(destination)
+            if not subnet.overlaps(prefix):
+                continue
+            if (
+                existing_bridge
+                and route.get("dev") == existing_bridge
+                and route.get("protocol") == "kernel"
+                and prefix.subnet_of(subnet)
+            ):
+                continue
+            fail(f"{name} {subnet} overlaps host route {prefix} on {route.get('dev', 'unknown interface')}")
+
+        print(f"Verified proxy network {name} {subnet}")
+
+
+try:
+    check()
+except (KeyError, TypeError, ValueError):
+    fail("invalid network or route configuration")
+PYEOF
+}
+
+if [ "${1:-}" = "--check-proxy-networks" ] && [ -z "${SSH_ORIGINAL_COMMAND:-}" ]; then
+  [ "$#" -eq 2 ] || { echo "Usage: $0 --check-proxy-networks /path/to/docker-compose.yml" >&2; exit 1; }
+  check_proxy_networks "$2"
+  exit
+fi
+
 TAG="${SSH_ORIGINAL_COMMAND:-}"
 [[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]] || { echo "invalid release tag" >&2; exit 1; }
 
@@ -173,6 +293,9 @@ if [ -n "$COMMIT_EPOCH" ] && [ "$FORCE_DEPLOY" != "1" ] && [ -f "$BASE/current_c
     fi
   fi
 fi
+
+# Refuse conflicting networks under the deploy lock, before loading images or changing live state.
+check_proxy_networks "$TMP/docker-compose.yml"
 
 # ---------------------------------------------------------------------------
 # Helpers: systemctl / root-safe wrappers & private NetBird IP validation

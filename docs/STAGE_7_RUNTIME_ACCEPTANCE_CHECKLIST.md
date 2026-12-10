@@ -28,5 +28,7 @@
 
 ## HTTPS Reverse Proxy
 
+- [ ] Перед применением Caddy и bundle выполнить обязательный preflight обеих подсетей. Подтвердить установку проверенного deploy entrypoint, который повторит проверку перед изменением сервисов. [Порядок обновления и отката](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md#согласованное-обновление)
+- [ ] На Docker-стенде подтвердить alias `terminal-backend-proxy` → `10.247.30.11` только через `panel_proxy`. Проверить SSR через локальный Nitro и Nginx, совместимость версии Docker/Compose и недоступность порта 18443 с соседнего хоста.
 - [ ] На Docker-стенде подтвердить схему HTTPS через Caddy, Nginx и Uvicorn и отказ для plain HTTP с поддельным forwarded-протоколом. Сверить ACL, loopback publish, source IP от Docker и содержимое release image. [Процедура проверки](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md#приёмка-https-reverse-proxy)
 - [ ] Повторить Monitoring Only в Browser и Desktop, включая проверку Origin и ADMIN. Сверить WSS, downloads, SSR, MT5 Bridge, Market Feeder и Balance Ledger.

@@ -24,6 +24,7 @@ import tarfile
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -39,7 +40,11 @@ def _sha256_bytes(data: bytes) -> str:
 def _make_fake_bin(bin_dir: Path, state_file: Path, log_file: Path, *, fail_healthz: bool = False) -> None:
     bin_dir.mkdir(parents=True, exist_ok=True)
 
-    # Mock `docker` supporting: load, image inspect, inspect (container), network inspect/create, compose config/up/logs
+    compose_networks = yaml.safe_load(COMPOSE_YML.read_text())["networks"]
+    for name, network in compose_networks.items():
+        network.setdefault("name", f"huseynovlar-terminal_{name}")
+
+    # Mock `docker` supporting: load, image/container/network inspection, compose config/up/logs
     docker_script = f"""#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -117,6 +122,14 @@ if args[0] == "inspect":
     sys.exit(0)
 
 if args[0] == "network":
+    st = load_state()
+    networks = st.get("networks", [])
+    if args[1] == "ls":
+        print("\\n".join(network["Id"] for network in networks))
+    elif args[1] == "inspect" and args[2] != "exness_mt5_ingest":
+        if st.get("fail_network_inspect"):
+            sys.exit(1)
+        print(json.dumps([network for network in networks if network["Id"] in args[2:]]))
     sys.exit(0)
 
 if args[0] == "compose":
@@ -139,6 +152,7 @@ if args[0] == "compose":
     if "config" in args:
         if "--format" in args and "json" in args:
             out = {{
+                "networks": {compose_networks!r},
                 "services": {{
                     svc: {{"image": img, "pull_policy": "never"}}
                     for svc, img in resolved.items()
@@ -188,7 +202,13 @@ sys.exit(0)
 
     ip_bin = bin_dir / "ip"
     ip_bin.write_text(
-        "#!/usr/bin/env bash\necho '2: wt0    inet 100.104.165.77/16 scope global wt0'\n",
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "if sys.argv[1:] == ['-j', '-4', 'route', 'show', 'table', 'all']:\n"
+        f"    print(json.dumps(json.loads(Path({str(state_file)!r}).read_text()).get('routes', [])))\n"
+        "else:\n"
+        "    print('2: wt0    inet 100.104.165.77/16 scope global wt0')\n",
         encoding="utf-8",
     )
     ip_bin.chmod(0o755)
@@ -380,6 +400,95 @@ def _read_logs(log_file: Path) -> list[dict[str, Any]]:
     if not log_file.is_file():
         return []
     return [json.loads(ln) for ln in log_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+
+def _docker_network(name: str, subnet: str) -> dict[str, Any]:
+    return {
+        "Id": "1" * 64,
+        "Name": name,
+        "Driver": "bridge",
+        "Internal": False,
+        "IPAM": {"Config": [{"Subnet": subnet, "Gateway": "10.247.30.1"}]},
+    }
+
+
+@pytest.mark.parametrize(
+    ("state_updates", "expected_error"),
+    [
+        (
+            {"networks": [_docker_network("another-project", "10.247.0.0/16")]},
+            "overlaps Docker network another-project 10.247.0.0/16",
+        ),
+        (
+            {"networks": [_docker_network("huseynovlar-terminal_panel_edge", "10.247.30.0/29")]},
+            "existing Docker network huseynovlar-terminal_panel_edge does not match",
+        ),
+        (
+            {"routes": [{"dst": "10.247.30.11", "dev": "wt0"}]},
+            "overlaps host route 10.247.30.11/32 on wt0",
+        ),
+        (
+            {
+                "fail_network_inspect": True,
+                "networks": [_docker_network("mt5-monitoring-gateway_slot-01", "172.30.0.0/16")],
+            },
+            "could not read Docker network inventory",
+        ),
+    ],
+)
+def test_proxy_network_preflight_blocks_release_before_mutations(tmp_path, state_updates, expected_error):
+    h = _setup_vps_harness(tmp_path)
+    state = json.loads(h["state_file"].read_text()) | state_updates
+    h["state_file"].write_text(json.dumps(state))
+    live_compose = h["base_dir"] / "docker-compose.yml"
+    live_compose.write_text("# active production Compose\n")
+    tag = "bbbb22222222"
+    tgz = _build_release_tgz(
+        tag=tag,
+        commit_sha=tag + "0" * 28,
+        commit_epoch=1700000100,
+        deploy_script_bytes=h["deploy_bytes"],
+        compose_bytes=h["compose_bytes"],
+        be_built=True,
+        fe_built=True,
+    )
+    proc = _run_deploy(h, tag, tgz)
+    assert proc.returncode != 0
+    assert expected_error in proc.stderr.decode()
+    assert live_compose.read_text() == "# active production Compose\n"
+    assert (h["base_dir"] / "current_tag").read_text().strip() == h["prev_tag"]
+    assert _read_logs(h["log_file"]) == []
+
+
+def test_proxy_network_preflight_reuses_only_its_bridge_and_allows_gateway_slot(tmp_path, monkeypatch):
+    h = _setup_vps_harness(tmp_path)
+    state = json.loads(h["state_file"].read_text())
+    edge = _docker_network("huseynovlar-terminal_panel_edge", "10.247.30.0/29")
+    edge["Labels"] = {
+        "com.docker.compose.project": "huseynovlar-terminal",
+        "com.docker.compose.network": "panel_edge",
+    }
+    slot = _docker_network("mt5-monitoring-gateway_slot-01", "172.30.0.0/16")
+    slot["Id"] = "2" * 64
+    state["networks"] = [edge, slot]
+    bridge = f"br-{edge['Id'][:12]}"
+    state["routes"] = [
+        {"dst": "default", "dev": "eth0"},
+        {"dst": "10.247.30.0/29", "dev": bridge, "protocol": "kernel"},
+        {"dst": "10.247.30.1", "dev": bridge, "protocol": "kernel", "table": "local"},
+        {"dst": "172.30.0.0/16", "dev": "br-slot", "protocol": "kernel"},
+    ]
+    h["state_file"].write_text(json.dumps(state))
+    monkeypatch.setenv("PATH", f"{h['bin_dir']}:{os.environ['PATH']}")
+    monkeypatch.delenv("SSH_ORIGINAL_COMMAND", raising=False)
+    proc = subprocess.run(
+        ["bash", str(h["deploy_sh"]), "--check-proxy-networks", str(COMPOSE_YML)],
+        capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "huseynovlar-terminal_panel_edge 10.247.30.0/29" in proc.stdout
+    assert "huseynovlar-terminal_panel_proxy 10.247.30.8/29" in proc.stdout
+    assert _read_logs(h["log_file"]) == []
 
 
 def test_compose_and_workflow_selective_tag_isolation_and_pull_policy() -> None:

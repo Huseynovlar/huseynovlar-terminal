@@ -36,9 +36,12 @@ ORIGIN = "https://terminal.huseynovlar.org"
 def test_image_bundle_and_proxy_trust_contract():
     compose = yaml.safe_load((ROOT / "deploy/docker-compose.yml").read_text())
     network = compose["networks"]["panel_edge"]["ipam"]["config"][0]
+    assert network == {"subnet": "10.247.30.0/29", "gateway": "10.247.30.1"}
+    assert compose["networks"]["panel_proxy"]["ipam"]["config"] == [{"subnet": "10.247.30.8/29"}]
     assert compose["networks"]["panel_proxy"]["internal"] is True
     frontend = compose["services"]["frontend"]
     nginx_ip = frontend["networks"]["panel_proxy"]["ipv4_address"]
+    assert nginx_ip == "10.247.30.10"
     assert set(frontend["networks"]) == {"panel_edge", "panel_proxy"}
     assert {name for name, service in compose["services"].items() if "panel_edge" in service.get("networks", ())} == {
         "frontend"
@@ -53,6 +56,12 @@ def test_image_bundle_and_proxy_trust_contract():
     assert "proxy_set_header X-Forwarded-Proto $upstream_scheme;" in FORWARD_HEADERS.read_text()
     assert "172.16.0.0/12" not in nginx
     backend = compose["services"]["backend"]
+    assert set(frontend["networks"]) & set(backend["networks"]) == {"panel_proxy"}
+    assert backend["networks"]["panel_proxy"] == {
+        "ipv4_address": "10.247.30.11", "aliases": ["terminal-backend-proxy"],
+    }
+    assert "server terminal-backend-proxy:8000;" in nginx
+    assert "server 127.0.0.1:3000;" in nginx and "proxy_pass http://nitro_ssr;" in nginx
     assert [arg for arg in backend["command"] if arg.startswith("--forwarded-allow-ips=")] == [
         f"--forwarded-allow-ips={nginx_ip}"
     ]
@@ -61,8 +70,11 @@ def test_image_bundle_and_proxy_trust_contract():
     image = (ROOT / "frontend/Dockerfile").read_text()
     assert "COPY deploy/nginx/terminal.conf deploy/nginx/terminal-proxy-headers.conf /etc/nginx/" in image
     assert "nginx -e /dev/stderr -c /etc/nginx/terminal.conf" in image
+    assert "PORT=3000 HOST=127.0.0.1" in image
+    assert "FROM runtime-base AS runtime-prebuilt" in image and "FROM runtime-base AS runtime" in image
     workflow = (ROOT / ".github/workflows/deploy-production.yml").read_text()
     assert "deploy/nginx/" in workflow and "cp deploy/docker-compose.yml bundle/docker-compose.yml" in workflow
+    assert "--target runtime-prebuilt" in workflow and "cp deploy/scripts/deploy.sh bundle/deploy.sh" in workflow
     assert "remote_ip 100.104.0.0/16" in CADDYFILE.read_text()
 
 
@@ -279,9 +291,9 @@ async def proxy_chain(api_app, tmp_path, unused_tcp_port_factory):
             .replace("/app/.output/public", str(tmp_path / "public"))
             .replace("include /etc/nginx/mime.types;", "")
             .replace("/etc/nginx/terminal-proxy-headers.conf", str(FORWARD_HEADERS))
-            .replace("172.30.247.1 1;", "127.0.0.1 1;")
+            .replace("10.247.30.1 1;", "127.0.0.1 1;")
             .replace("listen 8080;", f"listen 127.0.0.1:{nginx_port};")
-            .replace("backend:8000", f"127.0.0.1:{backend_port}")
+            .replace("terminal-backend-proxy:8000", f"127.0.0.1:{backend_port}")
             .replace("127.0.0.1:3000", f"127.0.0.1:{ssr_port}")
         )
         edge = CADDYFILE.read_text().split("terminal.huseynovlar.org {", 1)[1]

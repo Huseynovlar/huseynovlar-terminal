@@ -217,18 +217,28 @@ done
 
 ## Приёмка HTTPS reverse proxy
 
-Caddy завершает TLS для NetBird и выставляет исходную схему и адрес клиента из соединения. ACL по `remote_ip` сохраняется. Nginx принимает эти forwarded-заголовки только от `172.30.247.1`, шлюза выделенной Docker-сети `panel_edge`. Caddy обращается через опубликованный на loopback порт `127.0.0.1:18443`. Доверенная сторона этой границы включает процессы самого Docker-хоста. С других адресов Nginx использует фактическую схему соединения и адрес peer. Uvicorn для API принимает proxy headers только от Nginx `172.30.247.10` во внутренней сети `panel_proxy`. Аудит и сессии используют проверенный адрес из ASGI, поэтому прямой клиент не может подменить его сырым X-Forwarded-For или X-Real-IP. Сети MT5 Bridge, Market Feeder и основной egress Backend подключены по прежней конфигурации. Поддерживаемый production путь через Caddy не требует менять NetBird DNS или IP ACL.
+Caddy завершает TLS для NetBird и выставляет исходную схему и адрес клиента из соединения. ACL по `remote_ip` сохраняется. Caddy обращается через `127.0.0.1:18443`. Nginx доверяет forwarded-заголовкам от `10.247.30.1`, шлюза `panel_edge` (`10.247.30.0/29`). С других адресов Nginx использует фактическую схему и адрес peer. Uvicorn принимает proxy headers от Nginx `10.247.30.10` во внутренней `panel_proxy` (`10.247.30.8/29`). В этой же сети alias `terminal-backend-proxy` ведёт на Backend `10.247.30.11`. SSR остаётся на `127.0.0.1:3000` внутри контейнера Frontend. Аудит и сессии используют проверенный ASGI client. Основной egress Backend, MT5 Bridge и Market Feeder используют свои существующие сети.
 
 ### Проверки стенда
 
-1. До проверки Compose убедитесь, что `172.30.247.0/29` и `172.30.247.8/29` свободны в сетях Docker и маршрутах хоста. Проверьте, что версия Docker или действующий firewall изолирует порт, опубликованный на loopback, от соседних машин. На Docker Engine до 28 loopback publish сам по себе не гарантирует изоляцию на L2. Не расширяйте границы доверия, если фактический peer Nginx отличается. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/#publishing-ports)
+1. Выполните обязательный preflight ниже. Зафиксируйте `docker version --format '{{.Server.Version}}'` и `docker compose version`. Проверьте с другого хоста в том же L2-сегменте и через NetBird, что соединение по адресу Docker-хоста на TCP 18443 закрыто, а private HTTPS через Caddy работает. Для Docker Engine ниже 28.0.0 до rollout подтвердите изоляцию в firewall. Доступность по прямому маршруту к контейнеру также проверьте, если в окружении разрешена такая маршрутизация. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/#publishing-ports)
 2. На изолированном Linux с Caddy и Nginx выполните тест ниже. Он поднимает реальные прокси на loopback, использует правила из репозитория и тестовый TLS CA. Прогон должен включать тест `test_caddy_nginx_uvicorn_over_real_connections`. Исключённый по отсутствию исполняемых файлов тест не подтверждает runtime.
 3. На Docker-стенде повторите запросы через NetBird и проверьте фактическую привязку портов. HTTPS-запрос с корректным Origin без сессии должен вернуть `401 Authentication required`. ADMIN-запрос с тестовым счётом должен вернуть 202. Plain HTTP до Caddy отклоняется или перенаправляется на HTTPS. Прямой HTTP до API с подставленной схемой должен вернуть `403 TLS required`. Для проверок plain HTTP используйте только тестовые значения.
 4. Через Browser с Secure cookie и через Desktop с Bearer выполните регистрацию, stop, start, reconnect, rotate и disconnect в изолированном demo-слоте. Resync без LIVE возвращает 409, а после подтверждённого LIVE возвращает 202. Проверьте неверный Origin в cookie-ветке и отсутствие ADMIN у авторизованного оператора. Сравните живые Financial WSS, MT5 Bridge, прямой Market Feeder и Balance Ledger на тестовом контуре.
+5. На Docker-стенде проверьте, что у Frontend ровно две сети, `panel_edge` и `panel_proxy`, а Backend делит с ним только `panel_proxy`. Проверьте единственный A-адрес alias (`10.247.30.11`), источник соединения Nginx → Backend (`10.247.30.10`) и ответ SSR на оба запроса ниже.
 
 ```bash
 cd backend
-PYTHONPATH=.:.. pytest -q -rs tests/test_monitoring_reverse_proxy.py
+PYTHONPATH=.:.. pytest -q -rs tests/test_monitoring_reverse_proxy.py tests/test_selective_deploy.py
+```
+
+```bash
+docker port terminal-frontend 8080/tcp
+docker inspect --format '{{json .NetworkSettings.Networks}}' terminal-frontend terminal-backend
+docker exec terminal-frontend nslookup terminal-backend-proxy 127.0.0.11
+docker exec terminal-frontend ip route get 10.247.30.11
+docker exec terminal-frontend curl -fsS -o /dev/null http://127.0.0.1:3000/auth/v2/login
+docker exec terminal-frontend curl -fsS -o /dev/null http://127.0.0.1:8080/auth/v2/login
 ```
 
 ### Сверка image и release bundle
@@ -248,4 +258,21 @@ done
 tar -xOzf "$release_bundle" ./docker-compose.yml | cmp - deploy/docker-compose.yml
 ```
 
-Согласуйте применение Caddyfile и переход Backend/Frontend на одну версию Compose. Для отката верните прежний Caddyfile, прежний Compose и соответствующую пару image tags. Состояние PostgreSQL и Gateway сохраняется. Откат может вернуть HTTPS-регрессию для Monitoring Only. Проверки выполняются до разрешённого production rollout.
+### Согласованное обновление
+
+1. Подготовьте проверенный `release.tgz` с рабочего SHA и полную кандидатную конфигурацию Caddy с production imports и текущим ACL. В `release-manifest.json` проверьте `components.frontend.built=true` и `components.mt5_feeder.included=false` для этого сетевого релиза. Сохраните действующий Caddyfile, Compose, override при наличии, теги Backend, Frontend и market-ingest, текущий release tag и epoch. Сверьте оба файла Nginx из образа и Compose из архива по процедуре выше.
+2. До запуска production job сохраните артефакт `release-bundle-<tag>` и выполните `sha256sum -c release.tgz.sha256` в каталоге артефакта. На Docker-хосте проверьте кандидат из этого же bundle без изменения сервисов. `staged_release` должен указывать на каталог с проверенными `SHA256SUMS`, `release-manifest.json`, `docker-compose.yml` и `deploy.sh`.
+
+   ```bash
+   bash "$staged_release/deploy.sh" --check-proxy-networks "$staged_release/docker-compose.yml"
+   sudo caddy validate --config "$candidate_caddyfile" --adapter caddyfile
+   ```
+
+   Проверьте Caddy с теми же imports, модулями и окружением, с которыми он запущен как сервис. Preflight использует production `.env` и override, проверяет Docker IPAM-диапазоны и IPv4-маршруты хоста. Повторное применение допускает совпадение с одноимённым bridge этого же Compose-проекта при совпадающей конфигурации. При конфликте или ошибке инвентаризации остановите rollout.
+3. Перед первым применением релиза администратор устанавливает проверенный `deploy.sh` через штатный `huseynovlar-install-deploy-script --from-file … --expected-sha256 …`, сверив хеш с доверенным checkout release SHA. Действующий SSH entrypoint запускает установленный скрипт. Скрипт из bundle сам по себе только стадируется для будущего обновления. [Установка deploy entrypoint](../deploy/security/MAIN-HARDENING-RUNBOOK.md)
+4. После согласования примените проверенный Caddyfile и перезагрузите конфигурацию Caddy штатным `systemctl reload caddy`. Сверьте listener и ACL. Затем разрешите production job для этого артефакта. Workflow передаст `release.tgz` по stdin штатному deploy entrypoint с тегом релиза в SSH-команде. Установленный скрипт повторит preflight под deploy lock до загрузки образов и изменения Compose или сервисов. Одним релизом примените новый Compose и Frontend image. Backend может использовать текущий совместимый image при selective deploy. Обновлённый аргумент доверия Uvicorn задаёт Compose.
+5. Дождитесь успешного healthcheck и выполните проверки DNS, SSR, loopback и HTTPS из этого раздела. Проверьте, что Market Feeder продолжает работать, а Gateway slot сохраняет свою прежнюю сеть.
+
+### Откат
+
+При отказе до изменения сервисов верните сохранённый Caddyfile, если он уже применён, валидируйте и перезагрузите Caddy. При отказе deployment-скрипта после изменения сервисов подтвердите его автоматический rollback Compose и image tags, затем восстановите сохранённый Caddyfile. Для ручного отката после успешного deployment восстановите сохранённый Compose и override под deploy lock, задайте прежние теги образов через `BACKEND_IMAGE_TAG`, `FRONTEND_IMAGE_TAG` и `MARKET_INGEST_IMAGE_TAG` и запустите `docker compose -p huseynovlar-terminal --env-file /opt/huseynovlar-terminal/.env up -d --no-build --wait --wait-timeout 150 frontend backend` из `/opt/huseynovlar-terminal`. При отличии версий других компонентов используйте полный ранее проверенный комплект и его штатную процедуру восстановления. Сверьте действующие теги и соответствующие release state files перед следующим rollout. Оставьте Docker Networks, volumes и persistent state на месте. Откат на прежний release может вернуть HTTP 403 `TLS required` для Monitoring Only.
