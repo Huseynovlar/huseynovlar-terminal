@@ -929,7 +929,7 @@ function HomeCommandCenterPage() {
                   return (
                     <TotalNetWorthGuardWidget
                       mt5EquityUsd={kpis?.total_equity_usd ?? 0}
-                      todayPnlUsd={kpis?.today_pnl_usd ?? 0}
+                      todayPnlUsd={kpis?.today_pnl_usd ?? null}
                       privacyMode={privacyMode}
                     />
                   );

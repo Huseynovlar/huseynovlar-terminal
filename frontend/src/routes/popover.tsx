@@ -104,8 +104,8 @@ interface AccountSummaryResponse {
   total_balance_usd: number;
   total_equity_usd: number;
   floating_pnl_usd: number;
-  pnl_today_usd: number;
-  daily_dd_pct: number;
+  pnl_today_usd: number | null;
+  daily_dd_pct: number | null;
   bridge_connected: boolean;
   open_positions_count: number;
   active_robots_count: number;
@@ -276,7 +276,7 @@ function MenuBarPopoverPage() {
     const updateFields = (incoming: Record<string, unknown>) => {
       const fields: Partial<AccountSummaryResponse> = {};
       for (const [key, value] of Object.entries(incoming)) {
-        if (typeof value === "number" && Number.isFinite(value)) Object.assign(fields, { [key]: value });
+        if ((key === "pnl_today_usd" && value === null) || (typeof value === "number" && Number.isFinite(value))) Object.assign(fields, { [key]: value });
       }
       Object.assign(recentFields.current, fields);
       setSummary((prev) => ({ ...prev, ...fields }));
@@ -551,7 +551,7 @@ function MenuBarPopoverPage() {
           </div>
         );
       case "pnl_today": {
-        const pos = summary.pnl_today_usd >= 0;
+        const pos = summary.pnl_today_usd != null && summary.pnl_today_usd >= 0;
         return (
           <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
             <div className="text-[9.5px] text-[var(--text-secondary)]">PnL сегодня</div>
@@ -595,7 +595,7 @@ function MenuBarPopoverPage() {
           <div key={key} className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
             <div className="text-[9.5px] text-[var(--text-secondary)]">Daily DD</div>
             <div className="font-mono text-[12px] font-semibold text-[var(--color-warning)] tabular-nums">
-              {metricValue(`${summary.daily_dd_pct.toFixed(2)}%`)}
+              {metricValue(summary.daily_dd_pct == null ? "—" : `${summary.daily_dd_pct.toFixed(2)}%`)}
             </div>
           </div>
         );

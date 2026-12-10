@@ -17,6 +17,7 @@ interface CompetingCurvePt {
 }
 
 interface CompetingRisksResponse {
+  excluded_missing_fx?: number;
   bar_minutes: number;
   max_bars: number;
   summary: {
@@ -211,6 +212,9 @@ export function CompetingRisksPanel({
 
   return (
     <div className="space-y-2">
+      {Boolean(data?.excluded_missing_fx) && (
+        <div className="text-[var(--text-secondary)]">Исключено из расчёта без исторического курса: {data?.excluded_missing_fx}</div>
+      )}
       {/* Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">

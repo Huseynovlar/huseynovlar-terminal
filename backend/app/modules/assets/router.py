@@ -44,7 +44,9 @@ from app.db.models import (
     TradingAccount,
     User,
 )
+from app.modules.balance_ledger.domain import deal_usd, total_usd
 from app.modules.balance_ledger.flags import visible
+from app.modules.balance_ledger.router import attach_statement_quotes
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
@@ -1241,12 +1243,13 @@ async def list_assets(
     since_24h = now_utc - timedelta(hours=24)
     recent_deals = (
         await db.execute(
-            select(Deal.account_id, Deal.symbol, Deal.net_profit_usd, Deal.time_msc).where(
+            select(Deal).where(
                 Deal.deal_type.in_([0, 1]),
                 Deal.time_msc >= today_start_msc,
             )
         )
-    ).all()
+    ).scalars().all()
+    await attach_statement_quotes(db, recent_deals, accounts_by_id)
     recent_news = (
         await db.execute(
             select(NewsItem.title, NewsItem.sentiment, NewsItem.affected_assets)
@@ -1271,15 +1274,15 @@ async def list_assets(
         for pos in matched_positions:
             matched_acc_ids.add(pos.account_id)
 
-        realized_24h_usd = 0.0
-        for acc_id, sym, net_usd, _ in recent_deals:
-            if symbol_matches_asset(sym, hub.code, hub.broker_symbols):
-                matched_acc_ids.add(acc_id)
-                realized_24h_usd += float(net_usd or 0.0)
+        realized = []
+        for deal in recent_deals:
+            if symbol_matches_asset(deal.symbol, hub.code, hub.broker_symbols):
+                matched_acc_ids.add(deal.account_id)
+                realized.append(deal_usd(deal, accounts_by_id))
 
         floating_pnl_usd = sum(float(p.profit_usd or 0.0) for p in matched_positions)
         open_lots = sum(float(p.volume or 0.0) for p in matched_positions)
-        pnl_24h_usd = round(realized_24h_usd + floating_pnl_usd, 2)
+        pnl_24h_usd = total_usd([*realized, floating_pnl_usd])
 
         robots_running = 0
         robots_paused = 0
@@ -1388,14 +1391,6 @@ async def create_asset(
     )
     await db.commit()
     return _serialize_asset(asset)
-
-
-def _deal_usd_normalized(d: Deal, acc_map: dict[str, TradingAccount]) -> float:
-    acc = acc_map.get(d.account_id)
-    div = acc.currency_divisor if acc and acc.currency_divisor else 1.0
-    if div != 1.0 and abs(d.net_profit - d.net_profit_usd) < 1e-6 and abs(d.net_profit) > 0:
-        return round(d.net_profit / div, 4)
-    return float(d.net_profit_usd)
 
 
 def _build_ephemeral_asset(code_raw: str) -> AssetHub | None:
@@ -1906,14 +1901,15 @@ async def get_asset_detail(
     total_floating_usd = sum_accounts_usd(linked_accounts, "last_floating_pnl")
     asset_floating_usd = round(sum(p.profit_usd for p in open_positions), 2)
 
-    deal_pnls = [(d.time_msc, _deal_usd_normalized(d, acc_map)) for d in closed_deals]
+    await attach_statement_quotes(db, closed_deals, acc_map)
+    deal_pnls = [(d.time_msc, deal_usd(d, acc_map)) for d in closed_deals]
     total_trades = len(deal_pnls)
-    wins = sum(1 for _, pnl in deal_pnls if pnl > 0)
-    net_pnl_usd = round(sum(pnl for _, pnl in deal_pnls), 2)
+    wins = sum(1 for d in closed_deals if d.profit + d.commission + d.swap + d.fee > 0)
+    net_pnl_usd = total_usd(pnl for _, pnl in deal_pnls)
     today_start_msc = int(datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
-    pnl_24h_usd = round(sum(pnl for ts, pnl in deal_pnls if ts >= today_start_msc), 2)
-    pnl_7d_usd = round(sum(pnl for ts, pnl in deal_pnls if now_msc - ts <= 7 * day_msc), 2)
-    pnl_30d_usd = round(sum(pnl for ts, pnl in deal_pnls if now_msc - ts <= 30 * day_msc), 2)
+    pnl_24h_usd = total_usd(pnl for ts, pnl in deal_pnls if ts >= today_start_msc)
+    pnl_7d_usd = total_usd(pnl for ts, pnl in deal_pnls if now_msc - ts <= 7 * day_msc)
+    pnl_30d_usd = total_usd(pnl for ts, pnl in deal_pnls if now_msc - ts <= 30 * day_msc)
     win_rate_pct = round((wins / total_trades) * 100.0, 2) if total_trades else 0.0
 
     # Real News Digest computed from DB NewsItem rows matching asset code or news_tags

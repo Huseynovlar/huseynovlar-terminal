@@ -18,6 +18,8 @@ from app.core.deps import get_current_user, require_operator
 from app.core.market_ws_hub import market_ws_hub
 from app.core.symbols import canonical_asset_code
 from app.db.models import Deal, OpenPositionLive, Robot, RobotRejection, TradingAccount, User
+from app.modules.balance_ledger.domain import deal_usd, total_usd
+from app.modules.balance_ledger.router import attach_statement_quotes
 from app.modules.quant_lab.service import (
     compute_competing_risks_sl_tp,
     compute_executable_liquidity_profile,
@@ -483,6 +485,10 @@ async def get_competing_risks_sl_tp(
 
     deals = (await db.execute(stmt)).scalars().all()
 
+    accounts = {a.id: a for a in (await db.scalars(select(TradingAccount))).all()}
+    await attach_statement_quotes(db, deals, accounts)
+    missing_fx = 0
+
     # Pair IN and OUT deals by (account_id, position_id)
     by_pos: defaultdict[tuple[str, int], list[Deal]] = defaultdict(list)
     for d in deals:
@@ -503,7 +509,10 @@ async def get_competing_risks_sl_tp(
         tr_side = "BUY" if entry_d.deal_type == 0 else "SELL"
         if side and side.upper() in ("BUY", "SELL") and tr_side != side.upper():
             continue
-        net_usd = sum(float(d.net_profit_usd or 0.0) for d in out_deals)
+        net_usd = total_usd(deal_usd(d, accounts) for d in out_deals)
+        if net_usd is None:
+            missing_fx += 1
+            continue
         if net_usd < 0:
             losses_by_key[(entry_d.account_id, entry_d.magic_number)].append(abs(net_usd))
         raw_trades.append(
@@ -537,9 +546,10 @@ async def get_competing_risks_sl_tp(
         symbols_present.add(tr["symbol"])
 
     ticks_by_symbol = {sym: _collect_symbol_ticks(sym) for sym in symbols_present}
-    return compute_competing_risks_sl_tp(
+    result = compute_competing_risks_sl_tp(
         trades=trades_for_calc,
         ticks_by_symbol=ticks_by_symbol,
         bar_minutes=bar_minutes,
         max_bars=max_bars,
     )
+    return dict(result, excluded_missing_fx=missing_fx)

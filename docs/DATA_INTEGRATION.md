@@ -109,3 +109,5 @@ Account Details reads pending_orders from the canonical monitoring projection an
 The financial investor-live lane supports session.renew with a fresh per-capture permit on an existing WSS connection. The frontend WSS protocol is unchanged by this renewal.
 
 Stage 7 history WSS uses a signed page manifest and a separate short-lived transport permit. See [gateway history delivery](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md#history-delivery).
+
+Migration 0015 allows a historical deal or balance operation to retain native currency and amount with a null USD equivalent. Historical reports accept USD, USC divided by 100, or a matching dated ledger quote. Dependent USD totals propagate missing valuations. Journal round trips expose native_net_by_currency. CSV and XLSX keep native amounts and leave unvalued USD cells empty.

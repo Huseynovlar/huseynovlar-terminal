@@ -43,7 +43,7 @@ export interface TreasuryOp {
   op_kind: string;
   effective_kind?: string;
   amount: number;
-  amount_usd: number;
+  amount_usd: number | null;
   comment: string;
   is_manual: boolean;
   notes: string;
@@ -362,22 +362,26 @@ function TreasuryListPage() {
           const col =
             eff === "INTERNAL_TRANSFER"
               ? "var(--text-secondary)"
-              : op.amount_usd >= 0
+              : op.amount_usd != null && op.amount_usd >= 0
                 ? "var(--color-profit)"
                 : "var(--color-loss)";
           return (
             <div className="flex flex-col items-end font-mono tabular-nums leading-tight">
               <span className="font-semibold" style={{ color: col }}>
-                {mask(formatSignedUsd(op.amount_usd))}
+                {op.amount_usd == null ? "—" : mask(formatSignedUsd(op.amount_usd))}
               </span>
-              <span className="text-[9.5px] text-[var(--text-secondary)]">
-                {op.amount >= 0 ? "+" : ""}
-                {op.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })} {op.currency}
-              </span>
+
             </div>
           );
         },
-        exportValue: (op) => op.amount_usd,
+        exportValue: (op) => op.amount_usd ?? "",
+      },
+      {
+        id: "amount_native",
+        header: "В валюте счёта",
+        align: "right",
+        render: (op) => mask(`${op.amount} ${op.currency}`),
+        exportValue: (op) => `${op.amount} ${op.currency}`,
       },
       {
         id: "comment",
@@ -519,7 +523,7 @@ function TreasuryListPage() {
                   Внешние пополнения ($)
                 </span>
                 <div className="flex items-baseline justify-between font-mono tabular-nums">
-                  {Math.abs(sum.total_deposited_usd) < 0.005 ? (
+                  {sum.total_deposited_usd == null ? "—" : Math.abs(sum.total_deposited_usd) < 0.005 ? (
                     <span className="text-[15px] font-semibold text-[var(--text-primary)]">
                       {mask(formatUsd(0))}
                     </span>
@@ -539,7 +543,7 @@ function TreasuryListPage() {
                   Внешние выводы ($)
                 </span>
                 <div className="flex items-baseline justify-between font-mono tabular-nums">
-                  {Math.abs(sum.total_withdrawn_usd) < 0.005 ? (
+                  {sum.total_withdrawn_usd == null ? "—" : Math.abs(sum.total_withdrawn_usd) < 0.005 ? (
                     <span className="text-[15px] font-semibold text-[var(--text-primary)]">
                       {mask(formatUsd(0))}
                     </span>
@@ -722,9 +726,9 @@ function TreasuryListPage() {
                     <span className="font-sans text-[var(--text-secondary)]">Сумма ($ USD)</span>
                     <span
                       className="font-semibold"
-                      style={{ color: selectedOp.amount_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
+                      style={{ color: selectedOp.amount_usd != null && selectedOp.amount_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                     >
-                      {mask(formatSignedUsd(selectedOp.amount_usd))}
+                      {selectedOp.amount_usd == null ? "—" : mask(formatSignedUsd(selectedOp.amount_usd))}
                     </span>
                   </div>
                   <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-workspace)] p-2">
@@ -746,7 +750,7 @@ function TreasuryListPage() {
         title="Удалить операцию?"
         description={
           deleteTarget
-            ? `Операция ${formatSignedUsd(deleteTarget.amount_usd)} (${deleteTarget.account_name}) будет удалена из журнала казны.`
+            ? `Операция ${deleteTarget.amount_usd == null ? "—" : formatSignedUsd(deleteTarget.amount_usd)} (${deleteTarget.account_name}) будет удалена из журнала казны.`
             : ""
         }
         confirmLabel="Удалить"

@@ -24,7 +24,7 @@ from app.core.database import get_db, get_session_factory
 from app.core.money import account_amount_to_usd
 from app.core.ws_hub import ws_hub
 from app.db.models import BalanceOperation, Deal, ExnessProfile, OpenPositionLive, TradingAccount
-from app.modules.balance_ledger.domain import add, money
+from app.modules.balance_ledger.domain import add, money, report_usd
 from app.modules.balance_ledger.flags import capture
 from app.modules.balance_ledger.history_sync import HistoryEvent
 from app.modules.balance_ledger.service import digest, event_payload, record, record_observed_anchor
@@ -476,7 +476,7 @@ async def project_history(db, account, item):
                 price=float(item.price),
                 **{k: float(v) for k, v in native.items()},
                 net_profit=float(net),
-                net_profit_usd=account_amount_to_usd(net, account.currency, account.currency_divisor),
+                net_profit_usd=report_usd(net, account.currency, item.time_msc),
                 tags=[f"mt5-reason:{item.reason}"] if item.reason is not None else [],
             )
         )
@@ -498,7 +498,7 @@ async def project_history(db, account, item):
                 **common,
                 op_kind=_classify_balance_op(float(amount), item.comment, item.deal_type),
                 amount=float(amount),
-                amount_usd=account_amount_to_usd(amount, account.currency, account.currency_divisor),
+                amount_usd=report_usd(amount, account.currency, item.time_msc),
             )
         )
 

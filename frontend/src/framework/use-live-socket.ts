@@ -395,7 +395,7 @@ export function LiveSocketProvider({ children }: { children: ReactNode }) {
         receivedPerfMs: typeof cursor === "number" ? performance.now() : undefined,
         total_balance_usd: balance, total_equity_usd: equity, total_floating_pnl_usd: floating,
         accounts_count: accounts, open_positions_count: positions, active_robots_count: robots,
-        pnl_today_usd: amount(p.pnl_today_usd, previous?.pnl_today_usd),
+        pnl_today_usd: p.pnl_today_usd === null ? undefined : amount(p.pnl_today_usd, previous?.pnl_today_usd),
       });
     };
 

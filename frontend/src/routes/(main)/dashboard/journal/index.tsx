@@ -55,6 +55,10 @@ export interface JournalDeal {
   tags?: string[];
 }
 
+function nativeNetText(trade: RoundTripTrade): string {
+  return Object.entries(trade.native_net_by_currency ?? {}).map(([code, value]) => `${value} ${code}`).join(", ");
+}
+
 interface JournalResponse {
   summary: {
     total_trades: number;
@@ -457,7 +461,7 @@ function JournalPage() {
       {/* Summary Strip for Current Filter (Server-computed) */}
       {sum && (() => {
         const hasTrades = sum.total_trades > 0;
-        const netZero = Math.abs(sum.net_pnl_usd) < 0.005;
+        const netZero = sum.net_pnl_usd != null && Math.abs(sum.net_pnl_usd) < 0.005;
         return (
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 lg:grid-cols-6">
             <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-surface)] px-3">
@@ -480,18 +484,18 @@ function JournalPage() {
             <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-surface)] px-3">
               <span className="text-[10px] uppercase text-[var(--text-secondary)]">Winrate</span>
               <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
-                {hasTrades ? `${sum.win_rate_pct.toFixed(1)}%` : "—"}
+                {hasTrades && sum.win_rate_pct != null ? `${sum.win_rate_pct.toFixed(1)}%` : "—"}
               </span>
             </div>
             <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-surface)] px-3">
               <span className="text-[10px] uppercase text-[var(--text-secondary)]">Profit Factor</span>
               <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
-                {hasTrades ? sum.profit_factor.toFixed(2) : "—"}
+                {hasTrades && sum.profit_factor != null ? sum.profit_factor.toFixed(2) : "—"}
               </span>
             </div>
             <div className="flex h-[48px] flex-col justify-center bg-[var(--bg-surface)] px-3">
               <span className="text-[10px] uppercase text-[var(--text-secondary)]">Avg Win / Loss</span>
-              {hasTrades ? (
+              {hasTrades && sum.avg_loss_usd != null && sum.avg_win_usd != null ? (
                 <span className="text-[12px] font-semibold tabular-nums">
                   <span className="text-[var(--color-profit)]">+{formatUsd(sum.avg_win_usd)}</span>
                   <span className="mx-1 text-[var(--text-secondary)]">/</span>
@@ -668,7 +672,7 @@ function JournalPage() {
                 sortValue: (tr) => tr.commission_swap_usd ?? tr.commission_usd + tr.swap_usd,
                 render: (tr) => (
                   <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                    {mask(formatSignedUsd(tr.commission_swap_usd ?? tr.commission_usd + tr.swap_usd))}
+                    {tr.commission_swap_usd == null ? "—" : mask(formatSignedUsd(tr.commission_swap_usd))}
                   </span>
                 ),
               },
@@ -679,14 +683,23 @@ function JournalPage() {
                 numeric: true,
                 sortable: true,
                 sortValue: (tr) => tr.net_pnl_usd,
+                exportValue: (tr) => tr.net_pnl_usd ?? "",
                 render: (tr) => (
                   <span
                     className="font-mono text-[11px] font-semibold tabular-nums"
                     style={{ color: tr.net_pnl_usd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}
                   >
                     {mask(formatSignedUsd(tr.net_pnl_usd))}
+
                   </span>
                 ),
+              },
+              {
+                id: "native_net_by_currency",
+                header: "PnL в валюте счёта",
+                align: "right",
+                render: (tr) => mask(nativeNetText(tr) || "—"),
+                exportValue: nativeNetText,
               },
               {
                 id: "robot_name",

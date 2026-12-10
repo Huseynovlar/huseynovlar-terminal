@@ -4,6 +4,7 @@ from sqlalchemy import String, cast, exists, select
 
 from app.db.models import Deal
 from app.modules.balance_ledger import schema_v1 as s
+from app.modules.balance_ledger.domain import report_usd
 from app.modules.balance_ledger.flags import effective_accounts, visible
 from app.modules.balance_ledger.router import enrich, serialize
 
@@ -43,7 +44,7 @@ def safe_text(value):
     return value
 
 
-async def recovered_statement_rows(db, accounts):
+async def recovered_statement_rows(db, accounts, *, native_gross=False):
     """Include MT5 postings absent from the legacy deal source without inventing execution fields."""
     if not visible():
         return
@@ -64,6 +65,12 @@ async def recovered_statement_rows(db, accounts):
     for row in (await db.execute(query)).mappings():
         item = serialize(row, dict(row, revision=row["account_revision"]))
         parts = row["components"]
+        components = parts["components"]
+
+        valued = {
+            key: report_usd(value, row["currency"], row["time_msc"], row["fx"])
+            for key, value in components.items() if value is not None and not row["conflict"]
+        }
         yield [
             datetime.fromtimestamp(row["time_msc"] // 1000, UTC).strftime("%Y-%m-%d %H:%M:%S"),
             safe_text(accounts[row["account_id"]].name),
@@ -76,11 +83,13 @@ async def recovered_statement_rows(db, accounts):
             None,
             None,
             None,
+            components.get("profit") if native_gross else valued.get("profit"),
+            valued.get("commission"),
+            valued.get("swap"),
+            item["delta_usd"],
             None,
             None,
-            None,
-            None,
-            None,
-            None,
+            *(parts["components"].get(key) for key in ("commission", "swap", "fee")),
+            item["balance_delta"],
             *(item.get(key) for key in FIELDS),
         ]

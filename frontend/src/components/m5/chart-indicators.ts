@@ -97,20 +97,20 @@ export function calcVWAP(bars: OhlcBar[]): LinePoint[] {
 
 export function formatUsd(value: number | null | undefined, privacyMode = false): string {
   if (privacyMode) return "$••••••";
-  if (value === null || value === undefined || !Number.isFinite(value)) return "$0.00";
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   const sign = value < 0 ? "-" : "";
   return `${sign}$${Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function formatSignedUsd(value: number | null | undefined, privacyMode = false): string {
   if (privacyMode) return "$••••";
-  if (value === null || value === undefined || !Number.isFinite(value)) return "$0.00";
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   const sign = value > 0 ? "+" : value < 0 ? "-" : "";
   return `${sign}$${Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function formatPct(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return "0.00%";
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   const sign = value > 0 ? "+" : "";
   return `${sign}${value.toFixed(2)}%`;
 }

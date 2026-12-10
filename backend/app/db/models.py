@@ -338,7 +338,7 @@ class Deal(Base):
     profit: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     fee: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     net_profit: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    net_profit_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    net_profit_usd: Mapped[float | None] = mapped_column(Float().evaluates_none(), nullable=True, default=0.0)
     comment: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     tags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
@@ -364,7 +364,7 @@ class BalanceOperation(Base):
         String(32), nullable=False, default="DEPOSIT"
     )  # DEPOSIT|WITHDRAWAL|INTERNAL_TRANSFER|EXNESS_VAULT|REBATE
     amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    amount_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    amount_usd: Mapped[float | None] = mapped_column(Float().evaluates_none(), nullable=True, default=0.0)
     comment: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     is_manual: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     kind_overridden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

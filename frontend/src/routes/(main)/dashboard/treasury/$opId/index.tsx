@@ -123,8 +123,9 @@ function TreasuryDetailPage() {
           </div>
           <div>
             <div className="text-muted-foreground">Amount USD</div>
-            <div className={`font-mono text-sm font-bold tabular-nums ${op.amount_usd >= 0 ? "text-emerald-500" : "text-rose-500"}`}>
+            <div className={`font-mono text-sm font-bold tabular-nums ${op.amount_usd == null ? "" : op.amount_usd >= 0 ? "text-emerald-500" : "text-rose-500"}`}>
               {formatSignedUsd(op.amount_usd, privacyMode)}
+              {op.amount_usd == null && <small className="block">{privacyMode ? "••••" : op.amount} {op.currency}</small>}
             </div>
           </div>
           <div>

@@ -819,13 +819,22 @@ async def get_robot_drift(
         .all()
     )
 
+    from app.modules.balance_ledger.domain import deal_usd
+    from app.modules.balance_ledger.router import attach_statement_quotes
+
+    accounts = {account.id: account} if account else {}
+    await attach_statement_quotes(db, deals, accounts)
     pnls: list[float] = []
     live_curve: list[dict[str, Any]] = []
     cum = 0.0
     peak = 0.0
     max_dd_usd = 0.0
     for idx, d in enumerate(deals, 1):
-        val = float(d.net_profit_usd) if d.net_profit_usd != 0.0 else (d.profit + d.commission + d.swap + d.fee) / div
+        val = deal_usd(d, accounts)
+        if val is None:
+            return {"has_backtest": True, "backtest_id": bt.id, "filename": bt.filename,
+                    "uploaded_at": bt.uploaded_at.isoformat(), "drift": None, "live_curve": [],
+                    "backtest_curve": bt.equity_curve_json or [], "valuation_status": "MISSING_HISTORICAL_FX"}
         pnls.append(val)
         cum += val
         if cum > peak:

@@ -154,14 +154,43 @@ def historical_usd(amount: Decimal, currency: str, event_msc: int, quote: dict |
     if (
         not quote.get("source")
         or quote.get("booked_for_msc") != event_msc
+        or not isinstance(quote.get("as_of_msc"), int)
+        or not isinstance(quote.get("valid_until_msc"), int)
         or not (0 < quote["as_of_msc"] <= event_msc <= quote["valid_until_msc"])
     ):
         return None
-    rate = money(quote["rate"])
+    try:
+        rate = money(quote.get("rate"))
+    except ValueError:
+        return None
     if rate <= 0:
-        raise ValueError("Historical rate must be positive")
-    if quote["base"] == currency and quote["quote"] == "USD":
+        return None
+    if quote.get("base") == currency and quote.get("quote") == "USD":
         with localcontext() as ctx:
             ctx.prec = 80
             return amount * rate
     return None
+
+def report_usd(native, currency, event_msc, quote=None):
+    """Historical display value. The wire amount remains separately available."""
+    converted = historical_usd(Decimal(str(native)), currency, event_msc, quote)
+    return float(converted) if converted is not None else None
+
+
+def event_usd(row, accounts, native):
+    account = accounts.get(row.account_id)
+    currency = getattr(row, "currency_snapshot", "") or (account.currency if account else "")
+    return report_usd(native, currency, row.time_msc, getattr(row, "_statement_quote", None))
+
+
+def total_usd(values):
+    total = 0.0
+    for value in values:
+        if value is None:
+            return None
+        total += value
+    return round(total, 2)
+
+
+def deal_usd(deal, accounts):
+    return event_usd(deal, accounts, deal.profit + deal.commission + deal.swap + deal.fee)

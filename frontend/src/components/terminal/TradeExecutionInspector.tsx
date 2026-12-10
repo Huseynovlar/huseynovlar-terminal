@@ -38,6 +38,7 @@ export interface RoundTripTrade {
   swap_usd: number;
   commission_swap_usd?: number;
   net_pnl_usd: number;
+  native_net_by_currency?: Record<string, number>;
   magic_number: number;
   robot_name: string;
   notes: string;
@@ -142,7 +143,7 @@ export function TradeExecutionInspector({
   const closeLocal = formatLocalDateTime(trade.close_time_utc);
   const closeUtc = formatTerminalDateTime(trade.close_time_utc);
 
-  const commSwap = trade.commission_swap_usd ?? trade.commission_usd + trade.swap_usd;
+  const commSwap = trade.commission_swap_usd ?? (trade.commission_usd == null || trade.swap_usd == null ? null : trade.commission_usd + trade.swap_usd);
   const uscNet = formatUscSub(trade.net_pnl_usd, trade.currency);
   const uscGross = formatUscSub(trade.gross_pnl_usd, trade.currency);
 

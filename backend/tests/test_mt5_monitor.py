@@ -346,7 +346,7 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
             epoch=1,
             captured_at_ms=now * 1000,
             currency="USC",
-            is_demo=True,
+            is_demo=False,
             leverage=100,
             balance="100",
             equity="110",
@@ -400,12 +400,12 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
         assert response.status_code == 200, response.text
         return response.json()
 
-    summary = await get("accounts/summary?env=demo")
+    summary = await get("accounts/summary?env=live")
     assert summary["accounts_count"] == 1 and summary["active_robots_count"] == 0
     assert summary["total_balance_usd"] == 1 and summary["total_equity_usd"] == 1.1
     assert summary["open_positions_count"] == 1
     assert summary["accounts"][0]["id"] == account.id
-    cards = await get("accounts?env=demo")
+    cards = await get("accounts?env=live")
     assert [card["id"] for card in cards] == [account.id]
     saved = (await get("accounts/monitoring/financial-snapshot"))["accounts"]
     assert len(saved) == 1 and saved[0]["balance_usd"] == 1
@@ -413,6 +413,93 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
     detail = await get("accounts/" + account.id)
     assert [order["ticket"] for order in detail["pending_orders"]] == [57]
     assert detail["last_balance_usd"] == 1 and detail["mt5_login"] == "123"
+
+    # Add an independent manual account to the same installation and query the
+    # contracts consumed by the screens after the dual-source observation above.
+    second = uuid4()
+    second_permit = permit.model_copy(update={"connection_id": second, "login": "456", "jti": uuid4()})
+    async with get_session_factory()() as db:
+        await db.execute(insert(connections).values(
+            id=str(second), name="Manual", login="456", server="fixture", actual="AUTHENTICATING",
+            desired="RUNNING", epoch=1, credential_version=1, credential={"fixture": True},
+        ))
+        await ingress.claim(db, second_permit)
+        await ingress.accept_snapshot(db, second_permit, snapshot.model_copy(update={
+            "connection_id": second, "currency": "USD", "balance": "2", "equity": "3", "profit": "1",
+            "positions": [], "orders": [],
+        }), test_settings)
+    combined = await get("accounts/summary?env=live")
+    assert (combined["accounts_count"], combined["active_robots_count"]) == (2, 0)
+    assert (combined["total_balance_usd"], combined["total_equity_usd"]) == (3, 4.1)
+    overview = await get("analytics/overview?env=live")
+    assert overview["portfolio"]["total_balance_usd"] == combined["total_balance_usd"]
+    dashboard = await get("analytics/home-summary?env=live")
+    assert dashboard["kpis"]["total_equity_usd"] == combined["total_equity_usd"]
+    treasury = await get("analytics/treasury?env=live")
+    assert treasury["summary"]["working_capital_usd"] == combined["total_equity_usd"]
+    positions = await get("journal/positions?symbol=EURUSD")
+    assert [(p["account_id"], p["position_ticket"], p["sl"], p["tp"]) for p in positions] == [
+        (account.id, 42, 0, 0)
+    ]
+    assert (await get("pro-analytics/port-risk?env=live"))["symbols"] == ["EURUSD"]
+    snapshot_accounts = (await get("accounts/monitoring/financial-snapshot"))["accounts"]
+    assert len(snapshot_accounts) == len({row["account_id"] for row in snapshot_accounts}) == 2
+    for row in snapshot_accounts:
+        for field in ("accounts_count", "total_equity_usd", "total_balance_usd", "open_positions_count"):
+            assert row["portfolio"][field] == combined[field]
+    assert sum(row["balance_usd"] for row in snapshot_accounts) == combined["total_balance_usd"]
+
+    # A posting without a booked FX rate must survive storage and every historical read.
+    from app.db.models import BalanceOperation, Deal
+    from app.modules.analytics.router import _serialize_deal
+
+    async with get_session_factory()() as db:
+        foreign = await db.scalar(select(TradingAccount).where(TradingAccount.mt5_login == "456"))
+        foreign.currency = "EUR"
+        fields = dict(time_msc=now * 1000, entry_type=1, order_ticket=9, position_id=9, magic_number=0,
+                      symbol="EURUSD", volume="1", price="1.1",
+                      ledger_components=dict(profit="10", commission="-1", swap="0", fee="0"))
+        for ticket, kind in [(201, 0), (202, 2)]:
+            await ingress.project_history(db, foreign, ingress.MonitorDeal(mt5_deal_ticket=ticket, deal_type=kind,
+                                                                          **fields))
+        await db.commit()
+        trade = await db.scalar(select(Deal).where(Deal.mt5_deal_ticket == 201))
+        operation = await db.scalar(select(BalanceOperation).where(BalanceOperation.mt5_deal_ticket == 202))
+        assert (trade.net_profit, trade.currency_snapshot, trade.net_profit_usd) == (9, "EUR", None)
+        assert (operation.amount, operation.currency_snapshot, operation.amount_usd) == (10, "EUR", None)
+        assert _serialize_deal(trade, {foreign.id: foreign}, {})["profit_usd"] is None
+    markers = await get("charts/markers/EURUSD?account_id=" + foreign.id)
+    assert markers["trades"][0]["pnl_usd"] is None
+    marker = markers["deals"][0]
+    assert (marker["net_profit"], marker["currency"], marker["net_profit_usd"]) == (9, "EUR", None)
+    fund = await get("analytics/treasury?env=live")
+    assert fund["summary"]["total_deposited_usd"] is None and fund["operations"][0]["amount_usd"] is None
+    journal = await get("journal/trades?account_id=" + foreign.id)
+    assert journal["trades"][0]["native_net_by_currency"] == {"EUR": 9}
+    assert journal["trades"][0]["net_pnl_usd"] is None and journal["summary"]["net_pnl_usd"] is None
+    assert (await get("accounts/summary?env=live"))["pnl_today_usd"] is None
+    assert (await get("analytics/home-summary?env=live"))["kpis"]["today_pnl_usd"] is None
+    assert (await get("analytics/overview?env=live"))["metrics"]["net_pnl_usd"] is None
+    assert (await get("accounts/" + foreign.id))["closed_deals"][0]["net_profit_usd"] is None
+
+    import csv
+    import io
+
+    from openpyxl import load_workbook
+
+    csv_response = await client.get("/api/v1/analytics/statement.csv", headers=headers)
+    csv_row = next(csv.DictReader(io.StringIO(csv_response.content.decode("utf-8-sig"))))
+    assert csv_row["Currency"] == "EUR" and csv_row["Net Profit (USD)"] == "" and float(csv_row["Native Net"]) == 9
+    workbook_response = await client.get("/api/v1/analytics/statement.xlsx", headers=headers)
+    book = load_workbook(io.BytesIO(workbook_response.content), read_only=True)
+    try:
+        for sheet, native, dollars, amount in [("Deals", "Native Net", "Net PnL (USD)", 9),
+                                                ("Treasury", "Amount (Native)", "Amount (USD)", 10)]:
+            labels, values = list(book[sheet].values)
+            exported = dict(zip(labels, values, strict=True))
+            assert exported[native] == amount and exported[dollars] is None and exported["Currency"] == "EUR"
+    finally:
+        book.close()
 
 
 def test_runtime_verifier_rejects_stale_journal_and_reconnect(tmp_path, monkeypatch):

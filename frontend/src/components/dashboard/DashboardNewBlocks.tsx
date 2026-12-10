@@ -116,7 +116,7 @@ export function TotalNetWorthGuardWidget({
   dailyDdLimitPct = 3.0,
 }: {
   mt5EquityUsd: number;
-  todayPnlUsd: number;
+  todayPnlUsd: number | null;
   privacyMode: boolean;
   dailyDdLimitPct?: number;
 }) {
@@ -146,8 +146,8 @@ export function TotalNetWorthGuardWidget({
   }, [envMode]);
 
   const totalNetWorth = mt5EquityUsd + onchainUsd + externalUsd;
-  const dayDdPct = mt5EquityUsd > 0 && todayPnlUsd < 0 ? (Math.abs(todayPnlUsd) / mt5EquityUsd) * 100 : 0;
-  const ddRatio = Math.min(100, (dayDdPct / dailyDdLimitPct) * 100);
+  const dayDdPct = todayPnlUsd == null ? null : mt5EquityUsd > 0 && todayPnlUsd < 0 ? (Math.abs(todayPnlUsd) / mt5EquityUsd) * 100 : 0;
+  const ddRatio = Math.min(100, ((dayDdPct ?? 0) / dailyDdLimitPct) * 100);
 
   return (
     <div className="flex h-full flex-col justify-between rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
@@ -172,8 +172,8 @@ export function TotalNetWorthGuardWidget({
       <div className="mt-2.5 space-y-1 border-t border-[var(--border-subtle)] pt-2">
         <div className="flex items-center justify-between font-mono text-[10px] tabular-nums">
           <span className="text-[var(--text-secondary)]">Daily DD Guard</span>
-          <span style={{ color: dayDdPct >= dailyDdLimitPct * 0.7 ? "var(--color-loss)" : "var(--text-primary)" }}>
-            -{dayDdPct.toFixed(2)}% / -{dailyDdLimitPct.toFixed(1)}%
+          <span style={{ color: dayDdPct != null && dayDdPct >= dailyDdLimitPct * 0.7 ? "var(--color-loss)" : "var(--text-primary)" }}>
+            {dayDdPct == null ? "—" : `-${dayDdPct.toFixed(2)}%`} / -{dailyDdLimitPct.toFixed(1)}%
           </span>
         </div>
         <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-toolbar)]">
@@ -188,8 +188,8 @@ export function TotalNetWorthGuardWidget({
         </div>
         <div className="flex items-center justify-between font-mono text-[10px] tabular-nums">
           <span className="text-[var(--text-secondary)]">PnL сегодня (00:00 UTC)</span>
-          <span style={{ color: todayPnlUsd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
-            <AnimatedNumber value={todayPnlUsd} format={(v) => formatSignedUsd(v, 2, privacyMode)} />
+          <span style={{ color: todayPnlUsd == null ? "var(--text-secondary)" : todayPnlUsd >= 0 ? "var(--color-profit)" : "var(--color-loss)" }}>
+            {todayPnlUsd == null ? "—" : <AnimatedNumber value={todayPnlUsd} format={(v) => formatSignedUsd(v, 2, privacyMode)} />}
           </span>
         </div>
       </div>

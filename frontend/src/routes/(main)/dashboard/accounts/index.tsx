@@ -1148,7 +1148,7 @@ function AccountsAndBrokersPage() {
                           sb.floating_pnl_usd + sb.realized_pnl_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                         }`}
                       >
-                        {fmtSignedUsd(sb.floating_pnl_usd + sb.realized_pnl_usd)}
+                        {sb.realized_pnl_usd == null ? "—" : fmtSignedUsd(sb.floating_pnl_usd + sb.realized_pnl_usd)}
                       </span>
                       {sb.robots.length > 0 ? (
                         <span className="text-[10px] text-[var(--text-secondary)]">· {sb.robots.join(", ")}</span>
@@ -1327,14 +1327,14 @@ function AccountsAndBrokersPage() {
                                 <td className="px-2.5 py-1.5 text-right">{d.volume.toFixed(2)}</td>
                                 <td className="px-2.5 py-1.5 text-right">{d.price}</td>
                                 <td className="px-2.5 py-1.5 text-right text-[var(--text-secondary)]">
-                                  {fmtSignedUsd(d.commission_usd + d.swap_usd)}
+                                  {d.commission_usd == null || d.swap_usd == null ? "—" : fmtSignedUsd(d.commission_usd + d.swap_usd)}
                                 </td>
                                 <td
                                   className={`px-2.5 py-1.5 text-right font-semibold ${
                                     d.net_profit_usd >= 0 ? "text-[var(--color-profit)]" : "text-[var(--color-loss)]"
                                   }`}
                                 >
-                                  {fmtSignedUsd(d.net_profit_usd)}
+                                  {d.net_profit_usd == null ? "—" : fmtSignedUsd(d.net_profit_usd)}
                                 </td>
                                 <td className="px-2.5 py-1.5 text-right text-[var(--text-secondary)]">
                                   {d.magic_number > 0 ? `#${d.magic_number}` : "Ручная"}

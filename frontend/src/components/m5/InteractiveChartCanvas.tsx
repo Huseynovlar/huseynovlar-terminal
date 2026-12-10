@@ -643,10 +643,10 @@ export function InteractiveChartCanvas({
           }
         }
         const isBuy = String(d.side ?? "BUY").toUpperCase() === "BUY";
-        const pnl = Number(d.net_profit_usd ?? 0);
+        const pnl = d.net_profit_usd;
         const entryTag = String(d.entry ?? "IN");
         const label =
-          entryTag === "OUT" && pnl !== 0
+          entryTag === "OUT" && pnl == null ? `${isBuy ? "B" : "S"} —` : entryTag === "OUT" && pnl != null && pnl !== 0
             ? `${isBuy ? "B" : "S"} ${pnl >= 0 ? "+" : ""}${pnl.toFixed(1)}$`
             : isBuy
               ? "BUY"

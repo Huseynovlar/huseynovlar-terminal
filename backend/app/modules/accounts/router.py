@@ -32,8 +32,9 @@ from app.db.models import (
 from app.modules.accounts.bridge_tools import serialize_broker_badge
 from app.modules.accounts.robots_extra import extra_router
 from app.modules.balance_ledger import schema_v1 as ledger_schema
+from app.modules.balance_ledger.domain import deal_usd, report_usd, total_usd
 from app.modules.balance_ledger.flags import visible
-from app.modules.balance_ledger.router import enrich
+from app.modules.balance_ledger.router import attach_statement_quotes, enrich
 from app.modules.brokers import ExnessApiAdapter
 from app.modules.mt5_monitor.ingress import router as monitor_ingress
 from app.modules.mt5_monitor.router import catalog_router
@@ -1032,9 +1033,10 @@ async def get_accounts_summary(
 
     now_utc = datetime.now(UTC)
     today_realized_usd = await realized_trading_usd_today(db, acc_ids, now_utc)
-    pnl_today_usd = round(today_realized_usd + floating_pnl_usd, 2)
-    day_start_balance = max(0.01, total_balance_usd - today_realized_usd)
-    daily_dd_pct = round(max(0.0, (-pnl_today_usd / day_start_balance) * 100.0), 2) if pnl_today_usd < 0 else 0.0
+    pnl_today_usd = round(today_realized_usd + floating_pnl_usd, 2) if today_realized_usd is not None else None
+    day_start_balance = max(0.01, total_balance_usd - today_realized_usd) if today_realized_usd is not None else None
+    daily_dd_pct = (round(max(0.0, (-pnl_today_usd / day_start_balance) * 100.0), 2)
+                    if day_start_balance is not None else None)
 
     open_positions_count = 0
     if acc_ids:
@@ -1268,56 +1270,17 @@ async def list_robots(
 
     now = datetime.now(UTC)
     start_today_msc = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
-    deal_stats_by_key: dict[tuple[str, int], tuple[int, float, float, float, float, int]] = {}
+    deal_stats_by_key = {}
     if row_acc_ids:
-        div_expr = case(
-            (TradingAccount.currency_divisor > 0, TradingAccount.currency_divisor),
-            else_=1.0,
-        )
-        net_expr = case(
-            (Deal.net_profit_usd != 0.0, Deal.net_profit_usd),
-            else_=(
-                func.coalesce(Deal.profit, 0.0)
-                + func.coalesce(Deal.commission, 0.0)
-                + func.coalesce(Deal.swap, 0.0)
-                + func.coalesce(Deal.fee, 0.0)
-            )
-            / div_expr,
-        )
         comment_u = func.upper(func.coalesce(Deal.comment, ""))
-        deal_rows = (
-            await db.execute(
-                select(
-                    Deal.account_id,
-                    Deal.magic_number,
-                    func.count(Deal.id),
-                    func.coalesce(func.sum(net_expr), 0.0),
-                    func.coalesce(func.sum(case((Deal.time_msc >= start_today_msc, net_expr), else_=0.0)), 0.0),
-                    func.coalesce(func.sum(case((net_expr > 0.0, net_expr), else_=0.0)), 0.0),
-                    func.coalesce(func.sum(case((net_expr < 0.0, -net_expr), else_=0.0)), 0.0),
-                    func.coalesce(func.sum(case((net_expr > 0.0, 1), else_=0)), 0),
-                )
-                .join(TradingAccount, TradingAccount.id == Deal.account_id)
-                .where(
-                    Deal.account_id.in_(row_acc_ids),
-                    Deal.entry_type.in_([1, 2, 3]),
-                    Deal.deal_type.in_([0, 1]),
-                    ~comment_u.contains("ALLINT"),
-                    ~comment_u.contains("INTERNAL"),
-                    ~comment_u.contains("TRANSFER"),
-                )
-                .group_by(Deal.account_id, Deal.magic_number)
-            )
-        ).all()
-        for d_acc, d_magic, d_cnt, d_total, d_today, d_gwin, d_gloss, d_wins in deal_rows:
-            deal_stats_by_key[(str(d_acc), int(d_magic or 0))] = (
-                int(d_cnt or 0),
-                float(d_total or 0.0),
-                float(d_today or 0.0),
-                float(d_gwin or 0.0),
-                float(d_gloss or 0.0),
-                int(d_wins or 0),
-            )
+        postings = (await db.scalars(select(Deal).where(
+            Deal.account_id.in_(row_acc_ids), Deal.entry_type.in_([1, 2, 3]), Deal.deal_type.in_([0, 1]),
+            ~comment_u.contains("ALLINT"), ~comment_u.contains("INTERNAL"), ~comment_u.contains("TRANSFER"),
+        ))).all()
+        await attach_statement_quotes(db, postings, accounts)
+        for deal in postings:
+            key = (deal.account_id, int(deal.magic_number or 0))
+            deal_stats_by_key.setdefault(key, []).append((deal.time_msc, deal_usd(deal, accounts)))
 
     serialized: list[dict[str, Any]] = []
     for r in rows:
@@ -1325,11 +1288,18 @@ async def list_robots(
         brk = brokers.get(acc.profile_id) if acc else None
         key = (r.account_id, int(r.magic_number or 0))
         open_cnt, vol_lots, flt_usd = pos_stats_by_key.get(key, (0, 0.0, 0.0))
-        total_trades, total_pnl, today_realized, gross_win, gross_loss, wins = deal_stats_by_key.get(
-            key, (0, 0.0, 0.0, 0.0, 0.0, 0)
-        )
+        history = deal_stats_by_key.get(key, [])
+        values = [value for _, value in history]
+        total_trades = len(values)
+        total_pnl = total_usd(values)
+        today_realized = total_usd(value for ts, value in history if ts >= start_today_msc)
+        gross_win = sum(value for value in values if value is not None and value > 0)
+        gross_loss = -sum(value for value in values if value is not None and value < 0)
+        wins = sum(1 for value in values if value is not None and value > 0)
         pf = round(gross_win / gross_loss, 2) if gross_loss > 0 else (99.99 if gross_win > 0 else 0.0)
-        wr = round((wins / total_trades) * 100.0, 1) if total_trades > 0 else 0.0
+        wr = round(wins / total_trades * 100, 1) if total_trades else 0.0
+        if total_pnl is None:
+            pf = wr = None
 
         item = _serialize_robot(
             r,
@@ -1339,8 +1309,8 @@ async def list_robots(
                 "open_positions_count": open_cnt,
                 "open_volume_lots": vol_lots,
                 "floating_pnl_usd": flt_usd,
-                "today_pnl_usd": round(today_realized + flt_usd, 2),
-                "total_pnl_usd": round(total_pnl, 2),
+                "today_pnl_usd": total_usd([today_realized, flt_usd]),
+                "total_pnl_usd": total_pnl,
                 "total_trades": total_trades,
                 "win_rate_pct": wr,
                 "profit_factor": pf,
@@ -1480,22 +1450,26 @@ async def get_robot(
     # Include closed deals (entry_type 1=OUT, 2=INOUT) and fallback to any deal with non-zero realized profit
     closed_deals = [d for d in clean_deals if d.entry_type in (1, 2) or (d.entry_type == 0 and abs(d.profit) > 1e-6)]
 
-    def _d_usd(d: Deal) -> float:
-        if d.net_profit_usd != 0.0:
-            return float(d.net_profit_usd)
-        return (d.profit + d.commission + d.swap + d.fee) / div
+    accounts = {account.id: account} if account else {}
+    await attach_statement_quotes(db, clean_deals, accounts)
+
+    def _d_usd(d):
+        return deal_usd(d, accounts)
 
     pnls = [_d_usd(d) for d in closed_deals]
-    net_pnl_usd = round(sum(pnls), 2)
-    wins = sum(1 for p in pnls if p > 0)
-    gross_win = sum(p for p in pnls if p > 0)
-    gross_loss = abs(sum(p for p in pnls if p < 0))
+    net_pnl_usd = total_usd(pnls)
+    wins = sum(1 for p in pnls if p is not None and p > 0)
+    gross_win = sum(p for p in pnls if p is not None and p > 0)
+    gross_loss = abs(sum(p for p in pnls if p is not None and p < 0))
     win_rate = round((wins / len(pnls)) * 100.0, 2) if pnls else 0.0
     pf = round(gross_win / gross_loss, 2) if gross_loss > 0 else (99.99 if gross_win > 0 else 0.0)
 
+    if net_pnl_usd is None:
+        win_rate = pf = None
+
     equity_curve: list[dict[str, Any]] = []
     cum = 0.0
-    for d in closed_deals:
+    for d in closed_deals if net_pnl_usd is not None else []:
         cum += _d_usd(d)
         equity_curve.append(
             {
@@ -1566,7 +1540,9 @@ async def get_robot(
                 "entry": "IN" if d.entry_type == 0 else "OUT" if d.entry_type == 1 else "INOUT",
                 "volume": d.volume,
                 "price": d.price,
-                "net_profit_usd": round(_d_usd(d), 2),
+                "net_profit_usd": _d_usd(d),
+                "net_profit": d.net_profit,
+                "currency": d.currency_snapshot or (account.currency if account else ""),
                 "time_msc": d.time_msc,
             }
             for d in recent_deals
@@ -1807,14 +1783,13 @@ async def get_account(
             )
             entry["robots"].add(f"{r.name} (#{r.magic_number})")
     closed_deals_list: list[dict[str, Any]] = []
+    await attach_statement_quotes(db, deals_rows, {account.id: account})
     for d in deals_rows:
         if _is_internal_transfer_deal(d):
             continue
-        net_u = (
-            float(d.net_profit_usd)
-            if d.net_profit_usd != 0.0
-            else round((d.profit + d.commission + d.swap + d.fee) / div, 2)
-        )
+        currency = d.currency_snapshot or account.currency
+        fx = getattr(d, "_statement_quote", None)
+        net_u = report_usd(d.net_profit, currency, d.time_msc, fx)
         if d.entry_type in (1, 2):
             code = canonical_asset_code(d.symbol) or d.symbol.upper()
             entry = sym_map.setdefault(
@@ -1828,7 +1803,8 @@ async def get_account(
                     "robots": set(),
                 },
             )
-            entry["realized_pnl_usd"] = round(entry["realized_pnl_usd"] + net_u, 2)
+            entry["realized_pnl_usd"] = (round(entry["realized_pnl_usd"] + net_u, 2)
+                                         if entry["realized_pnl_usd"] is not None and net_u is not None else None)
             closed_deals_list.append(
                 {
                     "id": d.id,
@@ -1839,9 +1815,11 @@ async def get_account(
                     "side": "BUY" if d.deal_type == 0 else "SELL",
                     "volume": d.volume,
                     "price": d.price,
-                    "commission_usd": round(d.commission / div, 2),
-                    "swap_usd": round(d.swap / div, 2),
-                    "net_profit_usd": round(net_u, 2),
+                    "commission_usd": report_usd(d.commission, currency, d.time_msc, fx),
+                    "swap_usd": report_usd(d.swap, currency, d.time_msc, fx),
+                    "net_profit_usd": net_u,
+                    "net_profit": d.net_profit,
+                    "currency": currency,
                     "comment": d.comment,
                     "time_msc": d.time_msc,
                 }

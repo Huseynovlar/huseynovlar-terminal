@@ -623,7 +623,7 @@ function AnalyticsLabPage() {
             <div className="space-y-2.5">
               {/* 2x4 Institutional Risk Metrics Grid (all monetary values with $) */}
               {(() => {
-                const hasTrades = m.total_trades > 0;
+                const hasTrades = m.net_pnl_usd != null && m.total_trades > 0;
                 const netZero = Math.abs(m.net_pnl_usd) < 0.005;
                 const expZero = Math.abs(m.expectancy_usd) < 0.005;
                 return (

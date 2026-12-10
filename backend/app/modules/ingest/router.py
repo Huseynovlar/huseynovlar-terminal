@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -36,7 +36,7 @@ from app.db.models import (
     TradingAccount,
 )
 from app.modules.balance_ledger import history_sync
-from app.modules.balance_ledger.domain import money
+from app.modules.balance_ledger.domain import money, report_usd
 from app.modules.balance_ledger.flags import capture
 from app.modules.balance_ledger.service import event_payload, legacy_raw, record, record_anchor
 from app.modules.mt5_monitor.schema_v1 import connections, store_projection, version_portfolio
@@ -153,10 +153,31 @@ def _classify_balance_op(amount: float, comment: str, deal_type: int = 2) -> str
 
 async def realized_trading_usd_today(db, account_ids, now):
     start_ms = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
-    return await db.scalar(select(func.coalesce(func.sum(Deal.net_profit_usd), 0)).where(
+    currency = func.coalesce(func.nullif(Deal.currency_snapshot, ""), TradingAccount.currency)
+    known = case((currency.in_(("USD", "USC")), Deal.net_profit_usd))
+    valued = await db.scalar(select(case((func.count() == func.count(known), func.coalesce(func.sum(known), 0))))
+                           .select_from(Deal).outerjoin(TradingAccount, Deal.account_id == TradingAccount.id).where(
         Deal.account_id.in_(account_ids), Deal.deal_type.in_([0, 1]),
         Deal.time_msc >= start_ms, Deal.time_msc < start_ms + 86400000,
     ))
+
+    if valued is not None:
+        return valued
+    from app.modules.balance_ledger.router import attach_statement_quotes
+
+    rows = (await db.execute(select(Deal, TradingAccount).join(TradingAccount, Deal.account_id == TradingAccount.id)
+                             .where(Deal.account_id.in_(account_ids), Deal.deal_type.in_([0, 1]),
+                                    Deal.time_msc >= start_ms, Deal.time_msc < start_ms + 86400000))).all()
+    accounts = {account.id: account for _, account in rows}
+    await attach_statement_quotes(db, [deal for deal, _ in rows], accounts)
+    result = 0.0
+    for deal, account in rows:
+        value = report_usd(deal.net_profit, deal.currency_snapshot or account.currency,
+                           deal.time_msc, getattr(deal, "_statement_quote", None))
+        if value is None:
+            return None
+        result += value
+    return result
 
 
 async def _live_portfolio(db: AsyncSession, now: datetime) -> dict[str, Any]:
@@ -191,7 +212,8 @@ async def _live_portfolio(db: AsyncSession, now: datetime) -> dict[str, Any]:
             effective_robot_status(robot, account_map.get(robot.account_id), now) == "RUNNING" for robot in live_robots
         )
         realized_today = await realized_trading_usd_today(db, live_ids, now)
-        portfolio["pnl_today_usd"] = round(float(realized_today) + portfolio["total_floating_pnl_usd"], 2)
+        portfolio["pnl_today_usd"] = (round(float(realized_today) + portfolio["total_floating_pnl_usd"], 2)
+                                     if realized_today is not None else None)
     return portfolio
 
 
@@ -1035,11 +1057,12 @@ async def ingest_trade_event(
             return {"status": "duplicate", "kind": "balance_operation"}
 
         op_kind = _classify_balance_op(body.profit, body.comment, body.deal_type)
-        amount_usd = round(body.profit / div, 4)
+        amount_usd = report_usd(body.profit, account.currency, body.time_msc)
         op = BalanceOperation(
                 account_id=account.id,
                 mt5_deal_ticket=body.mt5_deal_ticket,
                 op_kind=op_kind,
+                currency_snapshot=account.currency,
                 amount=body.profit,
                 amount_usd=amount_usd,
                 comment=body.comment,
@@ -1078,7 +1101,7 @@ async def ingest_trade_event(
 
     sym = body.symbol.strip().upper()
     net_profit = body.profit + body.commission + body.swap + body.fee
-    net_profit_usd = round(net_profit / div, 4)
+    net_profit_usd = report_usd(net_profit, account.currency, body.time_msc)
     slippage_usd = round(body.slippage_usd / div, 4) if body.slippage_usd else 0.0
 
     deal_row = Deal(
@@ -1094,6 +1117,7 @@ async def ingest_trade_event(
         price=body.price,
         requested_price=body.requested_price,
         slippage_pts=body.slippage_pts,
+        currency_snapshot=account.currency,
         slippage_usd=slippage_usd,
         spread_pts=body.spread_pts,
         exec_latency_ms=max(0, body.exec_latency_ms),
@@ -1147,8 +1171,11 @@ async def ingest_trade_event(
             "deal_type": body.deal_type,
             "volume": body.volume,
             "price": body.price,
-            "commission_usd": round(body.commission / div, 4),
-            "swap_usd": round(body.swap / div, 4),
+            "currency": account.currency,
+            "commission": body.commission,
+            "swap": body.swap,
+            "commission_usd": report_usd(body.commission, account.currency, body.time_msc),
+            "swap_usd": report_usd(body.swap, account.currency, body.time_msc),
             "net_profit_usd": net_profit_usd,
             "slippage_pts": body.slippage_pts,
             "slippage_usd": slippage_usd,

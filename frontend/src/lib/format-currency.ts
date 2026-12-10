@@ -31,7 +31,7 @@ export function getCurrencySymbol(currency = "USD"): string {
 export function formatCurrency(value: number | null | undefined, options: FormatCurrencyOptions = {}): string {
   const { currency = "USD", decimals = 2, signed = false, compact = false, privacyMasked = false } = options;
   if (privacyMasked) return `${getCurrencySymbol(currency)}••••`;
-  if (value === null || value === undefined || !Number.isFinite(value)) return `${getCurrencySymbol(currency)}0.00`;
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
 
   const symbol = getCurrencySymbol(currency);
   const epsilon = 0.5 * 10 ** -decimals;
@@ -82,12 +82,12 @@ export function accountAmountToUsd(
   rawAmount: number | null | undefined,
   currency?: string | null,
   divisor?: number | null,
-): number {
-  if (rawAmount === null || rawAmount === undefined || !Number.isFinite(rawAmount)) return 0;
-  const isUsc = (currency ?? "").trim().toUpperCase() === "USC" || (divisor !== undefined && divisor !== null && Math.abs(divisor - 100) < 1e-6);
-  if (isUsc) return uscToUsd(rawAmount);
-  const div = divisor && divisor > 0 ? divisor : 1;
-  return Math.round((rawAmount / div) * 100) / 100;
+): number | null {
+  if (rawAmount == null || !Number.isFinite(rawAmount)) return null;
+  const code = currency?.trim().toUpperCase();
+  if (code === "USC" || (!code && divisor === 100)) return uscToUsd(rawAmount);
+  if (code !== "USD") return null;
+  return Math.round(rawAmount * 100) / 100;
 }
 
 /**
@@ -95,7 +95,7 @@ export function accountAmountToUsd(
  */
 export function formatUscWithUsd(rawUsc: number | null | undefined, signed = false, privacyMasked = false): string {
   if (privacyMasked) return "¢•••• ($••••)";
-  if (rawUsc === null || rawUsc === undefined || !Number.isFinite(rawUsc)) return "¢0 ($0.00)";
+  if (rawUsc === null || rawUsc === undefined || !Number.isFinite(rawUsc)) return "—";
   const normalized = Math.abs(rawUsc) < 0.005 ? 0 : rawUsc;
   const sign = normalized < 0 ? "-" : signed && normalized > 0 ? "+" : "";
   const absRaw = Math.abs(normalized);

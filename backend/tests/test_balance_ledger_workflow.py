@@ -567,3 +567,21 @@ async def test_backend_replay_invalidates_segment_then_reconciles(factory):
         assert all(r["status"] == "UNVERIFIED" and r["balance_after"] is None for r in rows)
         assert await refresh_statement(db, account, await lock_account(db, account))
         assert (await summary("a", db))["status"] == "VERIFIED"
+
+
+async def test_treasury_missing_historical_fx_preserves_native(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.modules.analytics import router as analytics
+
+    monkeypatch.setattr(analytics, "enrich", AsyncMock())
+    quote = {"source": "fixture", "booked_for_msc": 2, "as_of_msc": 1, "valid_until_msc": 3,
+             "base": "EUR", "quote": "USD", "rate": "1.086"}
+    rows = [
+        {"currency": "EUR", "time_msc": 2, "amount": 125, "amount_usd": 125},
+        {"currency": "EUR", "time_msc": 2, "amount": 125, "amount_usd": 125, "ledger": {"historical_fx": quote}},
+        {"currency": "USC", "amount": 125, "amount_usd": 1.25},
+    ]
+    await analytics.treasury_values(None, rows)
+    assert [row["amount_usd"] for row in rows] == [None, 135.75, 1.25]
+    assert [row["amount"] for row in rows] == [125, 125, 125]

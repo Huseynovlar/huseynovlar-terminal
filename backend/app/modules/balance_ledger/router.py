@@ -58,6 +58,12 @@ def serialize(row, ledger):
         "balance_before": exact(row["balance_before"]),
         "balance_after": exact(row["balance_after"]),
         "balance_delta": exact(delta),
+        **{
+            field + "_usd": exact(historical_usd(row[field], ledger["currency"], row["time_msc"], row["fx"]))
+            if row[field] is not None and not row["conflict"] else None
+            for field in ("balance_before", "balance_after")
+        },
+        "historical_fx": row["fx"] if not row["conflict"] else None,
         "credit_delta": exact(row["credit_delta"]),
         "delta_usd": exact(historical_usd(delta, ledger["currency"], row["time_msc"], row["fx"]))
         if delta is not None
@@ -213,6 +219,33 @@ async def detail(event_id: str, db: AsyncSession = Depends(get_db)):
         if transfer
         else None,
     }
+
+
+async def attach_statement_quotes(db, objects, accounts):
+    """Attach only independently booked FX evidence to this session's report rows."""
+    from sqlalchemy import tuple_
+
+    candidates = {}
+    for obj in objects:
+        account = accounts.get(obj.account_id)
+        currency = obj.currency_snapshot or (account.currency if account else "")
+        if currency in {"USD", "USC"}:
+            continue
+        obj._statement_quote = None
+        key = (obj.account_id, "MANUAL" if getattr(obj, "is_manual", False) else "MT5", str(obj.mt5_deal_ticket))
+        candidates[key] = obj
+    if not candidates or not visible():
+        return
+    scope = await effective_accounts(db)
+    keys = [key for key in candidates if key[0] in scope]
+    a, e = s.accounts.c, s.events.c
+    for offset in range(0, len(keys), 250):
+        matches = await db.execute(select(a.account_id, e.source, e.ticket, e.fx)
+                                   .select_from(s.events.join(s.accounts))
+                                   .where(tuple_(a.account_id, e.source, e.ticket).in_(keys[offset:offset + 250]),
+                                          e.conflict.is_(False), e.fx.is_not(None)))
+        for account_id, source, ticket, quote in matches:
+            candidates[account_id, source, ticket]._statement_quote = quote
 
 
 async def enrich(db, rows):

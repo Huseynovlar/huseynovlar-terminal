@@ -17,7 +17,7 @@ from app.core.config import Settings, get_settings
 from app.core.database import get_db, get_session_factory
 from app.core.deps import get_current_user
 from app.core.market_ws_hub import market_ws_hub
-from app.core.money import account_amount_to_usd, sum_accounts_usd
+from app.core.money import sum_accounts_usd
 from app.core.mt5_zones_store import get_zone_series
 from app.core.robot_status import effective_robot_status
 from app.core.security import decode_token
@@ -38,6 +38,8 @@ from app.db.models import (
     User,
     UserSession,
 )
+from app.modules.balance_ledger.domain import report_usd
+from app.modules.balance_ledger.router import attach_statement_quotes
 
 router = APIRouter(tags=["charts"])
 
@@ -747,6 +749,14 @@ async def get_mtf_confluence(
     return {"symbol": canon, "overall": overall, "timeframes": results}
 
 
+def _chart_deal_value(deal, accounts):
+    account = accounts.get(deal.account_id)
+    currency = deal.currency_snapshot or (account.currency if account else "")
+    native = deal.profit + deal.commission + deal.swap + deal.fee
+    return {"currency": currency, "net_profit": native,
+            "net_profit_usd": report_usd(native, currency, deal.time_msc, getattr(deal, "_statement_quote", None))}
+
+
 @router.get("/charts/markers/{symbol}")
 async def get_chart_markers(
     symbol: str,
@@ -788,6 +798,8 @@ async def get_chart_markers(
         deals.sort(key=lambda d: (d.time_msc, d.mt5_deal_ticket))
 
     # Pair entry -> exit by (account_id, position_id)
+
+    await attach_statement_quotes(db, deals, acc_map)
     by_pos: dict[tuple[str, int], list[Deal]] = {}
     for d in deals:
         if d.position_id and d.position_id > 0:
@@ -800,26 +812,16 @@ async def get_chart_markers(
         entry_deals = ins if ins else [grp[0]]
         last_out = outs[-1] if outs else None
         acc = acc_map.get(entry_deals[0].account_id)
-        div = acc.currency_divisor if acc and acc.currency_divisor else 1.0
-        currency = (acc.currency or "USD").upper() if acc else "USD"
+        currency = entry_deals[0].currency_snapshot or (acc.currency if acc else "")
         total_pnl_raw = (
             sum(float(x.profit + x.commission + x.swap + x.fee) for x in outs)
             if outs
             else 0.0
         )
-        total_pnl_usd = (
-            round(
-                sum(
-                    float(x.net_profit_usd)
-                    if x.net_profit_usd != 0.0
-                    else account_amount_to_usd(x.profit + x.commission + x.swap + x.fee, currency, div)
-                    for x in outs
-                ),
-                2,
-            )
-            if outs
-            else 0.0
-        )
+        amounts = [report_usd(x.profit + x.commission + x.swap + x.fee,
+                              x.currency_snapshot or currency, x.time_msc, getattr(x, "_statement_quote", None))
+                   for x in outs]
+        total_pnl_usd = sum(amounts) if None not in amounts else None
         total_vol = sum(float(x.volume or 0.0) for x in entry_deals) or 1.0
         for idx, entry_deal in enumerate(entry_deals):
             side = "BUY" if entry_deal.deal_type == 0 else "SELL"
@@ -841,7 +843,7 @@ async def get_chart_markers(
                     "exit_time": (last_out.time_msc // 1000) if last_out else None,
                     "exit_time_msc": last_out.time_msc if last_out else None,
                     "exit_price": last_out.price if last_out else None,
-                    "pnl_usd": round(total_pnl_usd * share, 2),
+                    "pnl_usd": round(total_pnl_usd * share, 2) if total_pnl_usd is not None else None,
                     "pnl_raw": round(total_pnl_raw * share, 2),
                 }
             )
@@ -902,7 +904,7 @@ async def get_chart_markers(
              "side": "BUY" if d.deal_type == 0 else "SELL",
              "entry": "IN" if d.entry_type == 0 else "OUT",
              "volume": d.volume, "price": d.price, "time_msc": d.time_msc,
-             "net_profit_usd": d.net_profit_usd}
+             **_chart_deal_value(d, acc_map)}
             for d in deals
         ],
         "events": event_markers,
@@ -1233,6 +1235,7 @@ async def get_asset_chart_bundle(
     if magic_number is not None:
         deals_stmt = deals_stmt.where(Deal.magic_number == magic_number)
     deals = (await db.execute(deals_stmt)).scalars().all()
+    await attach_statement_quotes(db, deals, acc_map)
     closed_positions = {(d.account_id, d.position_id) for d in deals if d.entry_type in (1, 2) and d.position_id}
     if closed_positions:
         entries = (await db.execute(
@@ -1307,7 +1310,7 @@ async def get_asset_chart_bundle(
                 "entry": "IN" if d.entry_type == 0 else "OUT" if d.entry_type == 1 else "INOUT",
                 "volume": d.volume,
                 "price": d.price,
-                "net_profit_usd": d.net_profit_usd,
+                **_chart_deal_value(d, acc_map),
                 "commission": d.commission,
                 "swap": d.swap,
                 "time_sec": d.time_msc // 1000,
@@ -1371,25 +1374,9 @@ async def _authenticate_ws_and_portfolio(
     )
 
     now_utc = datetime.now(UTC)
-    today_start = int(now_utc.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
-    realized_today = 0.0
-    if live_acc_ids:
-        from sqlalchemy import func as sa_func
+    from app.modules.ingest.router import realized_trading_usd_today
 
-        realized_today = float(
-            (
-                await db.execute(
-                    select(sa_func.coalesce(sa_func.sum(Deal.net_profit_usd), 0)).where(
-                        Deal.account_id.in_(live_acc_ids),
-                        Deal.entry_type.in_([1, 2, 3]),
-                        Deal.deal_type.in_([0, 1]),
-                        Deal.time_msc >= today_start,
-                        Deal.time_msc < today_start + 86_400_000,
-                    )
-                )
-            ).scalar_one()
-            or 0.0
-        )
+    realized_today = await realized_trading_usd_today(db, live_acc_ids, now_utc)
     floating_usd = sum_accounts_usd(accounts, "last_floating_pnl")
 
     return {
@@ -1397,7 +1384,7 @@ async def _authenticate_ws_and_portfolio(
         "total_balance_usd": sum_accounts_usd(accounts, "last_balance"),
         "total_equity_usd": sum_accounts_usd(accounts, "last_equity"),
         "total_floating_pnl_usd": floating_usd,
-        "pnl_today_usd": round(realized_today + floating_usd, 2),
+        "pnl_today_usd": round(realized_today + floating_usd, 2) if realized_today is not None else None,
         "accounts_count": len(accounts),
         "open_positions_count": len(open_positions),
         "active_robots_count": sum(

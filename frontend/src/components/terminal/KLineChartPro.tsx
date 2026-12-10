@@ -1362,9 +1362,9 @@ export function KLineChartPro({
         const matchedEntry = entries.get(`${d.account_id}:${d.position_id}`)?.[0];
         const entryPx = matchedEntry?.price ?? d.price;
         const exitPx = d.entry === "OUT" ? d.price : null;
-        const pnlVal = Number(d.net_profit_usd ?? 0);
+        const pnlVal = d.net_profit_usd;
         const pnlSign = pnlVal >= 0 ? "+" : "-";
-        const pnlStr = `${pnlSign}$${Math.abs(pnlVal).toFixed(2)}`;
+        const pnlStr = pnlVal == null ? "—" : `${pnlSign}$${Math.abs(pnlVal).toFixed(2)}`;
         const volStr = typeof d.volume === "number" ? `${d.volume.toFixed(2)}L` : "";
         const timeStr = new Date(ms).toISOString().replace("T", " ").slice(0, 19) + " UTC";
         const description = [
@@ -1414,12 +1414,12 @@ export function KLineChartPro({
       const exitPx = Number(focusedTrade.exit_price || entryPx);
       const sideUpper = String(focusedTrade.side || "").toUpperCase();
       const isBuy = sideUpper === "BUY" || sideUpper === "LONG";
-      const netPnl = Number(focusedTrade.net_pnl_usd || 0);
+      const netPnl = focusedTrade.net_pnl_usd;
       const isProfit = netPnl >= 0;
       const isCent = (focusedTrade.currency || "").toUpperCase() === "USC";
       const pnlSign = netPnl >= 0 ? "+" : "-";
       const pnlUsdStr = `${pnlSign}$${Math.abs(netPnl).toFixed(2)}`;
-      const pnlLabel = isCent
+      const pnlLabel = netPnl == null ? "—" : isCent
         ? `${pnlUsdStr} · ${pnlSign}${Math.abs(netPnl * 100).toFixed(0)} USC`
         : pnlUsdStr;
 
