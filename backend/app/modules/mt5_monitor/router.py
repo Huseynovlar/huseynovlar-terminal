@@ -70,7 +70,7 @@ class Password(BaseModel):
 class Registration(Password):
     login: str = Field(pattern=r"^[1-9][0-9]{0,19}$")
     server: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
-    name: str = Field(min_length=1, max_length=120)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 def servers(settings):
@@ -79,6 +79,7 @@ def servers(settings):
             s.strip()
             for s in settings.mt5_monitor_servers.split(",")
             if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", s.strip())
+            and (not settings.mt5_monitor_companies or settings.mt5_monitor_companies.get(s.strip()))
         }
     )
 
@@ -177,15 +178,26 @@ catalog_router = APIRouter(tags=["monitoring"])
 
 @catalog_router.get("/accounts/monitoring/catalog")
 async def catalog(_=Depends(get_current_user), settings=Depends(get_settings)):
-    return {"broker": "EXNESS", "platform": "MT5", "servers": servers(settings) if settings.mt5_monitor_enabled else []}
+    available = servers(settings) if settings.mt5_monitor_enabled else []
+    companies = {s: settings.mt5_monitor_companies.get(s, "Exness") for s in available}
+    brokers = sorted(set(companies.values()))
+    legacy_broker = "EXNESS" if not settings.mt5_monitor_companies else brokers[0] if len(brokers) == 1 else None
+    return {"broker": legacy_broker, "platform": "MT5", "servers": available, "companies": companies}
 
 
 def describe_connection(row):
     result = dict(row)
-    if result["actual"] == "LIVE":
+    if result["actual"] in {"LIVE", "SYNCING_HISTORY"}:
         age = datetime.now(UTC).timestamp() * 1000 - (result["captured_at_ms"] or 0)
         if not 0 <= age <= 30000:
             result["actual"] = "STALE"
+    result["access_status"] = (
+        "INVESTOR_VERIFIED"
+        if result["actual"] in {"LIVE", "SYNCING_HISTORY"} and result.get("captured_at_ms") is not None
+        else result["actual"]
+        if result["actual"] in {"MASTER", "INVESTOR_ACCESS_UNVERIFIED", "AUTH_FAILED"}
+        else None
+    )
     return result
 
 
@@ -205,6 +217,8 @@ async def register(
 ):
     body = await secret_body(request, Registration)
     body.server = settings.mt5_monitor_server_aliases.get(body.server, body.server)
+    if body.name is None:
+        body.name = f"MT5 {body.login}"
     if body.server not in servers(settings) or int(body.login) >= 2**64 or not body.name.strip():
         raise HTTPException(422, "Invalid account identity")
     key = vault_key(settings)
@@ -248,14 +262,14 @@ async def financial_snapshot(_=Depends(get_current_user), db=Depends(get_db)):
 
 
 @router.get("/{connection_id}/status")
-async def status(connection_id: UUID, _=Depends(get_current_user), db=Depends(get_db)):
+async def status(connection_id: UUID, _=Depends(get_current_user), db=Depends(get_db), settings=Depends(get_settings)):
     query = status_query().add_columns(connections.c.snapshot).where(connections.c.id == str(connection_id))
     row = (await db.execute(query)).mappings().one_or_none()
     if not row:
         raise HTTPException(404)
     result = describe_connection(row)
     result.pop("snapshot")
-    adapter = Mt5MonitoringAdapter(row)
+    adapter = Mt5MonitoringAdapter(row, settings.mt5_monitor_companies.get(row["server"], "EXNESS"))
     verification = await adapter.test_connection(account_id=row["account_id"])
     result.update(capabilities=verification.details, investor_session_current=verification.ok)
     if row["snapshot"] is not None and row["account_id"]:
@@ -336,7 +350,8 @@ async def operate(
     elif action == "resync" and row["actual"] != "LIVE":
         raise HTTPException(409, "Active verified session required")
     elif action != "start" or row["desired"] != "RUNNING":
-        changes.update(desired="RUNNING", actual="BACKFILLING" if action == "resync" else "PROVISIONING")
+        phases = {"resync": "BACKFILLING", "reconnect": "RECONNECTING"}
+        changes.update(desired="RUNNING", actual=phases.get(action, "PROVISIONING"))
     if action == "resync":
         changes.update(history_from=None, history_until=None, history_paused=False, history_error=None)
     if changes:

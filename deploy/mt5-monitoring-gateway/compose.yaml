@@ -34,6 +34,7 @@ services:
     profiles: [demo]
     networks: [demo-a]
     volumes:
+      - ${MONITOR_BROKER_REGISTRY:?Set reviewed catalog directory}:/run/monitor-brokers:ro
       - ${MONITOR_DEMO_A_STATE:?Set unique quota-backed slot A directory}:/state
       - ${MONITOR_DEMO_A_ASSIGNMENT:?Set private slot A assignment directory}:/run/monitor-assignment:ro
   collector-b:
@@ -41,6 +42,7 @@ services:
     profiles: [demo]
     networks: [demo-b]
     volumes:
+      - ${MONITOR_BROKER_REGISTRY:?Set reviewed catalog directory}:/run/monitor-brokers:ro
       - ${MONITOR_DEMO_B_STATE:?Set unique quota-backed slot B directory}:/state
       - ${MONITOR_DEMO_B_ASSIGNMENT:?Set private slot B assignment directory}:/run/monitor-assignment:ro
 

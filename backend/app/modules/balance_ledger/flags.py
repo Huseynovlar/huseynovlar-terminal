@@ -24,7 +24,7 @@ def visible(account_id: str | None = None) -> bool:
 
 async def effective_accounts(db):
     """Extend the installation list only for a registered account created without a Bridge credential."""
-    from sqlalchemy import select
+    from sqlalchemy import case, select
 
     from app.db.models import TradingAccount
     from app.modules.mt5_monitor.schema_v1 import connections
@@ -32,6 +32,9 @@ async def effective_accounts(db):
     scope = allowed_accounts()
     settings = get_settings()
     if settings.mt5_monitor_enabled and settings.balance_ledger_enabled:
+        profiles = settings.mt5_monitor_profile_by_server
+        profile = (case(profiles, value=connections.c.server, else_=settings.mt5_monitor_profile_id)
+                   if profiles else settings.mt5_monitor_profile_id)
         ids = await db.scalars(
             select(TradingAccount.id)
             .join(connections, connections.c.account_id == TradingAccount.id)
@@ -39,7 +42,7 @@ async def effective_accounts(db):
                 TradingAccount.api_key_prefix == "monitor-only",
                 TradingAccount.mt5_login == connections.c.login,
                 TradingAccount.mt5_server == connections.c.server,
-                TradingAccount.profile_id == settings.mt5_monitor_profile_id,
+                TradingAccount.profile_id == profile,
                 TradingAccount.platform == "MT5",
             )
         )

@@ -1,6 +1,7 @@
 """Windows-side, single-session capture. The private Linux supervisor owns transport."""
 
 import json
+import subprocess
 import sys
 import time
 from datetime import UTC, datetime
@@ -24,14 +25,20 @@ def check_identity(mt5, expected):
     terminal = mt5.terminal_info()
     if account is None or terminal is None or terminal.connected is not True:
         raise ValueError("DISCONNECTED")
-    if account.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
-        raise ValueError("DEMO_REQUIRED")
     if (account.login, account.server, account.company) != expected:
         raise ValueError("IDENTITY_MISMATCH")
     if any(Path(path).resolve() != TERMINAL.parent.resolve() for path in (terminal.path, terminal.data_path)):
         raise ValueError("PROFILE_MISMATCH")
+    if account.trade_allowed is True:
+        raise ValueError("MASTER")
     if account.trade_allowed is not False:
         raise ValueError("INVESTOR_ACCESS_UNVERIFIED")
+    if (
+        terminal.trade_allowed is not False
+        or terminal.tradeapi_disabled is not True
+        or terminal.dlls_allowed is not False
+    ):
+        raise ValueError("TERMINAL_BOOTSTRAP_FAILED")
     return account
 
 
@@ -80,10 +87,27 @@ def capture_history(mt5, window):
     }
 
 
-def authenticate(mt5, request):
+def authenticate(mt5, request, progress=None):
     expected = (int(request["login"]), request["server"], request["company"])
     journal = TERMINAL.parent / "logs" / (datetime.now().strftime("%Y%m%d") + ".log")
     offset = journal.stat().st_size if journal.exists() else 0
+    if progress:
+        progress("CONNECTING_BROKER")
+        # The child inherits the private X display. Configuration contains policy only.
+        config = Path(__file__).with_name("monitor.ini")
+        launched = subprocess.Popen([str(TERMINAL), "/portable", "/config:" + str(config)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        from ctypes import WinDLL, wintypes
+
+        from first_run import dismiss_account_wizard
+
+        wait_idle = WinDLL("user32").WaitForInputIdle
+        wait_idle.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        wait_idle.restype = wintypes.DWORD
+        if wait_idle(int(launched._handle), 10000) != 0 or launched.poll() is not None:
+            raise ValueError("TERMINAL_BOOTSTRAP_FAILED")
+        dismiss_account_wizard(launched)
+        progress("AUTHENTICATING")
     if not mt5.initialize(
         str(TERMINAL),
         login=expected[0],
@@ -92,8 +116,17 @@ def authenticate(mt5, request):
         portable=True,
         timeout=30000,
     ):
-        raise ValueError("AUTH_FAILED")
+        code = mt5.last_error()[0]
+        if code == -6:
+            raise ValueError("AUTH_FAILED")
+        if code in {-10000, -10001, -10002, -10003, -10005}:
+            raise ValueError("IPC_HANDSHAKE_FAILED")
+        raise ValueError("TERMINAL_CONNECT_FAILED")
+    if progress:
+        progress("INITIALIZING_IPC")
     check_identity(mt5, expected)
+    if progress:
+        progress("VERIFYING_INVESTOR_ACCESS")
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         if journal.exists():
@@ -102,7 +135,9 @@ def authenticate(mt5, request):
                 tail = stream.read(131073)
             if len(tail) > 131072:
                 raise ValueError("INVESTOR_ACCESS_UNVERIFIED")
-            lines = tail.decode("utf-16-le", errors="strict").splitlines()
+            # A buffered write can end between UTF-16 units or within an unfinished record.
+            complete = tail.rfind(b"\n\x00")
+            lines = tail[:complete + 2].decode("utf-16-le").splitlines() if complete >= 0 else []
             if investor_marker(lines, expected[0]):
                 break
         time.sleep(0.25)
@@ -163,8 +198,13 @@ def main():
         if len(data) > 4096 or not data.endswith(b"\n"):
             return 2
         request = json.loads(data)
-        expected = authenticate(mt5, request)
+        expected = authenticate(
+            mt5, request, lambda state: print(json.dumps({"type": "progress", "state": state}), flush=True)
+        )
+        print('{"type":"authenticated"}', flush=True)
         challenge = request["challenge"]
+        if challenge is None:
+            return 0
         while line := sys.stdin.buffer.readline(4097):
             if len(line) > 4096 or not line.endswith(b"\n"):
                 return 2
@@ -185,7 +225,17 @@ def main():
         return 0
     except ValueError as exc:
         code = str(exc)
-        if code not in {"AUTH_FAILED", "IDENTITY_MISMATCH", "DISCONNECTED", "INVESTOR_ACCESS_UNVERIFIED"}:
+        if code not in {
+            "AUTH_FAILED",
+            "IDENTITY_MISMATCH",
+            "DISCONNECTED",
+            "INVESTOR_ACCESS_UNVERIFIED",
+            "MASTER",
+            "IPC_HANDSHAKE_FAILED",
+            "TERMINAL_CONNECT_FAILED",
+            "BROKER_DISCOVERY_FAILED",
+            "TERMINAL_BOOTSTRAP_FAILED",
+        }:
             code = "CAPTURE_REJECTED"
         print(json.dumps({"type": "error", "code": code}), flush=True)
         return 2

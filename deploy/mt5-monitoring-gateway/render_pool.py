@@ -32,6 +32,10 @@ def render(template: dict, count: int, state_root: Path, network_prefix: str) ->
         service["volumes"] = [
             {"type": "bind", "source": str(state_root / name), "target": "/state", "bind": {"create_host_path": False}}
         ]
+        service["volumes"].append({
+            "type": "bind", "source": "${MONITOR_BROKER_REGISTRY:?Set reviewed catalog directory}",
+            "target": "/run/monitor-brokers", "read_only": True, "bind": {"create_host_path": False},
+        })
         service["volumes"].append(
             {
                 "type": "bind",

@@ -1,6 +1,23 @@
 import type { I18nSchema } from "./ru";
 
 export const az: { [K in keyof I18nSchema]: { [P in keyof I18nSchema[K]]: string } } = {
+  monitorBootstrap: {
+    broker: "Broker",
+    server: "MT5 serveri",
+    newAccount: "Yeni MT5 hesabı",
+    DISCOVERING_BROKER: "Broker kataloqu yoxlanılır",
+    PREPARING_TERMINAL: "Terminal hazırlanır",
+    CONNECTING_BROKER: "Brokerə qoşulur",
+    INITIALIZING_IPC: "MT5 IPC bağlantısı qurulur",
+    VERIFYING_INVESTOR_ACCESS: "İnvestor girişi yoxlanılır",
+    MASTER: "Ticarət parolu daxil edilib. İnvestor parolunu daxil edin",
+    IPC_HANDSHAKE_FAILED: "MT5 IPC bağlantısı alınmadı",
+    TERMINAL_CONNECT_FAILED: "MT5 bağlantısı alınmadı",
+    BROKER_DISCOVERY_FAILED: "Broker kataloqu əlçatan deyil və ya etibarsızdır",
+    TERMINAL_BOOTSTRAP_FAILED: "Terminal parametrləri təsdiqlənmədi",
+    RECONNECTING: "Yenidən qoşulur",
+    SYNCING_HISTORY: "Tarixçə sinxronlaşdırılır",
+  },
   common: {
     loading: "Yüklənir...",
     saving: "Yadda saxlanılır...",

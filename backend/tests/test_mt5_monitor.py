@@ -564,6 +564,7 @@ def test_runtime_verifier_rejects_stale_journal_and_reconnect(tmp_path, monkeypa
         handler.process(message)
     with journal.open("ab") as file:
         file.write(lines)
+    assert handler.process({**base, "scope": "verify-access", "challenge": nonce}) == "INVESTOR_VERIFIED"
     token = handler.process(message)
     assert jwt.decode(token, private.public_key(), algorithms=["EdDSA"], audience="mt5-monitor-worker")["sub"] == worker
     with pytest.raises(ValueError):
@@ -657,7 +658,8 @@ def test_history_failure_after_snapshot_never_emits_completed_interval(tmp_path,
         initialize=initialize,
         account_info=lambda: account,
         ACCOUNT_TRADE_MODE_DEMO=0,
-        terminal_info=lambda: SimpleNamespace(connected=True, path=tmp_path, data_path=tmp_path),
+        terminal_info=lambda: SimpleNamespace(connected=True, path=tmp_path, data_path=tmp_path,
+                                              trade_allowed=False, tradeapi_disabled=True, dlls_allowed=False),
         orders_get=lambda: [],
         positions_get=lambda: [],
         history_deals_get=unavailable,
@@ -843,14 +845,18 @@ async def test_supervisor_capture_and_history_faults(tmp_path, monkeypatch, fail
     monkeypatch.setenv("MONITOR_BACKEND_ORIGIN", "https://test.invalid")
     monkeypatch.setenv("WINEPREFIX", str(tmp_path))
     monkeypatch.setenv("MT5_MONITOR_INSTALLATION", "fixture")
-    monkeypatch.setattr(session.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(session.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0))
     monkeypatch.setattr(session, "credential", lambda *args: "fixture")
+    monkeypatch.setattr(session, "prepare_terminal", lambda *args, **kw: None)
+    monkeypatch.setattr(session, "report_progress", lambda *args: None)
     # Exercise actual Unix socket connect failure in the first case.
     if failure != "socket":
 
         def verifier(fields):
             if fields["scope"] == "begin":
                 return "a" * 64
+            if fields["scope"] == "verify-access":
+                return "INVESTOR_VERIFIED"
             if fields["scope"] == "investor-history" and failure == "history-permit":
                 raise session.VerificationDenied
             return "test-proof"
@@ -875,8 +881,13 @@ async def test_supervisor_capture_and_history_faults(tmp_path, monkeypatch, fail
     waiting = asyncio.Event()
     done = asyncio.Event()
 
+    phases = iter(["CONNECTING_BROKER", "AUTHENTICATING", "INITIALIZING_IPC", "VERIFYING_INVESTOR_ACCESS"])
+
     async def frame(_):
         command = commands[-1]
+        if "type" not in command:
+            phase = next(phases, None)
+            return {"type": "progress", "state": phase} if phase else {"type": "authenticated"}
         if command["type"] == "snapshot":
             return dict(type="account.state", equity=str(100 + len(captures)),
                         captured_at_ms=stamp + len(captures) + 1, challenge="a" * 64)

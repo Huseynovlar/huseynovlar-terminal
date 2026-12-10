@@ -292,7 +292,8 @@ async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
     )
     key = Ed25519PrivateKey.generate()
     settings = SimpleNamespace(
-        mt5_monitor_profile_id="profile", mt5_monitor_verifier_key=key.public_key(), mt5_monitor_installation="fixture"
+        mt5_monitor_profile_id="profile", mt5_monitor_profile_by_server={},
+        mt5_monitor_verifier_key=key.public_key(), mt5_monitor_installation="fixture"
     )
     wire = batch.model_dump(mode="json")
     page = {k: wire[k] for k in ("events", "orders", "window_start", "window_end", "complete")}

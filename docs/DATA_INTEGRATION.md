@@ -111,3 +111,5 @@ The financial investor-live lane supports session.renew with a fresh per-capture
 Stage 7 history WSS uses a signed page manifest and a separate short-lived transport permit. See [gateway history delivery](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md#history-delivery).
 
 Migration 0015 allows a historical deal or balance operation to retain native currency and amount with a null USD equivalent. Historical reports accept USD, USC divided by 100, or a matching dated ledger quote. Dependent USD totals propagate missing valuations. Journal round trips expose native_net_by_currency. CSV and XLSX keep native amounts and leave unvalued USD cells empty.
+
+Gateway connection progress uses POST /api/v1/internal/mt5-monitor/progress with an assignment-signed progress scope and ordered transitions. Catalog responses include server-to-company mappings. Status responses include access_status and the initial SYNCING_HISTORY phase. Fresh snapshots and durable history use the existing financial permits.

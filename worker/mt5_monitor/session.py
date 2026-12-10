@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.request import Request, build_opener
 
 import jwt
+from bootstrap import prepare_terminal
 from manager import NoRedirect
 from supervisor import ASSIGNMENT, desired
 
@@ -95,6 +96,19 @@ async def run_lanes(live, history):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def report_progress(origin, identity, state):
+    current = json.loads(ASSIGNMENT.read_text())
+    if desired() != identity or (current["connection_id"], current["epoch"]) != identity:
+        raise VerificationDenied
+    request = Request(
+        origin.rstrip("/") + "/api/v1/internal/mt5-monitor/progress",
+        data=json.dumps({"state": state}).encode(),
+        headers={"Authorization": "Bearer " + current["progress_permit"], "Content-Type": "application/json"},
+    )
+    with build_opener(NoRedirect()).open(request, timeout=5):
+        pass
+
+
 async def supervise(assignment, identity):
     from attestation import capture_digest, history_manifest, verify_capture
     from spool import Spool
@@ -108,14 +122,23 @@ async def supervise(assignment, identity):
     base = {"connection_id": identity[0], "epoch": identity[1]}
     # Only reset this private prefix when establishing a new authenticated session.
     for action, timeout in [("-k", 10), ("-w", 15)]:
-        await asyncio.to_thread(
-            subprocess.run, ["wineserver", action], check=True, timeout=timeout, capture_output=True
+        result = await asyncio.to_thread(
+            subprocess.run, ["wineserver", action], check=False, timeout=timeout, capture_output=True
         )
+        # Wine can return 1 when the new prefix has no server to terminate.
+        if result.returncode != 0 and (action != "-k" or result.returncode != 1):
+            raise ValueError("TERMINAL_BOOTSTRAP_FAILED")
     packet = {key: assignment[key] for key in ("login", "server", "company")}
     packet["investor_password"] = await asyncio.to_thread(credential, origin, assignment)
-    challenge = await asyncio.to_thread(verifier_request, dict(base, scope="begin"))
-    if len(challenge) != 64:
-        raise VerificationDenied
+    await asyncio.to_thread(prepare_terminal, assignment, Path(os.environ["WINEPREFIX"]) / "drive_c/monitor-terminal",
+                            on_prepare=lambda: report_progress(origin, identity, "PREPARING_TERMINAL"))
+    try:
+        challenge = await asyncio.to_thread(verifier_request, dict(base, scope="begin"))
+        if len(challenge) != 64:
+            raise VerificationDenied
+    except VerificationDenied:
+        # Diagnostic login may identify a master/invalid password without opening financial lanes.
+        challenge = None
     packet["challenge"] = challenge
     if desired() != identity:
         return 1
@@ -282,6 +305,21 @@ async def supervise(assignment, identity):
         child.stdin.write(json.dumps(packet).encode() + b"\n")
         packet.clear()
         await child.stdin.drain()
+        for stage in ("CONNECTING_BROKER", "AUTHENTICATING", "INITIALIZING_IPC", "VERIFYING_INVESTOR_ACCESS"):
+            frame = await read_frame(child)
+            if frame.get("type") == "error":
+                raise ValueError(frame.get("code"))
+            if frame != {"type": "progress", "state": stage}:
+                raise VerificationDenied
+            await asyncio.to_thread(report_progress, origin, identity, stage)
+        ready_frame = await read_frame(child)
+        if ready_frame.get("type") == "error":
+            raise ValueError(ready_frame.get("code"))
+        if ready_frame != {"type": "authenticated"} or challenge is None:
+            raise VerificationDenied
+        verdict = await asyncio.to_thread(verifier_request, dict(base, scope="verify-access", challenge=challenge))
+        if verdict != "INVESTOR_VERIFIED":
+            raise VerificationDenied
         await run_lanes(live, history)
     finally:
         await close_capture(child)
@@ -301,7 +339,14 @@ def report_diagnostic(identity, state):
     with build_opener(NoRedirect()).open(diagnostic, timeout=5) as response:
         if response.status != 204:
             return 1
-    if state in {"DISCONNECTED", "SPOOL_FULL", "HISTORY_UNAVAILABLE", "ERROR"}:
+    if state in {
+        "DISCONNECTED",
+        "IPC_HANDSHAKE_FAILED",
+        "TERMINAL_CONNECT_FAILED",
+        "SPOOL_FULL",
+        "HISTORY_UNAVAILABLE",
+        "ERROR",
+    }:
         return 1
     while desired() == identity:
         time.sleep(1)
@@ -321,7 +366,18 @@ def main():
         return report_diagnostic(
             identity,
             state
-            if state in {"AUTH_FAILED", "IDENTITY_MISMATCH", "DISCONNECTED", "INVESTOR_ACCESS_UNVERIFIED"}
+            if state
+            in {
+                "AUTH_FAILED",
+                "IDENTITY_MISMATCH",
+                "DISCONNECTED",
+                "INVESTOR_ACCESS_UNVERIFIED",
+                "MASTER",
+                "IPC_HANDSHAKE_FAILED",
+                "TERMINAL_CONNECT_FAILED",
+                "BROKER_DISCOVERY_FAILED",
+                "TERMINAL_BOOTSTRAP_FAILED",
+            }
             else "ERROR",
         )
 

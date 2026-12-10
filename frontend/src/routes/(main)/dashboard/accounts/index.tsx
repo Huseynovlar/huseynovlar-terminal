@@ -480,12 +480,18 @@ function AccountsAndBrokersPage() {
   };
 
   const [monitorMode, setMonitorMode] = useState<"bridge" | "monitor">("bridge");
+  const [monitorCompanies, setMonitorCompanies] = useState<Record<string, string>>({});
   const [monitorServers, setMonitorServers] = useState<string[]>([]);
   useEffect(() => {
     if (!accountModalOpen || editingAccount) return;
     const controller = new AbortController();
-    void apiRequest<{ servers: string[] }>("/accounts/monitoring/catalog", { signal: controller.signal, cache: "no-store" })
-      .then(({ servers }) => { if (!controller.signal.aborted) setMonitorServers(servers); })
+    void apiRequest<{ servers: string[]; companies?: Record<string, string> }>("/accounts/monitoring/catalog", { signal: controller.signal, cache: "no-store" })
+      .then(({ servers, companies }) => {
+        if (!controller.signal.aborted) {
+          setMonitorCompanies(companies ?? {});
+          setMonitorServers(servers);
+        }
+      })
       .catch(() => {});
     return () => controller.abort();
   }, [accountModalOpen, editingAccount]);
@@ -1531,7 +1537,7 @@ function AccountsAndBrokersPage() {
             items={[{ id: "bridge", label: "Trading Bridge" }, { id: "monitor", label: "Exness · Только чтение" }]} />
         )}
         {accountModalOpen && !editingAccount && monitorMode === "monitor" ? (
-          <MonitorConnections servers={monitorServers} />
+          <MonitorConnections servers={monitorServers} companies={monitorCompanies} />
         ) : <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Брокер</label>

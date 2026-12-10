@@ -15,8 +15,8 @@ ASSIGNMENT = Path("/run/monitor-assignment/desired.json")
 def desired(path=ASSIGNMENT):
     try:
         with path.open("rb") as handle:
-            content = handle.read(4097)
-        if len(content) > 4096:
+            content = handle.read(8193)
+        if len(content) > 8192:
             return None
         data = json.loads(content)
         if not time.time() < data.get("expires_at", 0) <= time.time() + 60:
@@ -51,7 +51,7 @@ def main():
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
     process = active = None
-    retry_at = started_at = 0.0
+    retry_at = 0.0
     failures = 0
     try:
         while not stop:
@@ -61,10 +61,10 @@ def main():
                 process, active, failures, retry_at = None, target, 0, 0
             now = time.monotonic()
             if process and process.poll() is not None:
-                failures = 0 if process.returncode == 0 else (1 if now - started_at > 60 else min(8, failures + 1))
+                failures = 0 if process.returncode == 0 else failures + 1
                 retry_at = now + random.uniform(1, min(120, 2**failures))
                 process = None
-            if active and process is None and now >= retry_at:
+            if active and process is None and failures < 5 and now >= retry_at:
                 # Slot storage stays bound to one account even after stop/restart.
                 binding = Path("/state/checkpoints/connection")
                 try:
@@ -76,7 +76,6 @@ def main():
                     pass
                 if binding.read_text() == active[0]:
                     process = subprocess.Popen(["python3", "/opt/monitor/session.py"], start_new_session=True)
-                    started_at = now
             time.sleep(1)
     finally:
         terminate(process)

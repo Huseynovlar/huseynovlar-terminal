@@ -8,7 +8,8 @@ from app.modules.brokers.base import BrokerApiAdapter, BrokerConnectionResult
 class Mt5MonitoringAdapter(BrokerApiAdapter):
     broker_name = "EXNESS"
 
-    def __init__(self, connection):
+    def __init__(self, connection, company="EXNESS"):
+        self.broker_name = company
         self.connection = connection
 
     async def test_connection(self, *, account_id=None, scope="monitoring"):
@@ -18,7 +19,7 @@ class Mt5MonitoringAdapter(BrokerApiAdapter):
             scope == "monitoring"
             and account_id == row["account_id"]
             and account_id is not None
-            and row["actual"] == "LIVE"
+            and row["actual"] in {"LIVE", "SYNCING_HISTORY"}
             and row["desired"] == "RUNNING"
             and 0 <= age <= 30_000
         )

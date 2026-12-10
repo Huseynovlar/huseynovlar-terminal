@@ -49,6 +49,8 @@ class Handler(socketserver.StreamRequestHandler):
         ):
             raise ValueError("Assignment changed")
         policy = json.loads(Path("/run/secrets/runtime_approval").read_text())
+        if "servers" in policy:
+            policy = policy["servers"][row["server"]]
         if (
             policy["status"] != "ACCEPTED"
             or policy["valid_until"] <= now
@@ -76,16 +78,16 @@ class Handler(socketserver.StreamRequestHandler):
             return nonce
         nonce, started, cid, epoch, path, inode, offset, issued = self.server.pending
         scope = msg["scope"]
-        stamp = msg.get("captured_at_ms", started * 1000)
+        stamp = msg.get("captured_at_ms", now * 1000 if scope == "verify-access" else started * 1000)
         if (
-            scope not in {"investor-live", "investor-history", "investor-replay"}
+            scope not in {"verify-access", "investor-live", "investor-history", "investor-replay"}
             or type(stamp) is not int
             or not -999 <= now * 1000 - stamp <= 30000
             or stamp <= issued.get(scope, 0)
             or msg["challenge"] != nonce
             or (not issued and now - started > 60)
             or (cid, epoch, path) != (row["connection_id"], row["epoch"], journal)
-            or not re.fullmatch("[0-9a-f]{64}", msg["capture_digest"])
+            or (scope != "verify-access" and not re.fullmatch("[0-9a-f]{64}", msg["capture_digest"]))
         ):
             raise ValueError("Invalid session")
         with journal.open("rb") as handle:
@@ -100,6 +102,8 @@ class Handler(socketserver.StreamRequestHandler):
         # Pin a journal created by the first login as well as a pre-existing one.
         if inode is None:
             self.server.pending = (nonce, started, cid, epoch, path, stat.st_ino, offset, issued)
+        if scope == "verify-access":
+            return "INVESTOR_VERIFIED"
         return jwt.encode(
             {
                 "iss": os.environ["MT5_MONITOR_INSTALLATION"],

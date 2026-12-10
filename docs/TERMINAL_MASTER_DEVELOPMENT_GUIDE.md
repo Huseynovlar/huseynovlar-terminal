@@ -202,3 +202,5 @@ The [gateway implementation and acceptance record](MT5_MONITORING_AND_BROKER_ACC
 Stage 7 history WSS uses a signed page manifest and a separate short-lived transport permit. See [gateway history delivery](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md#history-delivery).
 
 Historical financial projections preserve native postings and require event-specific FX evidence for non-USD/USC currencies. See the [Stage 7 verification matrix](STAGE_7_COMPLETION_HANDOFF.md) and [demo acceptance checklist](STAGE_7_RUNTIME_ACCEPTANCE_CHECKLIST.md).
+
+The MT5 Gateway prepares a private portable terminal from a versioned broker catalog. Release evidence and the MAIN procedure are tracked in the [broker bootstrap runbook](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md).

@@ -49,10 +49,11 @@ def credential_assignment(row, directory):
         "history_paused": row.get("history_paused", False),
         "history_until": row.get("history_until"),
         "credential_permit": jwt.encode(claim, key, algorithm="EdDSA"),
+        "progress_permit": jwt.encode({**claim, "scope": "progress", "jti": str(uuid4())}, key, algorithm="EdDSA"),
         "diagnostic_permit": jwt.encode({**claim, "scope": "diagnostic", "jti": str(uuid4())}, key, algorithm="EdDSA"),
         "login": row["login"],
         "server": row["server"],
-        "company": companies[row["server"]],
+        "company": companies.get(row["server"], ""),
     }
 
 

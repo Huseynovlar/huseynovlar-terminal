@@ -97,3 +97,5 @@ Accounts & Brokers includes the Exness read-only connection form inside Add Acco
 ## Stage 7 monitoring
 
 Accounts & Brokers exposes Monitoring Only lifecycle and history coverage in the existing inspector. Account Details uses the same account ID for ledger status and orders.
+
+Accounts & Brokers groups enabled MT5 servers by broker and shows backend connection progress, investor rejection and history synchronization.

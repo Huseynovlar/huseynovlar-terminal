@@ -1,6 +1,23 @@
 import type { I18nSchema } from "./ru";
 
 export const en: { [K in keyof I18nSchema]: { [P in keyof I18nSchema[K]]: string } } = {
+  monitorBootstrap: {
+    broker: "Broker",
+    server: "MT5 server",
+    newAccount: "New MT5 account",
+    DISCOVERING_BROKER: "Checking broker catalog",
+    PREPARING_TERMINAL: "Preparing terminal",
+    CONNECTING_BROKER: "Connecting to broker",
+    INITIALIZING_IPC: "Establishing MT5 IPC",
+    VERIFYING_INVESTOR_ACCESS: "Verifying investor access",
+    MASTER: "Trading password supplied. Enter the investor password",
+    IPC_HANDSHAKE_FAILED: "MT5 IPC handshake failed",
+    TERMINAL_CONNECT_FAILED: "MT5 connection failed",
+    BROKER_DISCOVERY_FAILED: "Broker catalog unavailable or invalid",
+    TERMINAL_BOOTSTRAP_FAILED: "Terminal configuration rejected",
+    RECONNECTING: "Reconnecting",
+    SYNCING_HISTORY: "Synchronizing history",
+  },
   common: {
     loading: "Loading...",
     saving: "Saving...",

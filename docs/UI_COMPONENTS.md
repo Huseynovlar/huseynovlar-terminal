@@ -99,3 +99,5 @@ AccountBalanceLedger is reused in account details, Accounts & Brokers, Treasury 
 MonitorConnections shows captured history bounds and backpressure independently from LIVE freshness. LedgerSyncPanel displays delivered ranges and the latest financial reconciliation separately.
 
 Journal, Treasury, chart markers and financial KPI formatters display a dash for an unavailable historical USD amount. Journal round trips and treasury operations retain the native currency for inspection.
+
+MonitorConnections renders the catalog company selector and displays connection and history phases from the monitoring API. Bootstrap status labels are localized in Russian, English and Azerbaijani.

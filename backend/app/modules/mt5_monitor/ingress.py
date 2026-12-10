@@ -58,7 +58,9 @@ class Permit(BaseModel):
     epoch: int = Field(gt=0)
     iat: int
     exp: int
-    scope: Literal["credential", "investor-history", "investor-replay", "investor-live", "diagnostic", "capacity"]
+    scope: Literal[
+        "credential", "investor-history", "investor-replay", "investor-live", "diagnostic", "capacity", "progress"
+    ]
     capture_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     login: str
     server: str
@@ -68,7 +70,7 @@ class Permit(BaseModel):
 def authorize(headers, scheme, scope, settings):
     key = (
         settings.mt5_monitor_assignment_key
-        if scope in {"credential", "diagnostic", "capacity"}
+        if scope in {"credential", "diagnostic", "capacity", "progress"}
         else settings.mt5_monitor_verifier_key
     )
     if not settings.mt5_monitor_enabled or not key or scheme not in {"https", "wss"}:
@@ -128,7 +130,7 @@ async def claim(db, grant):
     if grant.scope != "credential":
         values["live_session" if grant.scope == "investor-live" else "stream_session"] = str(grant.jti)
     else:
-        values.update(actual="AUTHENTICATING", stream_session=None, live_session=None)
+        values.update(actual="DISCOVERING_BROKER", stream_session=None, live_session=None)
     await db.execute(update(connections).where(connections.c.id == row["id"]).values(**values))
     return row
 
@@ -168,11 +170,44 @@ async def waiting_for_capacity(request: Request, db=Depends(get_db), settings=De
     await db.commit()
 
 
+class BootstrapProgress(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    state: Literal["PREPARING_TERMINAL", "CONNECTING_BROKER", "AUTHENTICATING", "INITIALIZING_IPC",
+                   "VERIFYING_INVESTOR_ACCESS"]
+
+
+@router.post("/internal/mt5-monitor/progress", status_code=204)
+async def bootstrap_progress(
+    body: BootstrapProgress, request: Request, db=Depends(get_db), settings=Depends(get_settings)
+):
+    grant = authorize(request.headers, request.url.scheme, "progress", settings)
+    row = await locked(db, grant)
+    previous = {
+        "PREPARING_TERMINAL": "DISCOVERING_BROKER", "CONNECTING_BROKER": "PREPARING_TERMINAL",
+        "AUTHENTICATING": "CONNECTING_BROKER", "INITIALIZING_IPC": "AUTHENTICATING",
+        "VERIFYING_INVESTOR_ACCESS": "INITIALIZING_IPC",
+    }
+    if row["lease_owner"] != str(grant.sub) or row["actual"] != previous[body.state]:
+        raise HTTPException(409)
+    await db.execute(update(connections).where(connections.c.id == row["id"]).values(actual=body.state))
+    await db.commit()
+
+
 class Diagnostic(BaseModel):
     model_config = ConfigDict(extra="forbid")
     state: Literal[
-        "AUTH_FAILED", "INVESTOR_ACCESS_UNVERIFIED", "IDENTITY_MISMATCH", "DISCONNECTED", "ERROR", "SPOOL_FULL",
-        "HISTORY_UNAVAILABLE"
+        "AUTH_FAILED",
+        "INVESTOR_ACCESS_UNVERIFIED",
+        "IDENTITY_MISMATCH",
+        "DISCONNECTED",
+        "ERROR",
+        "SPOOL_FULL",
+        "HISTORY_UNAVAILABLE",
+        "MASTER",
+        "IPC_HANDSHAKE_FAILED",
+        "TERMINAL_CONNECT_FAILED",
+        "BROKER_DISCOVERY_FAILED",
+        "TERMINAL_BOOTSTRAP_FAILED",
     ]
 
 
@@ -262,9 +297,12 @@ async def accept_snapshot(db, grant, snapshot, settings):
     age = int(time.time() * 1000) - snapshot.captured_at_ms
     if not 0 <= age <= 30000 or snapshot.captured_at_ms <= (row["captured_at_ms"] or 0):
         raise HTTPException(409, "Stale account snapshot")
+    if settings.mt5_monitor_companies and settings.mt5_monitor_companies.get(row["server"]) != grant.company:
+        raise HTTPException(409, "Broker company mismatch")
+    profile_id = settings.mt5_monitor_profile_by_server.get(row["server"], settings.mt5_monitor_profile_id)
     profile = await db.scalar(
         select(ExnessProfile)
-        .where(ExnessProfile.id == settings.mt5_monitor_profile_id, ExnessProfile.is_archived.is_(False))
+        .where(ExnessProfile.id == profile_id, ExnessProfile.is_archived.is_(False))
         .with_for_update()
     )
     if profile is None:
@@ -366,7 +404,7 @@ async def accept_snapshot(db, grant, snapshot, settings):
             **({"source_override": primary, "pending_source": None, "source_epoch": row["source_epoch"] + 1}
                if promoting else {}),
             snapshot=snapshot.model_dump(mode="json"),
-            actual="LIVE",
+            actual="LIVE" if row["history_until"] is not None or row["history_paused"] else "SYNCING_HISTORY",
             captured_at_ms=snapshot.captured_at_ms,
         )
     )
@@ -608,7 +646,8 @@ async def accept_batch(db, grant, wire, settings):
         .where(
             TradingAccount.mt5_server == row["server"],
             TradingAccount.mt5_login == row["login"],
-            TradingAccount.profile_id == settings.mt5_monitor_profile_id,
+            TradingAccount.profile_id
+            == settings.mt5_monitor_profile_by_server.get(row["server"], settings.mt5_monitor_profile_id),
             TradingAccount.platform == "MT5",
         )
         .with_for_update()

@@ -7,6 +7,7 @@ import {
 } from "react";
 
 import { FormField, TerminalButton, TerminalInput } from "@/design-system";
+import { useI18n } from "@/framework/i18n";
 import { apiRequest } from "@/framework/api-client";
 
 interface Connection {
@@ -54,7 +55,12 @@ const actions = {
   disconnect: "Отключить",
 } as const;
 
-export function MonitorConnections({ servers }: { servers: string[] }) {
+export function MonitorConnections({ servers, companies }: { servers: string[]; companies: Record<string, string> }) {
+  const { t } = useI18n();
+  const labels: Record<string, string> = { ...statuses, ...t.monitorBootstrap };
+  const brokers = [...new Set(servers.map((server) => companies[server] ?? "Exness"))];
+  const [broker, setBroker] = useState("");
+  const activeBroker = brokers.includes(broker) ? broker : brokers[0];
   const [rows, setRows] = useState<Connection[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -130,7 +136,7 @@ export function MonitorConnections({ servers }: { servers: string[] }) {
               setError("");
             }}
           >
-            <option value="">Новый счёт Exness MT5</option>
+            <option value="">{t.monitorBootstrap.newAccount}</option>
             {rows.map((row) => (
               <option key={row.id} value={row.id}>
                 {row.name} · {row.login} · {row.server}
@@ -141,7 +147,7 @@ export function MonitorConnections({ servers }: { servers: string[] }) {
         {current ? (
           <>
             <p role="status">
-              {statuses[current.actual] ?? current.actual}
+              {labels[current.actual] ?? current.actual}
               {current.captured_at_ms && (
                 <time dateTime={new Date(current.captured_at_ms).toISOString()}>
                   {" · "}{new Date(current.captured_at_ms).toLocaleString()}
@@ -178,13 +184,11 @@ export function MonitorConnections({ servers }: { servers: string[] }) {
           </>
         ) : (
           <>
-            <FormField label="Название счёта" htmlFor="monitor-name">
-              <TerminalInput
-                id="monitor-name"
-                name="name"
-                maxLength={120}
-                required
-              />
+            <FormField label={t.monitorBootstrap.broker} htmlFor="monitor-broker">
+              <select id="monitor-broker" className={selectStyle} value={activeBroker}
+                onChange={(event) => setBroker(event.target.value)}>
+                {brokers.map((company) => <option key={company}>{company}</option>)}
+              </select>
             </FormField>
             <FormField label="Логин MT5" htmlFor="monitor-login">
               <TerminalInput
@@ -195,8 +199,9 @@ export function MonitorConnections({ servers }: { servers: string[] }) {
                 required
               />
             </FormField>
-            <FormField label="Сервер Exness" htmlFor="monitor-server">
+            <FormField label={t.monitorBootstrap.server} htmlFor="monitor-server">
               <select
+                key={activeBroker}
                 id="monitor-server"
                 name="server"
                 className={selectStyle}
@@ -206,7 +211,7 @@ export function MonitorConnections({ servers }: { servers: string[] }) {
                 <option value="" disabled>
                   Выберите сервер
                 </option>
-                {servers.map((server) => (
+                {servers.filter((server) => (companies[server] ?? "Exness") === activeBroker).map((server) => (
                   <option key={server}>{server}</option>
                 ))}
               </select>
@@ -217,7 +222,7 @@ export function MonitorConnections({ servers }: { servers: string[] }) {
           <FormField
             label="Пароль инвестора"
             htmlFor="monitor-password"
-            hint="Пароль доступа только для чтения из настроек счёта Exness."
+            hint="Пароль доступа только для чтения из настроек брокерского счёта."
           >
             <TerminalInput
               key={selected}
@@ -230,7 +235,7 @@ export function MonitorConnections({ servers }: { servers: string[] }) {
             />
           </FormField>
         )}
-        {(!selected || action === "rotate") && (
+        {selected && action === "rotate" && (
           <label>
             <input type="checkbox" required /> Подтверждаю, что пароль даёт доступ только для чтения
           </label>

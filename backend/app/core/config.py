@@ -179,6 +179,8 @@ class Settings(BaseSettings):
     mt5_monitor_verifier_key: str = Field(default="", alias="MT5_MONITOR_VERIFIER_PUBLIC_KEY")
     mt5_monitor_profile_id: str = Field(default="", alias="MT5_MONITOR_EXNESS_PROFILE_ID")
     mt5_monitor_server_aliases: dict[str, str] = Field(default_factory=dict, alias="MT5_MONITOR_SERVER_ALIASES")
+    mt5_monitor_companies: dict[str, str] = Field(default_factory=dict, alias="MONITOR_SERVER_COMPANIES")
+    mt5_monitor_profile_by_server: dict[str, str] = Field(default_factory=dict, alias="MT5_MONITOR_PROFILE_BY_SERVER")
     mt5_monitor_servers: str = Field(default="", alias="MT5_MONITOR_SERVERS")
     mt5_monitor_kek_file: str = Field(default="", alias="MT5_MONITOR_KEK_FILE")
     mt5_monitor_key_id: str = Field(default="", alias="MT5_MONITOR_KEY_ID")

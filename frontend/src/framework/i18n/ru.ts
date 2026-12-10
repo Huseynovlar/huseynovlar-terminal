@@ -1,4 +1,21 @@
 export const ru = {
+  monitorBootstrap: {
+    broker: "Брокер",
+    server: "Сервер MT5",
+    newAccount: "Новый счёт MT5",
+    DISCOVERING_BROKER: "Проверяется каталог брокера",
+    PREPARING_TERMINAL: "Готовится терминал",
+    CONNECTING_BROKER: "Подключение к брокеру",
+    INITIALIZING_IPC: "Устанавливается связь с MT5",
+    VERIFYING_INVESTOR_ACCESS: "Проверяются права инвестора",
+    MASTER: "Введён торговый пароль. Требуется пароль инвестора",
+    IPC_HANDSHAKE_FAILED: "MT5 не ответил по IPC",
+    TERMINAL_CONNECT_FAILED: "Не удалось подключиться к MT5",
+    BROKER_DISCOVERY_FAILED: "Каталог брокера недоступен или не прошёл проверку",
+    TERMINAL_BOOTSTRAP_FAILED: "Терминал не прошёл проверку настроек",
+    RECONNECTING: "Повторное подключение",
+    SYNCING_HISTORY: "Загружается история",
+  },
   common: {
     loading: "Идёт загрузка...",
     saving: "Сохранение...",
