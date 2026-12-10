@@ -12,6 +12,7 @@ from contextlib import ExitStack, suppress
 from pathlib import Path
 from urllib.request import Request, build_opener
 
+import jwt
 from manager import NoRedirect
 from supervisor import ASSIGNMENT, desired
 
@@ -126,7 +127,14 @@ def capture_once(runner, stream, assignment, resources):
                 )
                 return token
 
-            token = permit("investor-live", result)
+            try:
+                token = permit("investor-live", result)
+            except (ValueError, OSError, jwt.PyJWTError):
+                state = "INVESTOR_ACCESS_UNVERIFIED"
+                token = None
+            if token is None:
+                resources.close()
+                return report_diagnostic(identity, state)
             if desired() != identity:
                 return 1
             endpoint = "wss://" + origin.removeprefix("https://").rstrip("/") + "/api/v1/ws/account-monitor"
@@ -177,11 +185,15 @@ def capture_once(runner, stream, assignment, resources):
     resources.close()
     if state not in {"AUTH_FAILED", "INVESTOR_ACCESS_UNVERIFIED", "IDENTITY_MISMATCH", "DISCONNECTED", "SPOOL_FULL"}:
         state = "ERROR"
+    return report_diagnostic(identity, state)
+
+
+def report_diagnostic(identity, state):
     current = json.loads(ASSIGNMENT.read_text())
     if (current.get("connection_id"), current.get("epoch")) != identity:
         return 1
     diagnostic = Request(
-        origin.rstrip("/") + "/api/v1/internal/mt5-monitor/diagnostic",
+        os.environ["MONITOR_BACKEND_ORIGIN"].rstrip("/") + "/api/v1/internal/mt5-monitor/diagnostic",
         data=json.dumps({"state": state}).encode(),
         headers={"Authorization": "Bearer " + current["diagnostic_permit"], "Content-Type": "application/json"},
     )

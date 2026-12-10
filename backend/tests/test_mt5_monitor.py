@@ -590,3 +590,42 @@ def test_history_failure_after_snapshot_never_emits_completed_interval(tmp_path,
     with pytest.raises(ValueError, match="HISTORY_UNAVAILABLE"):
         next(frames)
     assert history_calls == [True]
+
+
+def test_verifier_denial_reports_diagnostic_without_financial_publication(tmp_path, monkeypatch):
+    import importlib
+    import json
+    import sys
+
+    import jwt
+
+    monkeypatch.syspath_prepend(str(__import__("pathlib").Path(__file__).parents[2] / "worker" / "mt5_monitor"))
+    session = importlib.import_module("session")
+    assignment = tmp_path / "desired.json"
+    identity = (str(uuid4()), 1)
+    assignment.write_text(json.dumps({"connection_id": identity[0], "epoch": identity[1], "diagnostic_permit": "test"}))
+    monkeypatch.setattr(session, "ASSIGNMENT", assignment)
+    monkeypatch.setenv("MONITOR_BACKEND_ORIGIN", "https://test.invalid")
+    monkeypatch.setattr(session, "desired", lambda: None)
+    requests = []
+
+    class Response:
+        status = 204
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+    class Opener:
+        def open(self, request, **_):
+            requests.append(request)
+            return Response()
+
+    monkeypatch.setattr(session, "build_opener", lambda *_: Opener())
+    assert session.report_diagnostic(identity, "INVESTOR_ACCESS_UNVERIFIED") == 0
+    assert requests[0].full_url.endswith("/internal/mt5-monitor/diagnostic")
+    assert json.loads(requests[0].data) == {"state": "INVESTOR_ACCESS_UNVERIFIED"}
+    assert issubclass(jwt.DecodeError, jwt.PyJWTError)
+    sys.modules.pop("session", None)
