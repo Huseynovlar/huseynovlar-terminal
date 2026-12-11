@@ -7,6 +7,8 @@ import { apiRequestRaw } from "@/framework/api-client";
 import { useI18n } from "@/framework/i18n";
 import { exportFile } from "@/lib/export-file";
 
+import { MonitorHistoryExport } from "./MonitorHistoryExport";
+
 import {
   availableMonitorActions,
   type AccountMode,
@@ -691,7 +693,12 @@ export function MonitorConnectionInspector({
           {connection.history_error === "SPOOL_FULL" ? copy.spoolFull : copy.historyUnavailable}
         </p>
       )}
-      {isAdmin && connection.gateway_owner === "NATIVE" && <MonitorNativeReport key={connection.id} id={connection.id} />}
+      {isAdmin && connection.gateway_owner === "NATIVE" && (
+        <>
+          <MonitorHistoryExport key={`history-${connection.id}`} id={connection.id} />
+          <MonitorNativeReport key={connection.id} id={connection.id} />
+        </>
+      )}
       {isAdmin && (
         <div className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-2">
           <div className="flex flex-wrap gap-1.5">

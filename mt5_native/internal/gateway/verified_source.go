@@ -128,12 +128,13 @@ func (s *verifiedSession) FinancialAccount(ctx context.Context) (Capture, accoun
 		query.Tickets = append(query.Tickets, position.Ticket)
 	}
 	var observed struct {
-		Equity      *float64      `json:"equity"`
-		Margin      *float64      `json:"margin"`
-		FreeMargin  *float64      `json:"free_margin"`
-		FloatingPnL *float64      `json:"floating_pnl"`
-		MarginLevel *float64      `json:"margin_level"`
-		Magic       []ticketMagic `json:"magic"`
+		Equity      *float64         `json:"equity"`
+		Margin      *float64         `json:"margin"`
+		FreeMargin  *float64         `json:"free_margin"`
+		FloatingPnL *float64         `json:"floating_pnl"`
+		MarginLevel *float64         `json:"margin_level"`
+		Magic       []ticketMagic    `json:"magic"`
+		Calculation *valuationInputs `json:"calculation,omitempty"`
 	}
 	if err := s.source.call(ctx, "account", s.target.identity, s.target.CredentialClaim, query, &observed, 256<<10); err != nil {
 		return Capture{}, accountTotals{}, err
@@ -145,6 +146,17 @@ func (s *verifiedSession) FinancialAccount(ctx context.Context) (Capture, accoun
 	for i := range capture.Positions {
 		position := &capture.Positions[i]
 		position.Magic = magic[position.Ticket]
+	}
+	if observed.Calculation != nil {
+		if observed.Equity != nil || observed.Margin != nil || observed.FreeMargin != nil ||
+			observed.FloatingPnL != nil || observed.MarginLevel != nil {
+			return Capture{}, accountTotals{}, errFinancial
+		}
+		totals, err := calculateAccount(capture, *observed.Calculation)
+		if err != nil {
+			return Capture{}, accountTotals{}, err
+		}
+		return capture, accountTotals{calculated: totals}, nil
 	}
 	return capture, accountTotals{
 		Equity: observed.Equity, Margin: observed.Margin, FreeMargin: observed.FreeMargin,

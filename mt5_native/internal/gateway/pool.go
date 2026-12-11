@@ -264,7 +264,7 @@ func (p *Pool) reconcile(ctx context.Context, rows []directoryRow, selected map[
 		}
 		id := row.identity(account.id)
 		account.worker.assigned.Store(&assignment{
-			identity: id, Expires: now.Add(20 * time.Second), Paused: row.Paused, Watermark: row.Watermark,
+			identity: id, Expires: now.Add(20 * time.Second), Paused: row.Paused, Watermark: row.Watermark, HistoryExportRequested: row.HistoryExportRequested,
 			Endpoints:  row.Endpoints,
 			Credential: signPermit(p.cfg.key, p.cfg.Installation, "credential", id, "", now),
 		})

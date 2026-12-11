@@ -203,6 +203,8 @@ R4 adds the PostgreSQL Broker Directory, exact-name lookup and operator approval
 
 The Native report retains recent nonempty history observations and displays the independent-source configuration state. Repeat registration after Disconnect restores the existing ID and advances the credential version and epoch. The protocol matrix, rollout order and remaining broker acceptance checks are maintained with the Gateway evidence. [Native protocol completion](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md)
 
+The Native Inspector supports a protected deal export for one completed UTC day and local comparison with the official statement. The read-only request uses the active assignment but has no financial write permit. The Gateway can calculate native Equity, Floating P&L, Margin, Free Margin and Margin Level when the verifier supplies reconciled inputs. The existing Stage 7 proof applies to the final calculated snapshot. [History and valuation contracts](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md#расчёт-и-сверка-в-terminal)
+
 Stage 7 committed history invalidates Asset Terminal markers and existing Analytics reports through the account event bus. Verify propagation through both windows of the existing Terminal during broker-backed acceptance. [Native runtime acceptance](STAGE_7_RUNTIME_ACCEPTANCE_CHECKLIST.md#native-account-gateway-r3)
 
 Asset Terminal uses the canonical financial projection for pending orders and hides levels on transport loss or data expiry. The Native service uses the existing backend network and TLS ingress. Same-session broker evidence and authoritative totals remain prerequisites for Native financial publication.

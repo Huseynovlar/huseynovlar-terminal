@@ -3,12 +3,13 @@
 import hashlib
 import hmac
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from sqlalchemy import case, func, insert, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
@@ -18,6 +19,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
 from app.db.models import TradingAccount, User
 from app.modules.brokers.mt5_monitor import Mt5MonitoringAdapter
+from app.modules.mt5_monitor import history_export
 from app.modules.mt5_monitor.broker_directory import (
     AccountMode,
     Approval,
@@ -366,9 +368,12 @@ async def list_connections(
             ).order_by(connections.c.name, connections.c.id)
         )
         result = []
-        for row in rows.mappings():
+        native_rows = rows.mappings().all()
+        exports = await history_export.optional_jobs(native_rows)
+        for row in native_rows:
             policy = native[row["server"], row["native_account_mode"]]
-            result.append(dict(row, broker_company=policy["company"], endpoints=policy["endpoints"]))
+            result.append(dict(row, broker_company=policy["company"], endpoints=policy["endpoints"],
+                               history_export_requested=row["id"] in exports))
         return result
     directory = {row["server"]: row for row in await directory_rows(db)} if view == "terminal" else {}
     projection = connections.c.projection
@@ -482,6 +487,68 @@ async def financial_snapshot(_=Depends(get_current_user), db=Depends(get_db)):
         accounts.append(account)
     return {"accounts": accounts}
 
+async def export_connection(connection_id, db, settings):
+    row = (await db.execute(select(
+        connections.c.id, connections.c.epoch, connections.c.server, connections.c.login,
+        connections.c.native_account_mode, connections.c.native_credential_claim, connections.c.lease_owner,
+        connections.c.lease_expires, connections.c.desired,
+        connections.c.credential.is_not(None).label("password_configured"),
+    ).where(connections.c.id == str(connection_id), connections.c.gateway_owner == "NATIVE"))).mappings().one_or_none()
+    if row is None:
+        raise HTTPException(404)
+    if (not settings.mt5_monitor_enabled or row["desired"] != "RUNNING" or not row["password_configured"]
+            or not row["native_credential_claim"] or not row["lease_owner"]
+            or (row["lease_expires"] or 0) <= time.time()
+            or await native_policy(db, settings, row["server"], row["native_account_mode"]) is None):
+        raise HTTPException(409, "An active Native broker session is required")
+    return row
+
+
+@router.post("/{connection_id}/history-export", status_code=202, dependencies=[Depends(secure_request)])
+async def request_history_export(
+    connection_id: UUID, request: Request, user=Depends(require_admin), db=Depends(get_db),
+    settings=Depends(get_settings),
+):
+    day = await secret_body(request, history_export.ExportDate)
+    start, end = day.interval()
+    row = await export_connection(connection_id, db, settings)
+    redis = await history_export.cache()
+    job = {
+        "job": str(uuid4()), "operator": str(user.id), "connection": row["id"],
+        "epoch": row["epoch"], "native_credential_claim": row["native_credential_claim"],
+        "lease_owner": row["lease_owner"], "expires": time.time() + history_export.TTL,
+        "from": start, "until": end, "day": day.day.isoformat(),
+    }
+    await record_audit(db, user_id=user.id, action="monitor.history_export.request",
+                       resource_type="monitor_connection", resource_id=row["id"], details={"day_utc": job["day"]})
+    await db.commit()
+    if not await history_export.save(redis, history_export.job_key(row["id"]), json.dumps(job)):
+        previous = await history_export.get_job(redis, row)
+        if not previous or (previous["operator"], previous["day"]) != (str(user.id), job["day"]):
+            raise HTTPException(409, "A history export is already queued for this connection")
+        job = previous
+    return JSONResponse({"job": job["job"]}, status_code=202, headers=history_export.NO_STORE)
+
+
+@router.get("/{connection_id}/history-export/{job_id}")
+async def download_history_export(
+    connection_id: UUID, job_id: UUID, request: Request, user=Depends(require_admin),
+    db=Depends(get_db), settings=Depends(get_settings),
+):
+    if request.url.scheme != "https":
+        raise HTTPException(403, "TLS required")
+    row = await export_connection(connection_id, db, settings)
+    redis = await history_export.cache()
+    job = await history_export.get_job(redis, row)
+    if not job or (job["job"], job["operator"]) != (str(job_id), str(user.id)):
+        raise HTTPException(404)
+    result = await history_export.get_result(redis, job)
+    if result is None:
+        return Response(status_code=202, headers=history_export.NO_STORE)
+    raw = history_export.decrypt_result(result, vault_key(settings), job)
+    return Response(raw, media_type="application/json", headers={
+        **history_export.NO_STORE, "Content-Disposition": f'attachment; filename="mt5-history-{job["day"]}.json"',
+    })
 
 
 @router.get("/{connection_id}/native-report")

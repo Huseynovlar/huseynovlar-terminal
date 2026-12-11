@@ -35,28 +35,30 @@ type identity struct {
 
 type assignment struct {
 	identity
-	Expires         time.Time
-	Credential      string
-	CredentialClaim string
-	Paused          bool
-	Watermark       *int64
-	Endpoints       []mtapi.Endpoint
+	Expires                time.Time
+	Credential             string
+	CredentialClaim        string
+	Paused                 bool
+	HistoryExportRequested bool
+	Watermark              *int64
+	Endpoints              []mtapi.Endpoint
 }
 
 type directoryRow struct {
-	Connection         string           `json:"id"`
-	Epoch              int64            `json:"epoch"`
-	Login              string           `json:"login"`
-	Server             string           `json:"server"`
-	Desired            string           `json:"desired"`
-	Actual             string           `json:"actual"`
-	PasswordConfigured bool             `json:"password_configured"`
-	Paused             bool             `json:"history_paused"`
-	Watermark          *int64           `json:"history_until"`
-	GatewayOwner       string           `json:"gateway_owner"`
-	AccountMode        string           `json:"native_account_mode"`
-	Company            string           `json:"broker_company"`
-	Endpoints          []mtapi.Endpoint `json:"endpoints"`
+	Connection             string           `json:"id"`
+	Epoch                  int64            `json:"epoch"`
+	Login                  string           `json:"login"`
+	Server                 string           `json:"server"`
+	Desired                string           `json:"desired"`
+	Actual                 string           `json:"actual"`
+	PasswordConfigured     bool             `json:"password_configured"`
+	Paused                 bool             `json:"history_paused"`
+	HistoryExportRequested bool             `json:"history_export_requested"`
+	Watermark              *int64           `json:"history_until"`
+	GatewayOwner           string           `json:"gateway_owner"`
+	AccountMode            string           `json:"native_account_mode"`
+	Company                string           `json:"broker_company"`
+	Endpoints              []mtapi.Endpoint `json:"endpoints"`
 }
 
 func (r directoryRow) configured() bool {

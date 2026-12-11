@@ -108,4 +108,6 @@ MonitorConnections renders the account environment segment, searchable server co
 
 The Native report shows when the independent source is unconfigured and identifies a separate nonempty history observation when available. The Inspector and administrator export show deal type counts and observation bounds with the existing redacted report. [Native protocol evidence](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md)
 
+`MonitorHistoryExport` uses the Native Inspector's administrator section to select one completed UTC day, download the deal JSON and compare a local statement. It shows the counts of matched, missing, extra and financially different deals. Ticket and amount comparison preserves exact text values across JavaScript number limits. [History reconciliation](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md#расчёт-и-сверка-в-terminal)
+
 The monitoring directory hook uses the Terminal view of the existing collection. It merges a verified DEMO or REAL account by canonical UUID. A registration awaiting verified identity has a nullable account type and no financial projection. [Monitoring API](DATA_INTEGRATION.md)

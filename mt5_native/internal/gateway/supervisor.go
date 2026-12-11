@@ -277,10 +277,10 @@ func (w *Supervisor) attempt(ctx context.Context, target assignment, cursor int)
 	}()
 	sessionCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() {
+	go func(transport session) {
 		defer close(done)
-		w.publishSessionReports(sessionCtx, target)
-	}()
+		w.publishSessionReports(sessionCtx, target, transport)
+	}(client)
 	heartbeat := make(chan error, 1)
 	go func() {
 		heartbeat <- w.renewLease(sessionCtx, target)

@@ -135,7 +135,7 @@ func (w *Supervisor) recordHistoryObservation(from, until time.Time, page Histor
 	}
 }
 
-func (w *Supervisor) publishSessionReports(ctx context.Context, target assignment) {
+func (w *Supervisor) publishSessionReports(ctx context.Context, target assignment, transport session) {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -144,6 +144,7 @@ func (w *Supervisor) publishSessionReports(ctx context.Context, target assignmen
 			return
 		case <-ticker.C:
 			w.publishSessionReport(ctx, target)
+			w.exportHistory(ctx, target, transport)
 		}
 	}
 }

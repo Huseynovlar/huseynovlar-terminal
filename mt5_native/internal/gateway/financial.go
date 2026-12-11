@@ -95,15 +95,14 @@ func textField(value string, minLength, maxLength int) bool {
 
 type accountTotals struct {
 	Equity, Margin, FreeMargin, FloatingPnL, MarginLevel *float64
+	calculated                                           *calculatedTotals
 }
 
 func livePayload(capture Capture, totals accountTotals, mode string) (object, error) {
 	if (mode != "DEMO" && mode != "REAL") ||
 		capture.Positions == nil || capture.Orders == nil || len(capture.Positions) > 4096 || len(capture.Orders) > 4096 ||
 		len(capture.Currency) != 3 || strings.IndexFunc(capture.Currency, func(r rune) bool { return r < 'A' || r > 'Z' }) >= 0 ||
-		capture.CurrencyDigits > 12 || capture.Leverage <= 0 || capture.ObservedAt.UnixMilli() <= 0 ||
-		totals.Equity == nil || totals.Margin == nil || totals.FreeMargin == nil ||
-		totals.FloatingPnL == nil || totals.MarginLevel == nil || *totals.Margin < 0 || *totals.MarginLevel < 0 {
+		capture.CurrencyDigits > 12 || capture.Leverage <= 0 || capture.ObservedAt.UnixMilli() <= 0 {
 		return nil, errFinancial
 	}
 	payload := object{
@@ -111,15 +110,26 @@ func livePayload(capture Capture, totals accountTotals, mode string) (object, er
 		"leverage": capture.Leverage, "is_demo": mode == "DEMO",
 	}
 	digits := int(capture.CurrencyDigits)
-	err := fields(payload, digits, map[string]float64{
-		"balance": capture.Balance, "credit": capture.Credit, "equity": *totals.Equity,
-		"profit": *totals.FloatingPnL, "margin": *totals.Margin, "margin_free": *totals.FreeMargin,
-	})
-	if err != nil {
+	if err := fields(payload, digits, map[string]float64{"balance": capture.Balance, "credit": capture.Credit}); err != nil {
 		return nil, err
 	}
-	if err := fields(payload, 12, map[string]float64{"margin_level": *totals.MarginLevel}); err != nil {
-		return nil, err
+	if calc := totals.calculated; calc != nil {
+		payload["equity"], payload["margin"], payload["margin_free"] = calc.equity, calc.margin, calc.freeMargin
+		payload["profit"], payload["margin_level"] = calc.floating, calc.marginLevel
+	} else {
+		if totals.Equity == nil || totals.Margin == nil || totals.FreeMargin == nil ||
+			totals.FloatingPnL == nil || totals.MarginLevel == nil || *totals.Margin < 0 || *totals.MarginLevel < 0 {
+			return nil, errFinancial
+		}
+		if err := fields(payload, digits, map[string]float64{
+			"equity": *totals.Equity, "profit": *totals.FloatingPnL,
+			"margin": *totals.Margin, "margin_free": *totals.FreeMargin,
+		}); err != nil {
+			return nil, err
+		}
+		if err := fields(payload, 12, map[string]float64{"margin_level": *totals.MarginLevel}); err != nil {
+			return nil, err
+		}
 	}
 	positions := make([]object, 0, len(capture.Positions))
 	seen := make(map[int64]bool, len(capture.Positions))

@@ -1,6 +1,68 @@
 # MT5 Native Protocol Core и Account Gateway
 
-Локальный кандидат для диагностики Exness и восстановления регистраций. Рабочая ветка `main`, исходная ревизия `a46f23da494ec44cfc2dab3312e97ff03b243f9e`. Статус финансовой поставки — **BLOCKED_RUNTIME**. Отдельные доказательства для DEMO, REAL USD и REAL USC ещё предстоит получить.
+Рабочая ветка `main`. В составе R4 доступны расчёт на подтверждённых компонентах и защищённая историческая сверка в Terminal. Каноническая финансовая поставка имеет статус **BLOCKED_RUNTIME** до допуска брокерских источников для DEMO, REAL USD и REAL USC.
+
+## Расчёт и сверка в Terminal
+
+Accounts & Brokers теперь позволяет администратору запросить **сделки за завершённый день UTC**. Gateway читает день из действующей read-only сессии. Запрос и выдача привязаны к каноническому соединению, epoch, Vault claim, lease и администратору. Приватный результат шифруется в существующем Redis и выдаётся по HTTPS без кеширования. Запрос живёт три минуты, результат доступен в пределах того же срока. Лимиты — один запрос на счёт, 16000 сделок, 2 MiB. Файл содержит поля сделки с целочисленными ticket в строках, UTC timestamp, исходную валюту и десятичные суммы. Комментарии, credentials и кадры исключены. Эта выгрузка не производит запись в Stage 6 и не подтверждает watermark.
+
+### Одна операторская сверка за 8 декабря
+
+1. В Accounts & Brokers открыть нужное Native-соединение и в поле «Дата истории (UTC)» выбрать **2026-12-08**. Запросить сделки и дождаться кнопки скачивания. Запрос покрывает **[2026-12-08 00:00:00, 2026-12-09 00:00:00) UTC**, секунды Unix **1796688000–1796774400**. Из выписки с серверным временем сначала перевести границы и время сделок в UTC.
+2. Из официальной выписки того же счёта подготовить **один JSON UTF-8**. Скопировать из выгрузки только структуру полей, а из выписки взять реквизиты и все сделки за указанный день, включая денежные операции. Использовать строковые tickets и десятичные строки в исходной валюте. Пример формы с вымышленными значениями:
+
+   ```json
+   {
+     "server": "Exness-MT5Trial15",
+     "login": "123456",
+     "day_utc": "2026-12-08",
+     "from": 1796688000,
+     "until": 1796774400,
+     "currency": "USD",
+     "deals": [
+       {"ticket": "9007199254740993", "profit": "12.34", "commission": "-0.20", "swap": "0", "fee": "0"}
+     ]
+   }
+   ```
+
+3. В «Сверить выписку (JSON)» выбрать этот файл. Терминал сравнивает его локально. Совпадение login, server, валюты и границ обязательно. В отчёте показываются совпавшие сделки, отсутствующие, лишние и расхождения по profit/commission/swap/fee. Точный ноль следует указывать только для подтверждённого нуля в выписке. Один успешный интервал является доказательством для этого окна и счёта.
+
+История, которую оператор уже наблюдал на production R4, содержит 31 успешную страницу, 2551 запись и ноль ошибок по накопленным счётчикам. Для получения состава выбранного дня используется тот же CMD5 и действующая сессия. Ранее отмеченное пустое окно из другого дня не используется для приёмки 8 декабря.
+
+### Расчётные поля
+
+Go-код принимает в существующем ответе `/v1/mt5-native/account` либо готовые totals, либо объект `calculation`. Для расчёта требуются та же native currency, явные массивы `floating`, `equity_adjustments`, `margin_exposures`, `free_margin_adjustments` и `free_margin_base` (`equity` / `balance`). Пустые массивы явно задают отсутствие составляющих. Опциональные `price_exposures` рассчитывают стоимость позиции из lot volume, стороны, цен открытия и закрытия, размера контракта или tick size/value и эффективного курса в валюту счёта. `floating` содержит только подтверждённые денежные составляющие, которые ещё не учтены в `price_exposures`, например storage по принятому правилу.
+
+| Результат | Расчёт и обязательные данные |
+| --- | --- |
+| Position P&L | Разница подтверждённых open/close с учётом стороны × лоты × contract size либо разница / tick size × лоты × tick value. Используется подтверждённая цена закрытия и направленный курс конверсии. |
+| Floating P&L | Сумма оценок позиций и отдельных денежных составляющих, предоставленных источником. |
+| Margin | Сумма посчитанных по активным правилам legs. Поддерживаются `forex` (лоты × контракт / leverage), `contract_price` и `contract_price_leveraged` (лоты × контракт × цена, в последнем случае / leverage), `fixed_per_lot` (лоты × подтверждённая ставка на лот). В каждом leg применяются margin rate и FX. |
+| Equity | Баланс и кредит CMD3 плюс Floating P&L и явные broker adjustments. |
+| Free Margin | Выбранная база Equity или Balance плюс подтверждённые корректировки режима минус Margin. |
+| Margin Level | Equity / Margin × 100 в поддержанной модели. Ноль при подтверждённом нулевом Margin. |
+
+Используется точная рациональная арифметика. Денежные итоги округляются до native currency digits, отношение Margin Level до 12 десятичных знаков. На половине шага округление идёт от нуля. Финансовый digest включает рассчитанные значения. Конверсия USC выполняется в Stage 7. Действующие risk tiers, пересчёт hedge exposure, группы перекрытия pending orders, collateral и порядок округления зависят от режима брокера. Источник должен дать конечные применимые legs и сверить вычисленный снимок. Движок поддерживает перечисленные профили входов. Для иных режимов существующий контракт принимает независимые готовые totals. [MetaTrader, retail margin](https://www.metatrader5.com/en/terminal/help/trading_advanced/margin_forex) · [MetaTrader, exchange margin](https://www.metatrader5.com/en/terminal/help/trading_advanced/margin_exchange)
+
+### Причина блокировки и модель доверия
+
+Для работающего подключения с активным lease, согласованным server/company и установленным Investor bit блокировку создаёт ветка `Supervisor.observe`, когда финансовый `verifiedSource` отсутствует. Она сообщает `INVESTOR_ACCESS_UNVERIFIED` после первого успешного чтения. Если `verifiedSource` настроен, этот же статус возможен при отказе `/account` или `/proof`. Отсутствие Investor bit — самостоятельная ошибка, у которой существующий код может отозвать credential. Поля Magic обязательны для существующих моделей записи и не заменяются нулём. Для `open_positions_live.magic_number` действует SQL NOT NULL.
+
+Ни один из изученных прямых клиентов не использует внешний сервис для чтения WSS и расчёта собственной сводки. Stage 7 требует независимый ключ и подпись для **канонической записи**, потому что backend не наблюдает broker TLS-сессию Gateway. У одного Gateway есть доступ к обоим входам — credentials и декодированному снимку. Его собственная подпись не защищает финансовую базу при компрометации этого процесса или ошибке декодера. Investor bit, точный сервер и company, режим, подтверждённый broker TLS и scope команды решают задачу безопасного получения. Lease и claim подтверждают право Gateway на назначение. Они не доказывают корректность финансовой интерпретации, принадлежность к broker login по независимому ответу или полноту CMD5.
+
+Для повседневной работы с историей теперь применяется отдельная разрешённая операция с теми же ограждениями сессии. Для автоматической финансовой записи технически применим существующий контракт с подтверждёнными компонентами расчёта и подписью над итогом. В качестве источника требуется предоставленный оператором авторитетный канал Exness, который независимо подтверждает account identity, входы и broker permissions в той же сессии и сверяет итоговый digest. Одноразовая выписка годится для приёмки окна, но не для подписи будущих снимков. Переход на модель доверия к Gateway как единственному финансовому источнику потребует отдельной приёмки протокольных полей, источника доказательства login и явного принятия изменившейся границы доверия. Текущая операция выгрузки и двигатель расчёта не меняют границу публикации.
+
+### Сопоставление исходников и fixtures
+
+| Проект | Что декодирует и вычисляет | Роль, identity и история | Применение |
+| --- | --- | --- | --- |
+| mt5direct | CMD3 читает Balance, Credit, Currency, leverage и метаданные сервера. Из CMD4 берёт прибыль позиций и оценивает Margin через lot × contract × current price / leverage. Equity складывает с Balance и Credit, Free Margin вычитает Margin, Margin Level делит на Margin. | В `parse_account` нет валидации Investor bit. Login задаёт пользователь, независимого login proof в account result нет. `get_history` шлёт CMD5 с парой LE uint32 и разбирает сделки/ордера. | Сохранена структура окна и перенесены проверенные поля порядка исполнения ордера. Упрощённые оценки не включены в публикацию. [Python source](https://github.com/rhamaxv/mt5direct/tree/3fc6703d5e7410ac930a8cf810a30512c1ec9118/src/mt5direct) |
+| pymt5 | CMD3/14 дают базовую схему и tail с настройками leverage/commission. `_parse_account_response` вычисляет Equity из Balance, Credit и предполагаемого `acc_profit`. `get_account_summary` читает Margin/Free Margin/Margin Level по ключам с default zero. Fallback суммирует profit, commission и storage. | Rights & 8 наблюдает Investor, login находится в контексте авторизации. CMD4 snapshot, CMD5 deals/orders. Нет отдельной подписи account identity. | Учтены account kind, rights и проверяемые поля структуры. Дальнейший перенос — layout правил и комиссия только после сверки на 6230. [Account parser](https://github.com/cloudquant/pymt5/blob/d82fc012e364f412b11ce6908ff8e4456d861cd7/pymt5/_parsers.py) |
+| metatrader5-go | `newAccount` читает CMD3 Balance/Credit/Currency/digits/Leverage и метаданные. Финансовые totals в Account отсутствуют. `newDeal` и `parseHistory` декодируют обе секции CMD5. | `flags & flagInvestor` и `flagTradeDisabled` разделены. Login передаётся из Client. Тесты constructing account, бинарный open positions fixture и тесты History/SLTP проверяют структуры и границы. | Используем подтверждённые чтение bit, UTC tickets и общую форму order. При наличии broker fixtures можно проверить позиционные и исторические идентификаторы, а также SLTP. [Go source and fixtures](https://github.com/n0wsh/metatrader5-go/tree/4136708482a1126781a327f49e0a084dbb074c69/webterm) |
+| voorz/mtapi | `account.go` использует поля 4, 16 и 17 как Equity, Profit и Margin. При нулевой Equity пересчитывает Balance + Credit + Profit/Swap/Commission позиций CMD4. Free Margin отсутствует. Проверенное поле leverage 7. | Комментарий Account подтверждает отсутствие login в ответах. Используется login из cfg. Базовый Account upstream не проверяет условие Investor для публикации. CMD5 с UTC-границами и tests для wire history. | Общие протокол и transport уже являются основой. В Terminal поле 4 читается как Credit, 16/17 как пороги. HEAD upstream повторно проверен и совпадает с закреплённой ревизией. [Upstream account.go](https://github.com/voorz/mtapi/blob/5fa9cb411aadaeac2e5d049c11291dd76518e762/account.go) |
+| broker-wire | `parse_account` читает CMD3, использует offset 17 для предполагаемой Equity и Balance как fallback. В исходнике отмечено, что две константы не описывают Margin/Profit. Browser book/history декодируют позиции и окна. | `parse_account` пропускает rights и использует login из вызывающего кода. Нет независимого доказательства account identity для записи в Terminal. | Дополнительные Magic offsets требуют broker evidence. Оценки Equity и нулевые fallback значения исключены из публикационного контракта. [Rust parser](https://github.com/Jordan-Hall/broker-wire/blob/2fba380c98c97f308e33bb31bb23dbdb991ad881/wire-webterm/src/parse.rs) |
+
+Все пять прямых реализаций имеют MIT-лицензию. Head, точные ревизии, ограничения отдельных провайдеров и исходные структуры указаны ниже. У MT5WebAPIGO отдельный привилегированный Manager-протокол и proprietary-лицензия. MetaApi и MTsocketAPI работают через прикладные интерфейсы поставщиков. Их возможности получения финансов представляют другой источник и требуют отдельного соглашения об уровне доступа.
 
 ## Наблюдения Exness
 
@@ -91,7 +153,7 @@
 
 Финансовая история использует существующее упорядоченное перечисление подтверждённых страниц. Gateway повторяет идентичную страницу до durable ACK, а смена epoch возобновляет её от committed backend watermark. Stage 7 проверяет manifest, курсор и идемпотентность, Ledger дедуплицирует по каноническому счёту и ticket и ставит непринятую оценку в состояние unavailable. Непустой ответ и пересекающиеся окна помогают исследованию, но полноту архива или отсутствие дыр доказывает сверка границ и точных ticket с выпиской. Диагностическое расписание не продвигает финансовый watermark. [Stage 7 transport](DATA_INTEGRATION.md#stage-7-mt5-monitoring-gateway) · [Balance Ledger](BALANCE_LEDGER.md)
 
-Для владельца счёта существующий account-probe сохраняет приватное свидетельство по локальному пути. Офлайн `account-probe -compare-capture PRIVATE_CAPTURE -reference PRIVATE_REFERENCE` сопоставляет ожидаемые окна. Теперь `statement_windows[].deal_amounts` дополнительно принимает целый `ticket` и опциональные строки `profit`, `commission`, `swap`, `fee`. Сравнение требует совпадающие native currency и UTC-окно. Оно сравнивает точное десятичное значение короткого round-trip представления binary64 с записью выписки без округления и конверсии. Неоднозначные и незнакомые строки видны в отдельных счётчиках. Вывод для разработчика содержит только агрегаты. Приватные файлы ограничены 4 MiB каждый, требуют закрытые права, хранятся отдельно у владельца и удаляются владельцем после сверки. Веб-экспорт точных сумм и автоматическая очистка файлов локального probe в эту сборку не входят.
+Владелец счёта может сопоставить ожидаемые окна и через существующий локальный `account-probe -compare-capture PRIVATE_CAPTURE -reference PRIVATE_REFERENCE`. Его `statement_windows[].deal_amounts` принимает целый `ticket` и опциональные строки `profit`, `commission`, `swap`, `fee`. Сравнение требует совпадающие native currency и UTC-окно. Оно сравнивает точное десятичное значение короткого round-trip представления binary64 с записью выписки без округления и конверсии. Неоднозначные и незнакомые строки видны в отдельных счётчиках. Вывод для разработчика содержит только агрегаты. Приватные файлы ограничены 4 MiB каждый, требуют закрытых прав, хранятся отдельно у владельца и удаляются владельцем после сверки.
 
 ## Accounts & Brokers, каталог и владение
 
@@ -142,9 +204,9 @@ Accounts & Brokers, Dashboard, Portfolio, Topbar и Profile Popover должны
 
 ### Единая приёмка в Terminal
 
-- В Accounts & Brokers оператор подтверждает два разрешённых DEMO назначения, по возможности на разных серверах. Проверяет точное имя каталога и отказ для неподтверждённого endpoint, Start/Stop/Reconnect, ротацию Investor Password, Disconnect и повторное Add с тем же UUID. Проверяет раздельную ёмкость и отсутствие двух владельцев. Проверяет отказ при invalid credentials, действующем trading password без Investor Mode и неправильном broker kind, используя только разрешённые тестовые учётные записи и read-only команды.
-- Ведёт один журнал сессии с версиями и UTC окнами. В Inspector проверяет active lease, строение CMD3, investor flags, классы ответа login, недавний и непустой CMD5, командные счётчики, реакцию на reconnect и source status. Берёт существующие сделки за 8 декабря и независимую выписку с теми же UTC границами. Сверяет точные tickets, native currency, digits, все денежные компоненты, credited/adjusted balance operations, архивную границу, пустой промежуток и overlap после resync. Для входа в финансовый режим сначала утверждается модель независимого доказательства и доступный авторитетный источник либо отдельно утверждённый контракт WSS-only.
-- Для финансовой приёмки сверяет одновременно зафиксированные Balance/Credit, Equity, Margin, Free Margin, Margin Level и позиции/ордера с официальной поверхностью. Проверяет Today P&L после полного UTC-дня, устаревание, восстановление ACK, отсутствие дублей и согласованность страниц Terminal в двух окнах. Отдельные допуски REAL USD и Standard Cent USC требуют собственных свидетельств и проверки единичной нормализации. Формулировка результата должна указывать режим, server build и принятые окна истории. [Stage 7 runtime checklist](STAGE_7_RUNTIME_ACCEPTANCE_CHECKLIST.md#native-account-gateway-r3)
+1. Открыть действующее Exness Native-соединение в Accounts & Brokers. Скачать сделки и сопоставить один statement JSON за **2026-12-08 UTC** по процедуре выше. В отчёт приёмки записать server build, режим, native currency и четыре счётчика сверки. Нулевые значения missing, extra и mismatches подтверждают только выбранный день.
+2. В той же операторской сессии при наличии авторитетного источника получить синхронный снимок официальных Balance, Credit, Floating P&L, Equity, Margin, Free Margin, Margin Level, позиций и ордеров. Источник должен доказать identity, Investor Mode и совпадение digest того же Gateway capture. Для расчётного пути дополнительно сверить применённые margin legs и цены. Повторить этот набор на разрешённых REAL USD и REAL USC до допуска соответствующего режима.
+3. После принятого снимка сверить Today P&L на полностью покрытом UTC-дне. Выполнить один Reconnect и один Resync из Inspector. Зафиксировать тот же canonical account, отсутствие дублей, движение подтверждённого cursor и согласованность финансовых данных в двух окнах Terminal. [Stage 7 runtime checklist](STAGE_7_RUNTIME_ACCEPTANCE_CHECKLIST.md#native-account-gateway-r3)
 
 ## Локальная проверка
 
@@ -152,12 +214,13 @@ Accounts & Brokers, Dashboard, Portfolio, Topbar и Profile Popover должны
 - Fuzz прошёл по 10 секунд с двумя workers для финансовых записей, сжатого каталога символов и свечей.
 - Backend Ruff прошёл. Полный pytest c локальным PostgreSQL дал 470 успешных тестов и один пропуск из-за отсутствия Caddy и Nginx. Stage 7 fixture подтвердил TLS/WSS, Ledger, ротацию и повторный Add.
 - Frontend lint:safety, typecheck и Vite прошли. Node standalone дал 142 успешных теста и один fixture-зависимый пропуск. Тест с подготовленными данными выполнен в Stage 7 fixture.
+- Дополнительная HTTPS-проверка нового экспорта в Stage 7 fixture с PostgreSQL и Redis double подтвердила administrator/scope и claim checks, повтор запроса, правую UTC-границу, шифрование результата и неизменный ticket больше `2^53`. Отдельный прогон рационального расчёта подтвердил USC-снимок, USD с нулевой маржой и отказ при отсутствии подтверждённых компонентов.
 - Demo acceptance tooling прошёл 14 тестов. Проверены Bash-синтаксис скриптов, YAML и зависимости jobs существующего GitHub Actions, Receiver v4 и локальный rollback с имитацией Docker. Исполнение GitHub Actions, Docker build и фактические выкладка/откат требуют внешней среды.
 - Проверенный отчёт Exness подтверждает достижимость брокера в приложенном наблюдении. Полноценная финансовая публикация, сверка Margin/Equity и broker-backed UX/REAL остаются открыты.
 
-## Изменённые части
+## Изменения выгрузки и расчёта
 
-- `mt5_native/{history.go,history_test.go,types.go}`, `internal/gateway/{capture,diagnostics_test,financial_supervisor,financial_test,session_report,supervisor,verified_source}.go`, `cmd/account-probe/{compare,compare_test}.go`.
-- `backend/app/modules/mt5_monitor/{ingress,router}.py`, `backend/tests/test_native_stage7.py`.
-- `frontend/src/routes/(main)/dashboard/accounts/-components/MonitorConnections.tsx`, `frontend/src/framework/i18n/{az,en,ru}.ts`.
+- Новый Go расчёт в `mt5_native/internal/gateway/valuation.go` и отдельный fetch CMD5 в `history_export.go`. Назначение передаёт признак запроса, а существующий финансовый тракт принимает рассчитанные поля.
+- `backend/app/modules/mt5_monitor/{history_export,ingress,router}.py` обслуживают короткоживущие запросы, проверяют полномочия и выдают закрытую выгрузку.
+- `frontend/src/routes/(main)/dashboard/accounts/-components/{MonitorConnections,MonitorHistoryExport}.tsx` и `frontend/src/framework/i18n/{az,en,ru}.ts` добавляют выгрузку и локальное сравнение в Inspector.
 - Настоящий документ, `DATA_INTEGRATION.md`, `PAGE_REGISTRY.md`, `UI_COMPONENTS.md`, `TERMINAL_MASTER_DEVELOPMENT_GUIDE.md` и `MT5_NATIVE_ACCOUNT_R4.md`.

@@ -28,6 +28,7 @@ from app.modules.balance_ledger.domain import add, money, report_usd
 from app.modules.balance_ledger.flags import capture
 from app.modules.balance_ledger.history_sync import HistoryEvent
 from app.modules.balance_ledger.service import digest, event_payload, record, record_observed_anchor
+from app.modules.mt5_monitor import history_export
 from app.modules.mt5_monitor.broker_directory import DirectoryDiscovery, native_policy
 from app.modules.mt5_monitor.ownership import NATIVE_KEY_ID, native_key
 from app.modules.mt5_monitor.router import secret_body, vault_key
@@ -64,7 +65,7 @@ class Permit(BaseModel):
     exp: int
     scope: Literal[
         "credential", "investor-history", "investor-replay", "investor-live", "diagnostic", "capacity", "progress",
-        "heartbeat", "session-report", "directory-candidates",
+        "heartbeat", "session-report", "directory-candidates", "history-export",
     ]
     capture_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     login: str
@@ -85,7 +86,8 @@ def authorize(headers, scheme, scope, settings):
         raise HTTPException(403)
     try:
         assignment = scope in {
-            "credential", "diagnostic", "capacity", "progress", "heartbeat", "session-report", "directory-candidates",
+            "credential", "diagnostic", "capacity", "progress", "heartbeat", "session-report",
+            "directory-candidates", "history-export",
         }
         native_assignment = assignment and jwt.get_unverified_header(token).get("kid") == NATIVE_KEY_ID
         if assignment:
@@ -110,7 +112,7 @@ def authorize(headers, scheme, scope, settings):
     native = permit.gateway_owner == "NATIVE"
     if assignment and native != native_assignment:
         raise HTTPException(403)
-    if scope in {"heartbeat", "session-report", "directory-candidates"} and not native:
+    if scope in {"heartbeat", "session-report", "directory-candidates", "history-export"} and not native:
         raise HTTPException(403)
     if native and (
         permit.account_mode is None
@@ -445,6 +447,40 @@ async def publish_candidates(request: Request, db=Depends(get_db), settings=Depe
         directory_candidates.c.observed_at_ms < report.observed_at_ms,
     ).values(observed_at_ms=report.observed_at_ms, candidates=report.model_dump(mode="json")["candidates"]))
     await db.commit()
+
+
+@router.get("/internal/mt5-monitor/history-export", include_in_schema=False)
+async def worker_export_request(request: Request, db=Depends(get_db), settings=Depends(get_settings)):
+    grant = authorize(request.headers, request.url.scheme, "history-export", settings)
+    redis = await history_export.cache()
+    row = await locked(db, grant, settings)
+    job = await history_export.get_job(redis, row)
+    if job and await history_export.get_result(redis, job) is None:
+        return JSONResponse({field: job[field] for field in ("job", "from", "until")}, headers=history_export.NO_STORE)
+    return JSONResponse(None, headers=history_export.NO_STORE)
+
+
+@router.post("/internal/mt5-monitor/history-export", status_code=204, include_in_schema=False)
+async def worker_export_result(request: Request, db=Depends(get_db), settings=Depends(get_settings)):
+    grant = authorize(request.headers, request.url.scheme, "history-export", settings)
+    result = await secret_body(request, history_export.ExportResult, max_bytes=history_export.MAX_BYTES)
+    redis = await history_export.cache()
+    row = await locked(db, grant, settings)
+    job = await history_export.get_job(redis, row)
+    if not job or job["job"] != str(result.job):
+        raise HTTPException(409, "History export superseded")
+    if any(not job["from"] * 1000 <= deal.time_msc < job["until"] * 1000 for deal in result.deals):
+        raise HTTPException(422, "Deal outside history export interval")
+    raw = json.dumps({
+        "schema": 1, "source": "MT5_WEBTERMINAL", "server": row["server"], "login": row["login"],
+        "day_utc": job["day"], "from": job["from"], "until": job["until"], "currency": result.currency,
+        "deals": [deal.model_dump() for deal in result.deals],
+    }, ensure_ascii=False, separators=(",", ":")).encode()
+    if len(raw) > history_export.MAX_BYTES:
+        raise HTTPException(413, "History export exceeds size limit")
+    encrypted = history_export.encrypt_result(raw, vault_key(settings), job)
+    await history_export.save(redis, history_export.result_key(job), encrypted,
+                              ttl=max(1, int(job["expires"] - time.time())))
 
 
 @router.post("/internal/mt5-monitor/session-report", status_code=204, include_in_schema=False)
