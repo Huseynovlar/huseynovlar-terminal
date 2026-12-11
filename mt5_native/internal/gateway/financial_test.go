@@ -5,12 +5,16 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"math"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -37,6 +41,95 @@ func makeProof(key ed25519.PrivateKey, in evidenceRequest, edit func(*signedEvid
 	encode := base64.RawURLEncoding.EncodeToString
 	signed := encode([]byte(`{"alg":"EdDSA","typ":"JWT"}`)) + "." + encode(body)
 	return signed + "." + encode(ed25519.Sign(key, []byte(signed)))
+}
+
+func TestConfiguredVerifierHTTPSBindsObservationsAndProof(t *testing.T) {
+	public, key, _ := ed25519.GenerateKey(rand.Reader)
+	_, assignmentKey, _ := ed25519.GenerateKey(rand.Reader)
+	target := assignment{identity: fixtureRow(0).identity(newUUID()), CredentialClaim: newUUID()}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		var query verifierQuery
+		if err := json.NewDecoder(request.Body).Decode(&query); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		token := strings.Split(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "), ".")
+		if len(token) != 3 {
+			t.Error("missing scoped authorization")
+			return
+		}
+		data, _ := base64.RawURLEncoding.DecodeString(token[1])
+		sig, _ := base64.RawURLEncoding.DecodeString(token[2])
+		var grant claims
+		if json.Unmarshal(data, &grant) != nil ||
+			!ed25519.Verify(assignmentKey.Public().(ed25519.PublicKey), []byte(token[0]+"."+token[1]), sig) ||
+			grant.CredentialClaim != target.CredentialClaim || grant.Audience != "mt5-native-verifier" ||
+			grant.Connection != target.Connection || request.URL.Path != "/v1/mt5-native/"+grant.Scope {
+			t.Error("wrong verifier caller or scope")
+			return
+		}
+		switch grant.Scope {
+		case "account":
+			_, _ = w.Write([]byte(`{"equity":263.5,"margin":25,"free_margin":238.5,"floating_pnl":11,"margin_level":1054,"magic":[]}`))
+		case "history":
+			_, _ = w.Write([]byte(`{"magic":[{"ticket":1,"magic":0}]}`))
+		case "proof":
+			input := evidenceRequest{identity: target.identity, Company: query.Company, Binding: query.Challenge,
+				CredentialClaim: target.CredentialClaim, Scope: query.CaptureScope, Digest: query.Digest,
+				CapturedAt: query.CapturedAt}
+			_ = json.NewEncoder(w).Encode(map[string]string{"proof": makeProof(key, input, nil)})
+		default:
+			t.Error("unexpected verifier route")
+		}
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	keyFile, caFile := filepath.Join(dir, "verifier.pem"), filepath.Join(dir, "ca.pem")
+	der, err := x509.MarshalPKIXPublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Configuration{Installation: fixtureInstallation, VerifierOrigin: server.URL, VerifierKeyFile: keyFile,
+		VerifierCAFile: caFile, HistorySpoolDir: dir, key: assignmentKey}
+	source, err := newFinancialSource(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := &syntheticSession{server: target.Server, closed: make(chan struct{})}
+	session := source.bind(base, &Supervisor{}, target)
+	if session.Binding() == source.bind(base, &Supervisor{}, target).Binding() {
+		t.Fatal("verifier reused a broker session challenge")
+	}
+	capture, totals, err := session.FinancialAccount(context.Background())
+	if err != nil || totals.Equity == nil || *totals.Equity != 263.5 || capture.Server != target.Server {
+		t.Fatal("could not fetch typed totals", err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	deals, _, err := session.HistorySnapshot(context.Background(), now.Add(-time.Hour), now)
+	if err != nil || len(deals) != 1 || deals[0].Magic == nil || *deals[0].Magic != 0 {
+		t.Fatal("explicitly observed Magic was unavailable", err)
+	}
+	v := &verifier{key: source.key, request: source.proof}
+	input := evidenceRequest{identity: target.identity, Company: target.Company, Binding: session.Binding(),
+		CredentialClaim: target.CredentialClaim, Scope: liveScope, Digest: strings.Repeat("a", 64),
+		CapturedAt: capture.ObservedAt.UnixMilli()}
+	if _, err := v.permit(context.Background(), fixtureInstallation, input); err != nil {
+		t.Fatal(err)
+	}
+	cfg.key = key
+	if _, err := newFinancialSource(cfg); err == nil {
+		t.Fatal("assignment key accepted as independent verifier")
+	}
+	if _, err := checkedMagic([]int64{1}, []ticketMagic{{Ticket: 1}}); !errors.Is(err, errFinancial) {
+		t.Fatal("missing Magic accepted as zero")
+	}
 }
 
 func TestNativeEvidenceRejectsBadScopeIdentityBindingAndFreshness(t *testing.T) {

@@ -1,18 +1,22 @@
 import os
 import sqlite3
+import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
+import jwt
 import pytest
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import select, update
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from sqlalchemy import insert, select, update
 from worker.mt5_monitor.probe import inspect_session
 from worker.mt5_monitor.spool import Spool
 
 from app.core.database import get_session_factory
 from app.db.models import User
-from app.modules.mt5_monitor.schema_v1 import connections, metadata
+from app.modules.mt5_monitor.schema_v1 import connections, directory_candidates, metadata
 from app.modules.mt5_monitor.vault import load_key, seal, unseal
 
 
@@ -141,6 +145,118 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
     async with get_session_factory()() as db:
         row = (await db.execute(select(connections))).mappings().one()
         assert row["credential"] is None and row["epoch"] == 8
+
+
+async def test_native_directory_approval_modes_and_lease(client, test_settings, tmp_path):
+    path = "https://testserver/api/v1/accounts/monitoring"
+    operator = await client.post("/api/v1/auth/bootstrap", json={
+        "username": "owner", "email": "fixture@example.org", "password": "FixtureOnly12345!",
+    })
+    headers = {"Authorization": "Bearer " + operator.json()["access_token"], "Idempotency-Key": str(uuid4())}
+    signer = Ed25519PrivateKey.generate()
+    test_settings.mt5_monitor_enabled = True
+    test_settings.mt5_monitor_native_assignment_key = signer.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    ).decode()
+    test_settings.mt5_monitor_installation = "fixture"
+    test_settings.mt5_monitor_key_id = "fixture"
+    test_settings.mt5_monitor_directory_tls_names = ["access.example.invalid"]
+    key = tmp_path / "vault"
+    key.write_bytes(os.urandom(32))
+    key.chmod(0o600)
+    test_settings.mt5_monitor_kek_file = str(key)
+    async with get_session_factory()() as db:
+        await (await db.connection()).run_sync(metadata.create_all)
+        await db.execute(insert(directory_candidates).values(id=1, observed_at_ms=0, candidates=[]))
+        await db.commit()
+    broker = {
+        "server": "Fixture-Exness", "company": "Fixture Exness", "account_mode": "DEMO",
+        "aliases": ["Fixture-Alias"], "evidence_ref": "fixture-case",
+        "endpoints": [{"address": "access.example.invalid:443", "tls_name": "access.example.invalid"}],
+    }
+    candidate = {"server": broker["server"], "metaquotes_demo_hint": False, "endpoints": broker["endpoints"]}
+    now = int(time.time())
+    discovery_token = jwt.encode({
+        "iss": "fixture", "aud": "mt5-monitor-worker", "sub": str(uuid4()), "iat": now, "exp": now + 30,
+        "jti": str(uuid4()), "connection_id": str(uuid4()), "epoch": 1,
+        "server": "", "login": "", "scope": "directory-candidates", "gateway_owner": "NATIVE", "account_mode": "DEMO",
+    }, signer, algorithm="EdDSA", headers={"kid": "native-account-gateway"})
+    assert (await client.post("https://testserver/api/v1/internal/mt5-monitor/directory-candidates",
+                              headers={"Authorization": "Bearer " + discovery_token}, json={
+                                  "observed_at_ms": now * 1000, "candidates": [candidate],
+                              })).status_code == 204
+    for mode in ("DEMO", "REAL"):
+        data = {"server": broker["server"], "account_mode": mode}
+        assert (await client.post(f"{path}/catalog/candidate", headers=headers, json=data)).json() == candidate
+        assert (await client.post(f"{path}/discover", headers=headers, json=data)).status_code == 404
+    for invalid in ("https://untrusted.example", "127.0.0.1", "169.254.169.254", "10.0.0.1"):
+        assert (await client.post(f"{path}/discover", headers=headers, json={
+            "server": invalid, "account_mode": "DEMO",
+        })).status_code == 422
+    lookup = {"server": "  fixture-alias  ", "account_mode": "DEMO"}
+    assert (await client.post(f"{path}/discover", headers=headers, json=lookup)).status_code == 404
+    for address, tls_name in (("127.0.0.1:443", "access.example.invalid"),
+                              ("access.example.invalid:443", "untrusted.example.invalid")):
+        assert (await client.put(f"{path}/catalog/approval", headers=headers, json={
+            **broker, "endpoints": [{"address": address, "tls_name": tls_name}],
+        })).status_code == 422
+    for mode in ("DEMO", "REAL"):
+        approval = await client.put(f"{path}/catalog/approval", headers=headers, json={**broker, "account_mode": mode})
+        assert approval.status_code == 200, approval.text
+        assert approval.json()["admitted"] == (mode == "DEMO")
+    assert (await client.put(f"{path}/catalog/approval", headers=headers, json={
+        **broker, "server": "Other-Fixture",
+    })).status_code == 409
+    entry, = (await client.get(f"{path}/catalog?account_mode=DEMO&q=alias", headers=headers)).json()["entries"]
+    assert entry["verification"] == "OPERATOR_VERIFIED" and "endpoints" not in entry
+    assert (await client.post(f"{path}/discover", headers=headers, json=lookup)).json() == entry
+    real_lookup = {**lookup, "account_mode": "REAL"}
+    assert (await client.post(f"{path}/discover", headers=headers, json=real_lookup)).status_code == 409
+    test_settings.mt5_monitor_native_real_enabled = True
+    assert (await client.post(f"{path}/discover", headers=headers, json=real_lookup)).status_code == 200
+    response = await client.post(path, headers=headers, json={
+        "login": "101", "server": "fixture-alias", "account_mode": "DEMO", "investor_password": "fixture-only",
+    })
+    assert response.status_code == 202, response.text
+    assigned, = (await client.get(f"{path}?view=native", headers=headers)).json()
+    assert assigned["id"] == response.json()["connection_id"] and assigned["endpoints"] == broker["endpoints"]
+    assert assigned["server"] == broker["server"] and assigned["native_account_mode"] == "DEMO"
+    assert (await client.get(path, headers=headers)).json() == []
+    worker = str(uuid4())
+
+    async def grant(scope, **overrides):
+        now = int(time.time())
+        token = jwt.encode({
+            "iss": "fixture", "aud": "mt5-monitor-worker", "sub": worker, "iat": now, "exp": now + 30,
+            "jti": str(uuid4()), "connection_id": assigned["id"], "epoch": assigned["epoch"],
+            "server": assigned["server"], "login": assigned["login"], "scope": scope,
+            "gateway_owner": "NATIVE", "account_mode": "DEMO", **overrides,
+        }, signer, algorithm="EdDSA", headers={"kid": "native-account-gateway"})
+        return await client.post(f"https://testserver/api/v1/internal/mt5-monitor/{scope}",
+                                 headers={"Authorization": "Bearer " + token})
+
+    leased = await grant("credential")
+    assert leased.status_code == 200
+    claim = leased.json()["credential_claim"]
+    assert (await grant("credential", sub=str(uuid4()))).status_code == 409
+    nonce = str(uuid4())
+    assert (await grant("heartbeat", credential_claim=claim, jti=nonce)).status_code == 204
+    assert (await grant("heartbeat", credential_claim=claim, jti=nonce)).status_code == 403
+    async with get_session_factory()() as db:
+        await db.execute(update(connections).where(connections.c.id == assigned["id"]).values(
+            lease_expires=int(time.time()) - 1,
+        ))
+        await db.commit()
+    assert (await grant("heartbeat", credential_claim=claim)).status_code == 410
+    assert (await client.post(f"{path}/catalog/withdrawal", headers=headers, json=lookup)).status_code == 404
+    assert (await client.post(f"{path}/catalog/withdrawal", headers=headers, json={
+        "server": assigned["server"], "account_mode": "DEMO",
+    })).status_code == 200
+    assert (await grant("credential")).status_code == 403
+    assert (await client.get(f"{path}?view=native", headers=headers)).json() == []
+    inactive, = (await client.get(f"{path}?view=terminal", headers=headers)).json()
+    assert inactive["epoch"] == assigned["epoch"] + 1
+    assert inactive["account_id"] is None and inactive["financial"] is None
 
 
 def test_slot_reconciliation_and_expired_assignment(tmp_path):
@@ -279,6 +395,10 @@ def test_assignment_signer_cannot_authorize_live_data(test_settings):
     test_settings.mt5_monitor_assignment_key = (
         assignment.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
     )
+    native_assignment = Ed25519PrivateKey.generate()
+    test_settings.mt5_monitor_native_assignment_key = (
+        native_assignment.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
+    )
     test_settings.mt5_monitor_verifier_key = (
         verifier.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
     )
@@ -310,6 +430,16 @@ def test_assignment_signer_cannot_authorize_live_data(test_settings):
         test_settings,
     )
     assert grant.scope == "investor-live"
+    native_claims = dict(
+        claims, gateway_owner="NATIVE", account_mode="DEMO", investor_verified=True,
+        credential_claim=str(uuid4()), company="fixture", challenge="a" * 64, capture_digest="b" * 64,
+    )
+    native_headers = {"authorization": "Bearer " + jwt.encode(native_claims, verifier, algorithm="EdDSA")}
+    with pytest.raises(HTTPException) as denied:
+        authorize(native_headers, "wss", "investor-live", test_settings)
+    assert denied.value.status_code == 403
+    test_settings.mt5_monitor_native_financial_enabled = True
+    assert authorize(native_headers, "wss", "investor-live", test_settings).gateway_owner == "NATIVE"
 
 
 async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, test_settings, monkeypatch):

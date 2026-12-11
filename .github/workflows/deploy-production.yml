@@ -1,5 +1,5 @@
 name: Deploy production
-run-name: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release(native-account):') && 'Native Account candidate only' || 'Terminal production release' }}
+run-name: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release(native-account):') && 'Native Account candidate only' || inputs.r4_application_sha != '' && 'R4 Backend and Frontend only' || 'Terminal production release' }}
 
 on:
   push:
@@ -20,6 +20,11 @@ on:
         required: false
         type: boolean
         default: false
+      r4_application_sha:
+        description: "Apply R4 Backend and Frontend only (full reviewed main SHA; requires schema 0018)"
+        required: false
+        type: string
+        default: ""
 
 # Least-privilege default: grant ZERO permissions globally; each job declares only what it needs.
 permissions: {}
@@ -48,6 +53,7 @@ jobs:
       runner_mode: ${{ steps.mode.outputs.runner_mode }}
       test_runner: ${{ steps.mode.outputs.test_runner }}
       native_only: ${{ steps.mode.outputs.native_only }}
+      r4_application: ${{ steps.changes.outputs.r4_application }}
       deploy_host: ${{ steps.net.outputs.deploy_host }}
       tag: ${{ steps.meta.outputs.tag }}
       commit_epoch: ${{ steps.meta.outputs.commit_epoch }}
@@ -159,6 +165,7 @@ jobs:
         env:
           GH_TOKEN: "${{ github.token }}"
           FORCE_FULL: "${{ inputs.force_full_build }}"
+          R4_APPLICATION_SHA: "${{ inputs.r4_application_sha }}"
         run: |
           set -euo pipefail
           if [ "$NATIVE_ACCOUNT_ONLY" = "true" ]; then
@@ -168,6 +175,22 @@ jobs:
               echo 'build_native_account=true'
               echo 'deploy_feeder=false'
               echo 'changed_summary=native_account_candidate'
+            } >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          if [ -n "$R4_APPLICATION_SHA" ]; then
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main ||
+                  "$R4_APPLICATION_SHA" != "$GITHUB_SHA" || "$FORCE_FULL" == true ]]; then
+              echo '::error::R4 requires a manual dispatch on the exact reviewed main SHA with force_full_build=false.'
+              exit 1
+            fi
+            {
+              echo 'r4_application=true'
+              echo 'build_backend=true'
+              echo 'build_frontend=true'
+              echo 'build_native_account=false'
+              echo 'deploy_feeder=false'
+              echo 'changed_summary=r4_application_only'
             } >> "$GITHUB_OUTPUT"
             exit
           fi
@@ -183,7 +206,7 @@ jobs:
             FALLBACK_REASON="gh CLI unavailable"
           else
             if ! LAST_OK_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-production.yml/runs?branch=main&status=success&per_page=100" \
-              --jq '[.workflow_runs[] | select(.display_title != "Native Account candidate only")][0].head_sha // ""' 2>/dev/null)"; then
+              --jq '[.workflow_runs[] | select(.display_title == "Terminal production release")][0].head_sha // ""' 2>/dev/null)"; then
               LAST_OK_SHA=""
               FALLBACK_REASON="gh api query failed"
             elif ! [[ "$LAST_OK_SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -529,6 +552,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       image_digest: ${{ steps.image.outputs.digest }}
+      image_tag: ${{ steps.image.outputs.tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: needs.plan.outputs.build_native_account == 'true'
@@ -537,12 +561,13 @@ jobs:
         id: image
         shell: bash
         env:
-          TAG: "${{ needs.plan.outputs.tag }}"
           NATIVE_MT5_ACCOUNT_ENABLED: "false"
           NATIVE_MT5_TERMINAL_NETWORK: existing-terminal-egress-fixture
           NATIVE_MT5_SPOOL_DIR: /var/tmp/native-account-history-fixture
         run: |
           set -euo pipefail
+          TAG="${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           export NATIVE_MT5_IMAGE="huseynovlar-native-account:$TAG"
           docker compose -f deploy/mt5-native-account/compose.yml \
             -f deploy/mt5-native-account/compose.existing-terminal.yml \
@@ -572,7 +597,7 @@ jobs:
         if: needs.plan.outputs.build_native_account == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: native-account-image-${{ needs.plan.outputs.tag }}
+          name: native-account-image-${{ steps.image.outputs.tag }}
           path: dist-images/native-account.tar.gz
           if-no-files-found: error
           retention-days: 1
@@ -595,6 +620,7 @@ jobs:
       bundle_sec: ${{ steps.pkg.outputs.duration_sec }}
       bundle_sha256: ${{ steps.pkg.outputs.bundle_sha256 }}
       native_digest: ${{ steps.pkg.outputs.native_digest }}
+      release_tag: ${{ steps.pkg.outputs.tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -616,7 +642,7 @@ jobs:
         if: needs.plan.outputs.build_native_account == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: native-account-image-${{ needs.plan.outputs.tag }}
+          name: native-account-image-${{ needs.native-account-build.outputs.image_tag }}
           path: bundle
 
       - name: Assemble final release.tgz, release-manifest.json & SHA256SUMS
@@ -633,7 +659,9 @@ jobs:
           FE_DIGEST: "${{ needs.frontend-check-and-build.outputs.image_digest }}"
           NATIVE_BUILT: "${{ needs.plan.outputs.build_native_account }}"
           NATIVE_DIGEST: "${{ needs.native-account-build.outputs.image_digest }}"
+          NATIVE_TAG: "${{ needs.native-account-build.outputs.image_tag }}"
           NATIVE_ONLY: "${{ needs.plan.outputs.native_only }}"
+          R4_APPLICATION: "${{ needs.plan.outputs.r4_application }}"
           CHANGED_SUMMARY: "${{ needs.plan.outputs.changed_summary }}"
         run: |
           set -euo pipefail
@@ -645,15 +673,26 @@ jobs:
           [ -f bundle/frontend.tar.gz ] && gzip -df bundle/frontend.tar.gz
           if [ "$NATIVE_BUILT" = "true" ]; then
             [[ "$NATIVE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+            [[ "$NATIVE_TAG" =~ ^${GITHUB_SHA:0:12}-[1-9][0-9]{0,19}-[1-9][0-9]{0,9}$ ]]
             gzip -df bundle/native-account.tar.gz
             cp deploy/mt5-native-account/compose.yml bundle/native-account.compose.yml
             cp deploy/mt5-native-account/compose.existing-terminal.yml bundle/native-account.existing-terminal.yml
           fi
           if [ "$NATIVE_ONLY" = "true" ]; then
             test "$NATIVE_BUILT:$BUILD_BE:$BUILD_FE:$DEPLOY_FEEDER" = true:false:false:false
+            TAG="$NATIVE_TAG"
             jq -n --arg tag "$TAG" --arg commit "$GITHUB_SHA" --argjson epoch "$COMMIT_EPOCH" \
               '{tag: $tag, commit_sha: $commit, commit_epoch: $epoch, delivery: "native-account-only",
                 force_deploy: false, components: {}}' > bundle/release-manifest.json
+          elif [ "$R4_APPLICATION" = "true" ]; then
+            test "$NATIVE_BUILT:$BUILD_BE:$BUILD_FE:$DEPLOY_FEEDER:$FORCE_FULL" = false:true:true:false:false
+            [[ "$BE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$FE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+            jq -n --arg tag "$TAG" --arg commit "$GITHUB_SHA" --argjson epoch "$COMMIT_EPOCH" \
+              --arg be "$BE_DIGEST" --arg fe "$FE_DIGEST" \
+              '{tag: $tag, commit_sha: $commit, commit_epoch: $epoch, delivery: "r4-application",
+                force_deploy: false, components: {
+                  backend: {built: true, digest: $be}, frontend: {built: true, digest: $fe}
+                }}' > bundle/release-manifest.json
           else
             cp deploy/docker-compose.yml bundle/docker-compose.yml
             cp deploy/scripts/deploy.sh bundle/deploy.sh
@@ -677,7 +716,7 @@ jobs:
 
           if [ "$NATIVE_BUILT" = "true" ]; then
             archive_sha="$(sha256sum bundle/native-account.tar | awk '{print $1}')"
-            jq --arg digest "$NATIVE_DIGEST" --arg image "huseynovlar-native-account:$TAG" \
+            jq --arg digest "$NATIVE_DIGEST" --arg image "huseynovlar-native-account:$NATIVE_TAG" \
               --arg archive_sha "$archive_sha" \
               '.components.native_account = {image: $image, digest: $digest, archive_sha256: $archive_sha, enabled: false}' \
               bundle/release-manifest.json > bundle/release-manifest.tmp
@@ -708,12 +747,13 @@ jobs:
           cat out/release.tgz.sha256
           echo "bundle_mb=$(awk "BEGIN {printf \"%.2f\", $BUNDLE_BYTES/1048576}")" >> "$GITHUB_OUTPUT"
           echo "bundle_sha256=$BUNDLE_SHA" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "duration_sec=$(( $(date +%s) - T0 ))" >> "$GITHUB_OUTPUT"
 
       - name: Upload single signed release bundle artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-bundle-${{ needs.plan.outputs.tag }}
+          name: release-bundle-${{ steps.pkg.outputs.tag }}
           path: |
             out/release.tgz
             out/release.tgz.sha256
@@ -722,14 +762,15 @@ jobs:
           compression-level: 0
 
       - name: Delete intermediate image artifacts immediately (save Storage quota)
-        if: always()
+        if: ${{ success() && needs.plan.outputs.native_only != 'true' }}
         shell: bash
         env:
           GH_TOKEN: "${{ github.token }}"
           TAG: "${{ needs.plan.outputs.tag }}"
+          NATIVE_TAG: "${{ needs.native-account-build.outputs.image_tag }}"
         run: |
           if command -v gh >/dev/null 2>&1; then
-            for aname in "backend-image-${TAG}" "frontend-image-${TAG}" "native-account-image-${TAG}"; do
+            for aname in "backend-image-${TAG}" "frontend-image-${TAG}" "native-account-image-${NATIVE_TAG}"; do
               IDS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" \
                 --jq ".artifacts[] | select(.name == \"${aname}\") | .id" 2>/dev/null || true)"
               for aid in $IDS; do
@@ -752,9 +793,10 @@ jobs:
     environment: production
     env:
       DEPLOY_HOST: ${{ needs.plan.outputs.deploy_host }}
-      TAG: ${{ needs.plan.outputs.tag }}
+      TAG: ${{ needs.package-release.outputs.release_tag }}
       NATIVE_BUILT: ${{ needs.plan.outputs.build_native_account }}
       NATIVE_ONLY: ${{ needs.plan.outputs.native_only }}
+      R4_APPLICATION: ${{ needs.plan.outputs.r4_application }}
       EXPECTED_NATIVE_DIGEST: ${{ needs.package-release.outputs.native_digest }}
     outputs:
       ssh_sec: ${{ steps.ssh_deploy.outputs.duration_sec }}
@@ -762,7 +804,7 @@ jobs:
       - name: Download prebuilt signed release bundle
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-bundle-${{ needs.plan.outputs.tag }}
+          name: release-bundle-${{ needs.package-release.outputs.release_tag }}
           path: release-in
 
       - name: Verify release.tgz SHA256 integrity before SSH transfer
@@ -813,13 +855,15 @@ jobs:
             -o ClearAllForwardings=yes
             -o ConnectTimeout=10
           )
-          if [ "$NATIVE_ONLY" = "true" ]; then
-            [[ "$EXPECTED_NATIVE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-            if ! ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" native-account-capabilities-v3 </dev/null |
-              grep -Fx 'native-account-stage-v3'; then
-              echo "::error::Native-only delivery requires the v3 receiver. The candidate artifact is retained for retry."
+          if [ "$NATIVE_BUILT" = "true" ]; then
+            if ! ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" native-account-capabilities-v4 </dev/null |
+              grep -Fx 'native-account-stage-v4'; then
+              echo '::error::Install the checksum-verified v4 receiver before delivering this Native candidate.'
               exit 1
             fi
+          fi
+          if [ "$NATIVE_ONLY" = "true" ]; then
+            [[ "$EXPECTED_NATIVE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
             receiver_log="$(ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "stage-native-account $TAG" < release-in/release.tgz)"
             printf '%s\n' "$receiver_log"
             expected_receipt="Native-only receipt: image=huseynovlar-native-account:$TAG digest=$EXPECTED_NATIVE_DIGEST enabled=false terminal_services=untouched path=/opt/huseynovlar-terminal/native-account-releases/$TAG"
@@ -827,14 +871,14 @@ jobs:
               echo '::error::The receiver did not confirm the disabled candidate and its exact image digest.'
               exit 1
             fi
-          elif [ "$NATIVE_BUILT" = "true" ]; then
-            if ! ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" native-account-capabilities-v1 </dev/null |
-              grep -Fx 'native-account-stage-v1'; then
-              echo "::error::Promote the checksum-verified Native-capable release receiver before delivering this bundle."
+          elif [ "$R4_APPLICATION" = "true" ]; then
+            if ! ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" r4-application-capabilities </dev/null |
+              grep -Fx 'r4-application-v1'; then
+              echo '::error::Install the checksum-verified R4 receiver before updating Backend and Frontend.'
               exit 1
             fi
-          fi
-          if [ "$NATIVE_ONLY" = "false" ]; then
+            ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "apply-r4-application $TAG" < release-in/release.tgz
+          else
             ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "$TAG" < release-in/release.tgz
           fi
           echo "duration_sec=$(( $(date +%s) - T0 ))" >> "$GITHUB_OUTPUT"
@@ -858,11 +902,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: "${{ github.token }}"
-          KEEP_ARTIFACT: "${{ needs.plan.outputs.native_only == 'true' && format('release-bundle-{0}', needs.plan.outputs.tag) || '' }}"
+          KEEP_NATIVE: "${{ needs.plan.outputs.native_only }}"
         run: |
           if command -v gh >/dev/null 2>&1; then
             IDS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" \
-              --jq ".artifacts[] | select(.name != \"$KEEP_ARTIFACT\") | .id" 2>/dev/null || true)"
+              --jq ".artifacts[] | select(\"$KEEP_NATIVE\" != \"true\" or (.name | test(\"^(release-bundle|native-account-image)-\") | not)) | .id" 2>/dev/null || true)"
             for aid in $IDS; do
               gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${aid}" >/dev/null 2>&1 || true
             done
@@ -871,7 +915,7 @@ jobs:
       - name: Write Deployment Job Summary
         shell: bash
         env:
-          TAG: "${{ needs.plan.outputs.tag }}"
+          TAG: "${{ needs.package-release.outputs.release_tag || needs.plan.outputs.tag }}"
           DEPLOY_HOST: "${{ needs.plan.outputs.deploy_host }}"
           RUNNER_MODE: "${{ needs.plan.outputs.runner_mode }}"
           TEST_RUNNER: "${{ needs.plan.outputs.test_runner }}"

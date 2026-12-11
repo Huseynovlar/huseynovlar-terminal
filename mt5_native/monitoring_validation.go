@@ -11,21 +11,22 @@ import (
 
 const maxMonitoringRecords = 16000
 
-func validatedAccountValues(body []byte) (wire.Values, error) {
+func validatedAccountValues(body []byte, observe func(int, float64)) (wire.Values, int, wire.AccountExtensionShape, error) {
 	vals, next, err := wire.ParseSeriesStrict(body, wire.AccountSchema, 0)
 	if err != nil {
-		return wire.Values{}, err
+		return nil, 0, wire.AccountExtensionShape{}, err
 	}
-	if err := wire.ValidateAccountExtension(body, next); err != nil {
-		return nil, err
+	shape, err := wire.InspectAccountExtension(body, next, observe)
+	if err != nil {
+		return nil, 0, shape, err
 	}
 	currency := vals.Str(5)
 	if len(currency) < 3 || len(currency) > 8 || strings.IndexFunc(currency, func(r rune) bool {
 		return r < 'A' || r > 'Z'
 	}) >= 0 || vals.Uint(7) == 0 || vals.Uint(6) > 8 || vals.Uint(0) > 3 {
-		return nil, errors.New("mtapi: invalid account kind, currency precision or leverage")
+		return nil, 0, shape, errors.New("mtapi: invalid account kind, currency precision or leverage")
 	}
-	return vals, nil
+	return vals, len(body) - next, shape, nil
 }
 
 func recordCount(body []byte, size int) (int, error) {

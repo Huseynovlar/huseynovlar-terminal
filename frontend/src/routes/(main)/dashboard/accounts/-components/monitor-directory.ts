@@ -4,6 +4,23 @@ export const monitoringPath = "/accounts/monitoring";
 export const monitoringPollMs = 5_000;
 
 export type MonitorSource = "MT5_MONITORING" | "TRADING_BRIDGE";
+export type AccountMode = "DEMO" | "REAL";
+
+export interface MonitorServer {
+  server: string;
+  company: string;
+  account_mode: AccountMode | null;
+  aliases: string[];
+  admitted: boolean;
+}
+
+export interface MonitorCatalog {
+  servers: string[];
+  companies?: Record<string, string>;
+  entries?: MonitorServer[];
+  monitoring_enabled?: boolean;
+  real_admission?: boolean;
+}
 
 export interface MonitorConnection {
   id: string;
@@ -17,6 +34,7 @@ export interface MonitorConnection {
   is_demo: boolean | null;
   actual: string;
   desired: string;
+  gateway_owner?: "NATIVE" | "LEGACY";
   captured_at_ms: number | null;
   financial?: {
     updated_at: string;

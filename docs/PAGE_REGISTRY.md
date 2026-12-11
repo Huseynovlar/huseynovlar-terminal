@@ -92,7 +92,7 @@ The selected account on Accounts & Brokers includes Ledger delivery progress, du
 
 Account Details and the selected account on Accounts & Brokers use the same Balance Ledger history. Journal and Treasury expose that history for the selected account when reads are enabled. Portfolio uses the existing hub route and the ledger portfolio summary.
 
-Accounts & Brokers includes the Exness read-only connection form inside Add Account when the monitoring catalog supplies allowed servers. See the [Stage 7 contract](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md).
+Accounts & Brokers includes the Exness read-only connection form inside Add Account when the monitoring catalog is enabled. The user selects DEMO or REAL and searches canonical names and aliases or checks an exact server name before submitting credentials. Administrators can review and approve verified access points from this form. The Native connection inspector can export a redacted report from the active session. [Stage 7 Broker Directory](MT5_NATIVE_ACCOUNT_R4.md#broker-directory)
 
 ## Stage 7 monitoring
 

@@ -24,7 +24,7 @@ import {
 import { AccountBalanceLedger } from "@/components/terminal/BalanceLedger";
 import { MonitorConnectionInspector, MonitorRegistrationForm } from "./-components/MonitorConnections";
 import { accountDirectoryColumns } from "./-components/monitor-columns";
-import { type DirectoryAccount, matchesDirectory, mergeDirectory, type MonitorConnection, monitoringFinancials } from "./-components/monitor-directory";
+import { type DirectoryAccount, matchesDirectory, mergeDirectory, type MonitorCatalog, type MonitorConnection, monitoringFinancials } from "./-components/monitor-directory";
 import { useMonitorDirectory } from "./-components/use-monitor-directory";
 import { LedgerSyncPanel } from "./-components/LedgerSyncPanel";
 import { ExternalBrokerAccountsSection } from "@/components/accounts/ExternalBrokerAccountsSection";
@@ -528,17 +528,13 @@ function AccountsAndBrokersPage() {
   };
 
   const [monitorMode, setMonitorMode] = useState<"bridge" | "monitor">("bridge");
-  const [monitorCompanies, setMonitorCompanies] = useState<Record<string, string>>({});
-  const [monitorServers, setMonitorServers] = useState<string[]>([]);
+  const [monitorCatalog, setMonitorCatalog] = useState<MonitorCatalog>();
   useEffect(() => {
     if (!accountModalOpen || editingAccount) return;
     const controller = new AbortController();
-    void apiRequest<{ servers: string[]; companies?: Record<string, string> }>("/accounts/monitoring/catalog", { signal: controller.signal, cache: "no-store" })
-      .then(({ servers, companies }) => {
-        if (!controller.signal.aborted) {
-          setMonitorCompanies(companies ?? {});
-          setMonitorServers(servers);
-        }
+    void apiRequest<MonitorCatalog>("/accounts/monitoring/catalog", { signal: controller.signal, cache: "no-store" })
+      .then((catalog) => {
+        if (!controller.signal.aborted) setMonitorCatalog(catalog);
       })
       .catch(() => {});
     return () => controller.abort();
@@ -546,7 +542,7 @@ function AccountsAndBrokersPage() {
 
   const openCreateAccount = () => {
     setMonitorMode("bridge");
-    setMonitorServers([]);
+    setMonitorCatalog(undefined);
     setEditingAccount(null);
     setAccForm({
       profile_id: brokers[0]?.id ?? "",
@@ -1596,12 +1592,12 @@ function AccountsAndBrokersPage() {
         title={editingAccount ? `Редактировать счёт #${editingAccount.mt5_login}` : "Новый торговый счёт MT5"}
         size="md"
       >
-        {!editingAccount && isAdmin && monitorServers.length > 0 && (
+        {!editingAccount && isAdmin && monitorCatalog && (monitorCatalog.monitoring_enabled ?? monitorCatalog.servers.length > 0) && (
           <SegmentedControl<"bridge" | "monitor"> aria-label={copy.type} value={monitorMode} onChange={setMonitorMode}
             items={[{ id: "bridge", label: "Trading Bridge" }, { id: "monitor", label: `MT5 · ${copy.monitorOnly}` }]} />
         )}
-        {accountModalOpen && !editingAccount && isAdmin && monitorMode === "monitor" ? (
-          <MonitorRegistrationForm servers={monitorServers} companies={monitorCompanies} onRegistered={handleRegistered} />
+        {accountModalOpen && !editingAccount && isAdmin && monitorMode === "monitor" && monitorCatalog ? (
+          <MonitorRegistrationForm catalog={monitorCatalog} onRegistered={handleRegistered} />
         ) : <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Брокер</label>

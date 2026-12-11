@@ -181,6 +181,10 @@ class Settings(BaseSettings):
         default_factory=dict, alias="MT5_MONITOR_NATIVE_SERVER_MODES"
     )
     mt5_monitor_native_real_enabled: bool = Field(default=False, alias="MT5_MONITOR_NATIVE_REAL_ENABLED")
+    mt5_monitor_native_financial_enabled: bool = Field(default=False, alias="MT5_MONITOR_NATIVE_FINANCIAL_ENABLED")
+    mt5_monitor_directory_tls_names: list[str] = Field(
+        default_factory=list, alias="MT5_MONITOR_DIRECTORY_TLS_NAMES"
+    )
     mt5_monitor_verifier_key: str = Field(default="", alias="MT5_MONITOR_VERIFIER_PUBLIC_KEY")
     mt5_monitor_profile_id: str = Field(default="", alias="MT5_MONITOR_EXNESS_PROFILE_ID")
     mt5_monitor_server_aliases: dict[str, str] = Field(default_factory=dict, alias="MT5_MONITOR_SERVER_ALIASES")

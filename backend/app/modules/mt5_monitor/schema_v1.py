@@ -11,6 +11,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    ForeignKey,
     Integer,
     MetaData,
     String,
@@ -21,6 +22,23 @@ from sqlalchemy import (
 )
 
 metadata = MetaData()
+broker_directory = Table(
+    "mt5_monitor_broker_directory",
+    metadata,
+    Column("server_key", String(128), primary_key=True),
+    Column("account_mode", String(4), primary_key=True),
+    Column("server", String(128), nullable=False),
+    Column("company", String(256), nullable=False),
+    Column("profile_id", String(36)),
+    Column("aliases", JSON, nullable=False),
+    Column("account_types", JSON, nullable=False),
+    Column("region", String(64)),
+    Column("endpoints", JSON, nullable=False),
+    Column("enabled", Boolean, nullable=False),
+    Column("verified_at", BigInteger, nullable=False),
+    Column("evidence_ref", String(120), nullable=False),
+    CheckConstraint("account_mode IN ('DEMO', 'REAL')", name="ck_monitor_directory_mode"),
+)
 connections = Table(
     "mt5_monitor_connections",
     metadata,
@@ -61,6 +79,22 @@ connections = Table(
         "(gateway_owner = 'NATIVE' AND native_account_mode IS NOT NULL AND native_account_mode IN ('DEMO', 'REAL'))",
         name="ck_monitor_gateway_owner",
     ),
+)
+native_reports = Table(
+    "mt5_monitor_native_reports",
+    metadata,
+    Column("connection_id", String(36), ForeignKey("mt5_monitor_connections.id", ondelete="CASCADE"), primary_key=True),
+    Column("epoch", BigInteger, nullable=False),
+    Column("credential_claim", String(36), nullable=False),
+    Column("observed_at_ms", BigInteger, nullable=False),
+    Column("summary", JSON, nullable=False),
+)
+directory_candidates = Table(
+    "mt5_monitor_directory_candidates",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("observed_at_ms", BigInteger, nullable=False),
+    Column("candidates", JSON, nullable=False),
 )
 operations = Table(
     "mt5_monitor_operations",

@@ -15,6 +15,33 @@ import (
 )
 
 var errBackend = errors.New("stage 7 request rejected or unavailable")
+var errCredentialReply = errors.New("stage 7 credential reply unavailable")
+
+type backendStatusError struct{ status int }
+
+func (e backendStatusError) Error() string { return "stage 7 request rejected" }
+
+func backendFailure(err error, credential bool) string {
+	if credential && errors.Is(err, errCredentialReply) {
+		return "CREDENTIAL_UNAVAILABLE"
+	}
+	var response backendStatusError
+	if errors.As(err, &response) {
+		switch response.status {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return "AUTHORIZATION_REJECTED"
+		case http.StatusConflict:
+			return "LEASE_HELD"
+		case http.StatusGone:
+			return "LEASE_EXPIRED"
+		case http.StatusServiceUnavailable:
+			if credential {
+				return "CREDENTIAL_UNAVAILABLE"
+			}
+		}
+	}
+	return "BACKEND_UNAVAILABLE"
+}
 
 type backend struct {
 	origin string
@@ -67,11 +94,14 @@ func (b *backend) request(ctx context.Context, method, path, permit string, body
 	}
 	response, err := b.client.Do(request)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errBackend
 	}
 	defer response.Body.Close()
 	if response.StatusCode != status {
-		return nil, errBackend
+		return nil, backendStatusError{response.StatusCode}
 	}
 	data, err := readBounded(response.Body, maxBytes)
 	if err != nil {
@@ -126,7 +156,7 @@ func (b *backend) credential(ctx context.Context, token string) (password, claim
 	}
 	if json.Unmarshal(data, &reply) != nil || reply.Password == "" || len(reply.Password) > 472 ||
 		!uuidPattern.MatchString(reply.Claim) {
-		return "", "", errBackend
+		return "", "", errCredentialReply
 	}
 	return reply.Password, reply.Claim, nil
 }
@@ -137,6 +167,17 @@ func (b *backend) diagnostic(ctx context.Context, token, state string, revoke bo
 		Revoke bool   `json:"revoke_unconfirmed_credential,omitempty"`
 	}{state, revoke})
 	_, err := b.request(ctx, http.MethodPost, "/api/v1/internal/mt5-monitor/diagnostic", token, payload, http.StatusNoContent, 0)
+	return err
+}
+
+func (b *backend) heartbeat(ctx context.Context, token string) error {
+	_, err := b.request(ctx, http.MethodPost, "/api/v1/internal/mt5-monitor/heartbeat", token, nil, http.StatusNoContent, 0)
+	return err
+}
+
+func (b *backend) verifyProgress(ctx context.Context, token string) error {
+	_, err := b.request(ctx, http.MethodPost, "/api/v1/internal/mt5-monitor/progress", token,
+		[]byte(`{"state":"VERIFYING_INVESTOR_ACCESS"}`), http.StatusNoContent, 0)
 	return err
 }
 

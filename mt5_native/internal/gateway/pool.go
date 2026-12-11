@@ -2,6 +2,9 @@ package gateway
 
 import (
 	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -15,11 +18,13 @@ type Pool struct {
 	backend  *backend
 	dial     dialAccount
 	verifier *verifier
+	source   *verifiedSource
 	spool    *historySpool
 	dials    chan struct{}
 	history  chan struct{}
 	poll     time.Duration
 	view     atomic.Pointer[poolView]
+	retired  counters // written only by Run
 }
 
 type poolAccount struct {
@@ -32,6 +37,8 @@ type poolAccount struct {
 
 type poolView struct {
 	workers            []*Supervisor
+	stopping           []*Supervisor
+	totals             counters
 	Pending            int
 	Draining           int
 	Blocked            int
@@ -50,18 +57,20 @@ type PoolStatus struct {
 	Blocked            int            `json:"blocked"`
 	DirectoryAvailable bool           `json:"directory_available"`
 	States             map[string]int `json:"states"`
-	Attempts           uint64         `json:"attempts"`
-	Captures           uint64         `json:"captures"`
-	HistoryPages       uint64         `json:"history_pages"`
-	HistoryRecords     uint64         `json:"history_records"`
-	HistoryErrors      uint64         `json:"history_errors"`
-	DiagnosticMiss     uint64         `json:"diagnostic_failures"`
-	Published          uint64         `json:"published_snapshots"`
-	AcceptedWindows    uint64         `json:"accepted_history_windows"`
+	counters
+}
+
+func (s PoolStatus) FinancialReady() bool {
+	return s.DirectoryAvailable && s.Active > 0 && s.Pending == 0 && s.Blocked == 0 && s.Draining == 0 &&
+		s.States["LIVE"] == s.Active
 }
 
 func NewPool(cfg Configuration) (*Pool, error) {
 	control, err := newBackend(cfg.Origin, cfg.BackendCAFile)
+	if err != nil {
+		return nil, err
+	}
+	source, err := newFinancialSource(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -72,13 +81,17 @@ func NewPool(cfg Configuration) (*Pool, error) {
 			return nil, err
 		}
 	}
-	return &Pool{
-		cfg: cfg, backend: control, poll: directoryPoll, spool: spool,
+	pool := &Pool{
+		cfg: cfg, backend: control, poll: directoryPoll, spool: spool, source: source,
 		dials: make(chan struct{}, cfg.ParallelDials), history: make(chan struct{}, cfg.ParallelHistory),
 		dial: func(ctx context.Context, endpoint mtapi.Endpoint, login uint64, password, server string) (session, error) {
-			return endpoint.DialAccount(ctx, login, password, server)
+			return endpoint.DialAccountWithTrace(ctx, login, password, server)
 		},
-	}, nil
+	}
+	if source != nil {
+		pool.verifier = &verifier{key: source.key, request: source.proof}
+	}
+	return pool, nil
 }
 
 func (p *Pool) Status() PoolStatus {
@@ -94,17 +107,14 @@ func (p *Pool) Status() PoolStatus {
 	status.Pending, status.Draining, status.DirectoryAvailable = view.Pending, view.Draining, view.DirectoryAvailable
 	status.Blocked = view.Blocked
 	status.Active = len(view.workers)
+	status.counters = view.totals
 	for _, worker := range view.workers {
 		current := worker.Status()
 		status.States[current.State]++
-		status.Attempts += current.Attempts
-		status.Captures += current.Captures
-		status.HistoryPages += current.HistoryPages
-		status.HistoryRecords += current.HistoryRecords
-		status.HistoryErrors += current.HistoryErrors
-		status.DiagnosticMiss += current.DiagnosticMiss
-		status.Published += current.Published
-		status.AcceptedWindows += current.AcceptedWindows
+		status.counters.add(current.counters)
+	}
+	for _, worker := range view.stopping {
+		status.counters.add(worker.Status().counters)
 	}
 	return status
 }
@@ -113,18 +123,37 @@ func (p *Pool) Status() PoolStatus {
 // independently cancellable supervisor. A draining account holds its capacity
 // until its WSS session and history lane have both exited.
 func (p *Pool) Run(ctx context.Context) {
+	discoveryCtx, stopDiscovery := context.WithCancel(ctx)
+	if len(p.cfg.DirectoryTLS) != 0 {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			p.refreshDirectory(discoveryCtx)
+		}()
+		defer func() {
+			stopDiscovery()
+			<-done
+		}()
+	} else {
+		defer stopDiscovery()
+	}
 	ticker := time.NewTicker(p.poll)
 	defer ticker.Stop()
 	accounts := make(map[string]*poolAccount)
+	var lastDiagnostic time.Time
 	defer func() {
 		for _, account := range accounts {
 			account.stop()
 		}
 		for _, account := range accounts {
 			<-account.done
+			p.retired.add(account.worker.Status().counters)
 		}
-		p.view.Store(nil)
+		p.view.Store(&poolView{totals: p.retired})
 		p.backend.client.CloseIdleConnections()
+		if p.cfg.DiagnosticsDir != "" {
+			_ = os.Remove(filepath.Join(p.cfg.DiagnosticsDir, reportName))
+		}
 	}()
 	selected := make(map[string]bool, len(p.cfg.ConnectionIDs))
 	for _, id := range p.cfg.ConnectionIDs {
@@ -152,6 +181,12 @@ func (p *Pool) Run(ctx context.Context) {
 		}
 		select {
 		case <-ticker.C:
+			if p.cfg.DiagnosticsDir != "" && time.Since(lastDiagnostic) >= diagnosticInterval {
+				lastDiagnostic = time.Now()
+				if err := p.persistDiagnostics(lastDiagnostic, accounts); err != nil {
+					slog.Warn("native account diagnostic export unavailable")
+				}
+			}
 		case <-ctx.Done():
 			return
 		}
@@ -159,10 +194,11 @@ func (p *Pool) Run(ctx context.Context) {
 }
 
 func (p *Pool) publishView(accounts map[string]*poolAccount, pending, blocked int, available bool) {
-	view := &poolView{Pending: pending, Blocked: blocked, DirectoryAvailable: available}
+	view := &poolView{Pending: pending, Blocked: blocked, DirectoryAvailable: available, totals: p.retired}
 	for _, account := range accounts {
 		if account.stopping {
 			view.Draining++
+			view.stopping = append(view.stopping, account.worker)
 		} else {
 			view.workers = append(view.workers, account.worker)
 		}
@@ -180,7 +216,8 @@ func (p *Pool) reconcile(ctx context.Context, rows []directoryRow, selected map[
 			delete(running, row.Connection)
 			delete(blocked, row.Connection)
 		} else if row.configured() && (len(selected) == 0 || selected[row.Connection]) {
-			if row.Actual == "AUTH_FAILED" || row.Actual == "IDENTITY_MISMATCH" {
+			if !row.allowedEndpoints(p.cfg) || row.Actual == "AUTH_FAILED" || row.Actual == "BROKER_AUTH_FAILED" ||
+				row.Actual == "IDENTITY_MISMATCH" {
 				// Stage 7 persists the diagnosis and resets it on an operator's
 				// new epoch. Release capacity without retrying after a restart.
 				blocked[row.Connection] = true
@@ -198,6 +235,7 @@ func (p *Pool) reconcile(ctx context.Context, rows []directoryRow, selected map[
 		}
 		select {
 		case <-account.done:
+			p.retired.add(account.worker.Status().counters)
 			delete(accounts, id)
 		default:
 		}
@@ -227,6 +265,7 @@ func (p *Pool) reconcile(ctx context.Context, rows []directoryRow, selected map[
 		id := row.identity(account.id)
 		account.worker.assigned.Store(&assignment{
 			identity: id, Expires: now.Add(20 * time.Second), Paused: row.Paused, Watermark: row.Watermark,
+			Endpoints:  row.Endpoints,
 			Credential: signPermit(p.cfg.key, p.cfg.Installation, "credential", id, "", now),
 		})
 	}
@@ -236,7 +275,8 @@ func (p *Pool) reconcile(ctx context.Context, rows []directoryRow, selected map[
 func (p *Pool) startAccount(ctx context.Context) *poolAccount {
 	ctx, cancel := context.WithCancel(ctx)
 	worker := &Supervisor{
-		cfg: p.cfg, backend: p.backend, dial: p.dial, dials: p.dials, history: p.history, verifier: p.verifier, spool: p.spool,
+		cfg: p.cfg, backend: p.backend, dial: p.dial, dials: p.dials, history: p.history, verifier: p.verifier,
+		source: p.source, spool: p.spool,
 		status: Status{State: "IDLE"},
 	}
 	account := &poolAccount{worker: worker, id: newUUID(), stop: cancel, done: make(chan struct{})}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -26,36 +27,75 @@ var errInvestorMarker = errors.New("broker reply does not demonstrate Investor M
 type dialAccount func(context.Context, mtapi.Endpoint, uint64, string, string) (session, error)
 
 type Status struct {
-	State           string     `json:"state"`
-	Assigned        bool       `json:"assigned"`
-	LastCapture     *time.Time `json:"last_capture"`
-	Attempts        uint64     `json:"attempts"`
-	Captures        uint64     `json:"captures"`
-	HistoryPages    uint64     `json:"history_pages"`
-	HistoryRecords  uint64     `json:"history_records"`
-	HistoryErrors   uint64     `json:"history_errors"`
-	DiagnosticMiss  uint64     `json:"diagnostic_failures"`
-	Published       uint64     `json:"published_snapshots"`
-	AcceptedWindows uint64     `json:"accepted_history_windows"`
+	State       string     `json:"state"`
+	Assigned    bool       `json:"assigned"`
+	LastCapture *time.Time `json:"last_capture"`
+	counters
+}
+
+type counters struct {
+	Attempts               uint64     `json:"attempts"`
+	SuccessfulConnections  uint64     `json:"successful_connections"`
+	AuthenticationFailures uint64     `json:"authentication_failures"`
+	Reconnects             uint64     `json:"reconnects"`
+	LeaseConflicts         uint64     `json:"lease_conflicts"`
+	CredentialFailures     uint64     `json:"credential_failures"`
+	Captures               uint64     `json:"captures"`
+	HistoryPages           uint64     `json:"history_pages"`
+	HistoryRecords         uint64     `json:"history_records"`
+	HistoryErrors          uint64     `json:"history_errors"`
+	DiagnosticMiss         uint64     `json:"diagnostic_failures"`
+	Published              uint64     `json:"published_snapshots"`
+	AcceptedWindows        uint64     `json:"accepted_history_windows"`
+	SessionSeconds         float64    `json:"session_uptime_seconds"`
+	LastSuccess            *time.Time `json:"last_successful_capture"`
+}
+
+func (c *counters) add(other counters) {
+	c.Attempts += other.Attempts
+	c.SuccessfulConnections += other.SuccessfulConnections
+	c.AuthenticationFailures += other.AuthenticationFailures
+	c.Reconnects += other.Reconnects
+	c.LeaseConflicts += other.LeaseConflicts
+	c.CredentialFailures += other.CredentialFailures
+	c.Captures += other.Captures
+	c.HistoryPages += other.HistoryPages
+	c.HistoryRecords += other.HistoryRecords
+	c.HistoryErrors += other.HistoryErrors
+	c.DiagnosticMiss += other.DiagnosticMiss
+	c.Published += other.Published
+	c.AcceptedWindows += other.AcceptedWindows
+	c.SessionSeconds += other.SessionSeconds
+	if other.LastSuccess != nil && (c.LastSuccess == nil || other.LastSuccess.After(*c.LastSuccess)) {
+		c.LastSuccess = other.LastSuccess
+	}
 }
 
 type Supervisor struct {
-	cfg      Configuration
-	backend  *backend
-	dial     dialAccount
-	verifier *verifier
-	spool    *historySpool
-	assigned atomic.Pointer[assignment]
-	dials    chan struct{}
-	history  chan struct{}
-	mu       sync.Mutex
-	status   Status
+	cfg           Configuration
+	backend       *backend
+	dial          dialAccount
+	verifier      *verifier
+	source        *verifiedSource
+	spool         *historySpool
+	assigned      atomic.Pointer[assignment]
+	sample        atomic.Pointer[diagnosticSample]
+	brokerReport  atomic.Pointer[sessionObservation]
+	historyReport atomic.Pointer[historyObservation]
+	dials         chan struct{}
+	history       chan struct{}
+	mu            sync.Mutex
+	status        Status
+	started       time.Time
 }
 
 func (w *Supervisor) Status() Status {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	status := w.status
+	if !w.started.IsZero() {
+		status.SessionSeconds += time.Since(w.started).Seconds()
+	}
 	if status.LastCapture != nil && time.Since(*status.LastCapture) > heartbeatStale {
 		status.State = "STALE"
 		status.LastCapture = nil
@@ -130,6 +170,9 @@ func (w *Supervisor) Run(ctx context.Context) {
 				s.State = "CONNECTING_BROKER"
 				s.LastCapture = nil
 				s.Attempts++
+				if s.SuccessfulConnections != 0 {
+					s.Reconnects++
+				}
 			})
 			go func(cursor int) { results <- w.attempt(attemptCtx, target, cursor) }(endpointCursor)
 		}
@@ -154,7 +197,7 @@ func (w *Supervisor) Run(ctx context.Context) {
 				}
 				failures = min(failures+1, 8)
 				next = time.Now().Add(backoff(failures))
-				endpointCursor = (endpointCursor + 1) % max(1, len(w.cfg.Endpoints[active.Server]))
+				endpointCursor = (endpointCursor + 1) % max(1, len(w.endpoints(target)))
 			}
 		case <-ticker.C:
 		}
@@ -167,38 +210,107 @@ func backoff(failures int) time.Duration {
 }
 
 func (w *Supervisor) report(ctx context.Context, target assignment, state string, revoke bool) bool {
+	return w.sendDiagnostic(ctx, target, state, revoke) == nil
+}
+
+func (w *Supervisor) sendDiagnostic(ctx context.Context, target assignment, state string, revoke bool) error {
 	current, ok := w.desired()
 	if !ok || current.identity != target.identity || target.CredentialClaim == "" || ctx.Err() != nil {
-		return false
+		return context.Canceled
 	}
 	token := signPermit(w.cfg.key, w.cfg.Installation, "diagnostic", target.identity, target.CredentialClaim, time.Now())
-	if err := w.backend.diagnostic(ctx, token, state, revoke); err != nil {
+	err := w.backend.diagnostic(ctx, token, state, revoke)
+	if err != nil {
 		w.modifyStatus(func(s *Status) { s.DiagnosticMiss++ })
-		return false
 	}
-	return true
+	return err
+}
+
+func (w *Supervisor) renewLease(ctx context.Context, target assignment) error {
+	ticker := time.NewTicker(directoryPoll)
+	defer ticker.Stop()
+	for {
+		current, ok := w.desired()
+		if !ok || current.identity != target.identity {
+			return context.Canceled
+		}
+		token := signPermit(w.cfg.key, w.cfg.Installation, "heartbeat", target.identity, target.CredentialClaim, time.Now())
+		if err := w.backend.heartbeat(ctx, token); err != nil {
+			w.modifyStatus(func(s *Status) { s.DiagnosticMiss++ })
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func (w *Supervisor) attempt(ctx context.Context, target assignment, cursor int) result {
 	client, state := w.connect(ctx, &target, cursor)
 	<-w.dials
 	if state != "" {
-		if state != "BACKEND_UNAVAILABLE" && ctx.Err() == nil {
+		if target.CredentialClaim != "" && ctx.Err() == nil {
 			w.report(ctx, target, state, false)
 		}
-		return result{state: state, permanent: state == "AUTH_FAILED" || state == "BROKER_DISCOVERY_FAILED"}
+		return result{state: state, permanent: state == "BROKER_AUTH_FAILED" || state == "BROKER_DISCOVERY_FAILED"}
 	}
 	defer client.Close()
+	defer w.sample.Store(nil)
+	defer w.brokerReport.Store(nil)
+	defer w.historyReport.Store(nil)
 
 	started := time.Now()
-	var err error
-	if source, ok := client.(financialSession); ok && w.financialVerifier() != nil {
-		err = w.observeFinancial(ctx, target, source)
-	} else {
-		err = w.observe(ctx, target, client)
+	w.mu.Lock()
+	w.started = started
+	w.status.SuccessfulConnections++
+	w.status.State = "VERIFYING_INVESTOR_ACCESS"
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		w.status.SessionSeconds += time.Since(w.started).Seconds()
+		w.started = time.Time{}
+		w.mu.Unlock()
+	}()
+	sessionCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.publishSessionReports(sessionCtx, target)
+	}()
+	heartbeat := make(chan error, 1)
+	go func() {
+		heartbeat <- w.renewLease(sessionCtx, target)
+		cancel()
+	}()
+	token := signPermit(w.cfg.key, w.cfg.Installation, "progress", target.identity, target.CredentialClaim, time.Now())
+	err := w.backend.verifyProgress(sessionCtx, token)
+	if err == nil {
+		if w.source != nil {
+			client = w.source.bind(client, w, target)
+		}
+		if source, ok := client.(financialSession); ok && w.financialVerifier() != nil {
+			err = w.observeFinancial(sessionCtx, target, source)
+		} else {
+			err = w.observe(sessionCtx, target, client)
+		}
 	}
+	cancel()
+	<-done
+	if w.brokerReport.Load() != nil && ctx.Err() == nil {
+		w.publishSessionReport(ctx, target)
+	}
+	leaseErr := <-heartbeat
 	if ctx.Err() != nil {
 		return result{state: "IDLE"}
+	}
+	var response backendStatusError
+	if leaseErr != nil && !errors.Is(leaseErr, context.Canceled) {
+		return result{state: backendFailure(leaseErr, false)}
+	}
+	if errors.As(err, &response) || errors.Is(err, errBackend) {
+		return result{state: backendFailure(err, false)}
 	}
 	if errors.Is(err, errIdentity) {
 		w.report(ctx, target, "IDENTITY_MISMATCH", false)
@@ -208,17 +320,21 @@ func (w *Supervisor) attempt(ctx context.Context, target assignment, cursor int)
 		revoked := w.report(ctx, target, investorUnverified, true)
 		return result{state: investorUnverified, permanent: revoked}
 	}
-	if errors.Is(err, errVerification) || errors.Is(err, errFinancial) {
+	if errors.Is(err, errVerification) {
 		w.modifyStatus(func(s *Status) { s.State, s.LastCapture = investorUnverified, nil })
 		w.report(ctx, target, investorUnverified, false)
 		return result{state: investorUnverified}
 	}
+	if errors.Is(err, errFinancial) || errors.Is(err, errReceipt) {
+		w.report(ctx, target, "FINANCIAL_DATA_UNAVAILABLE", false)
+		return result{state: "FINANCIAL_DATA_UNAVAILABLE"}
+	}
 	if err != nil && !errors.Is(err, mtapi.ErrClosed) {
 		slog.Warn("native MT5 observation failed", "diagnostic", mtapi.SafeDiagnostic("snapshot", err))
 	}
-	w.modifyStatus(func(s *Status) { s.State, s.LastCapture = "DISCONNECTED", nil })
-	w.report(ctx, target, "DISCONNECTED", false)
-	return result{state: "DISCONNECTED", stable: time.Since(started) >= 2*time.Minute}
+	state = brokerFailure(err)
+	w.report(ctx, target, state, false)
+	return result{state: state, stable: time.Since(started) >= 2*time.Minute}
 }
 
 func take(limit chan struct{}) bool {
@@ -231,15 +347,25 @@ func take(limit chan struct{}) bool {
 }
 
 func (w *Supervisor) connect(ctx context.Context, target *assignment, cursor int) (session, string) {
-	password, claim, err := w.backend.credential(ctx, target.Credential)
-	if err != nil {
-		return nil, "BACKEND_UNAVAILABLE"
-	}
-	target.CredentialClaim = claim
-	endpoints := w.cfg.Endpoints[target.Server]
+	endpoints := w.endpoints(*target)
 	if len(endpoints) == 0 {
 		return nil, "BROKER_DISCOVERY_FAILED"
 	}
+	password, claim, err := w.backend.credential(ctx, target.Credential)
+	if err != nil {
+		state := backendFailure(err, true)
+		w.modifyStatus(func(s *Status) {
+			switch state {
+			case "LEASE_HELD":
+				s.LeaseConflicts++
+			case "CREDENTIAL_UNAVAILABLE", "AUTHORIZATION_REJECTED":
+				s.CredentialFailures++
+			}
+		})
+		return nil, state
+	}
+	target.CredentialClaim = claim
+	w.modifyStatus(func(s *Status) { s.State = "AUTHENTICATING" })
 	login, _ := strconv.ParseUint(target.Login, 10, 64)
 	ctx, cancel := context.WithTimeout(ctx, 24*time.Second)
 	defer cancel()
@@ -248,6 +374,9 @@ func (w *Supervisor) connect(ctx context.Context, target *assignment, cursor int
 		endpoint := endpoints[(cursor+offset)%len(endpoints)]
 		dialCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		client, err = w.dial(dialCtx, endpoint, login, password, target.Server)
+		if err != nil && !errors.Is(err, mtapi.ErrLoginRejected) && errors.Is(dialCtx.Err(), context.DeadlineExceeded) {
+			err = context.DeadlineExceeded
+		}
 		cancel()
 		if err == nil || errors.Is(err, mtapi.ErrLoginRejected) || ctx.Err() != nil {
 			break
@@ -258,17 +387,36 @@ func (w *Supervisor) connect(ctx context.Context, target *assignment, cursor int
 		slog.Warn("native MT5 connection failed", "diagnostic", mtapi.SafeDiagnostic("connect", err))
 	}
 	if errors.Is(err, mtapi.ErrLoginRejected) {
-		return nil, "AUTH_FAILED"
+		w.modifyStatus(func(s *Status) { s.AuthenticationFailures++ })
+		return nil, "BROKER_AUTH_FAILED"
 	}
 	if err != nil {
-		return nil, "TERMINAL_CONNECT_FAILED"
+		return nil, brokerFailure(err)
 	}
 	return client, ""
 }
 
+func (w *Supervisor) endpoints(target assignment) []mtapi.Endpoint {
+	if target.Endpoints != nil {
+		return target.Endpoints
+	}
+	return w.cfg.Endpoints[target.Server]
+}
+
+func brokerFailure(err error) string {
+	var transport net.Error
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, mtapi.ErrTimeout),
+		errors.As(err, &transport) && transport.Timeout():
+		return "BROKER_TIMEOUT"
+	case err == nil, errors.Is(err, mtapi.ErrClosed), errors.Is(err, mtapi.ErrConnection):
+		return "BROKER_DISCONNECTED"
+	default:
+		return "PROTOCOL_ERROR"
+	}
+}
+
 func (w *Supervisor) observe(ctx context.Context, target assignment, client session) error {
-	ticker := time.NewTicker(snapshotInterval)
-	defer ticker.Stop()
 	laneCtx, stopHistory := context.WithCancel(ctx)
 	var history sync.WaitGroup
 	defer func() {
@@ -276,17 +424,23 @@ func (w *Supervisor) observe(ctx context.Context, target assignment, client sess
 		history.Wait()
 	}()
 	firstCapture := true
-	var leaseRefresh time.Time
+	var balance, credit float64
+	var lastDiagnostic time.Time
 	for {
-		capture, err := captureAccount(ctx, client, target.Server, func(account mtapi.Account) error {
-			if account.Server != target.Server || account.Company != target.Company ||
-				(account.Access.Kind == mtapi.AccountKindDemo) != (target.AccountMode == "DEMO") {
-				return errIdentity
-			}
-			return requireInvestorMarker(account.Access)
-		})
+		capture, _, err := readAccount(ctx, client)
 		if err != nil {
 			return err
+		}
+		accountRTT := time.Since(capture.ObservedAt)
+		consistent := capture.Server == target.Server && capture.Company == target.Company &&
+			(capture.Access.Kind == mtapi.AccountKindDemo) == (target.AccountMode == "DEMO")
+		marker := requireInvestorMarker(capture.Access) == nil
+		if !consistent || !marker {
+			w.recordSessionObservation(client, capture, consistent, marker, accountRTT, false)
+			if !consistent {
+				return errIdentity
+			}
+			return errInvestorMarker
 		}
 		current, ok := w.desired()
 		if !ok || current.identity != target.identity || ctx.Err() != nil {
@@ -295,30 +449,75 @@ func (w *Supervisor) observe(ctx context.Context, target assignment, client sess
 		w.modifyStatus(func(s *Status) {
 			s.Captures++
 			s.LastCapture = &capture.ObservedAt
+			s.LastSuccess = s.LastCapture
 			s.State = investorUnverified
 		})
-		if time.Since(leaseRefresh) >= directoryPoll {
-			if !w.report(ctx, target, investorUnverified, false) {
-				return errBackend
-			}
-			leaseRefresh = time.Now()
-		}
 		if firstCapture {
+			if err := w.sendDiagnostic(ctx, target, investorUnverified, false); err != nil {
+				return err
+			}
 			history.Add(1)
 			go func() {
 				defer history.Done()
 				w.observeHistory(laneCtx, target, client)
 			}()
-			firstCapture = false
 		}
+		capture.Positions, capture.Orders, err = client.PositionSnapshot(ctx)
+		if firstCapture || time.Since(lastDiagnostic) >= diagnosticInterval {
+			lastDiagnostic = time.Now()
+			w.recordSessionObservation(client, capture, true, true, accountRTT, err == nil)
+			if source, ok := client.(diagnosticWire); ok && w.cfg.DiagnosticsDir != "" && err == nil {
+				trace := source.AccountTrace()
+				w.sample.Store(&diagnosticSample{
+					CapturedAt: capture.ObservedAt, Account: capture.Observation,
+					LoginReplyBytes: capture.LoginReply.Bytes, ServerBuild: capture.ServerBuild, Kind: capture.Access.Kind,
+					CurrencyDigits: capture.CurrencyDigits, Positions: len(capture.Positions), Orders: len(capture.Orders),
+					BalanceChanged: !firstCapture && capture.Balance != balance,
+					CreditChanged:  !firstCapture && capture.Credit != credit, Wire: source.WireCounters(),
+					Startup: trace.Startup[:min(10, len(trace.Startup))], Frames: trace.Recent[max(0, len(trace.Recent)-12):],
+					CaptureMilliseconds: float64(time.Since(capture.ObservedAt).Microseconds()) / 1000,
+				})
+				balance, credit = capture.Balance, capture.Credit
+			}
+		}
+		firstCapture = false
 
-		select {
-		case <-ticker.C:
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-client.Done():
-			return mtapi.ErrClosed
+		if err := waitAccountUpdate(ctx, client, capture.ObservedAt); err != nil {
+			return err
 		}
+	}
+}
+
+func waitAccountUpdate(ctx context.Context, client session, observedAt time.Time) error {
+	var notifications <-chan struct{}
+	if source, ok := client.(accountPush); ok {
+		notifications = source.AccountChanges()
+	}
+	timer := time.NewTimer(snapshotInterval)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-notifications:
+		timer.Stop()
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-client.Done():
+		return mtapi.ErrClosed
+	}
+	delay := 250*time.Millisecond - time.Since(observedAt)
+	if delay <= 0 {
+		return ctx.Err()
+	}
+	debounce := time.NewTimer(delay)
+	defer debounce.Stop()
+	select {
+	case <-debounce.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-client.Done():
+		return mtapi.ErrClosed
 	}
 }
 
@@ -330,10 +529,7 @@ func requireInvestorMarker(access mtapi.AccountAccess) error {
 }
 
 func (w *Supervisor) observeHistory(ctx context.Context, target assignment, client session) {
-	if w.cfg.HistoryStart == nil {
-		return
-	}
-	cursor := w.cfg.HistoryStart.UTC().Truncate(time.Second)
+	cursor := w.historyStart(time.Now())
 	if target.Watermark != nil {
 		overlap := time.Unix(*target.Watermark, 0).UTC().Add(-2 * time.Minute)
 		if overlap.After(cursor) {
@@ -379,6 +575,7 @@ func (w *Supervisor) observeHistory(ctx context.Context, target assignment, clie
 			if current.Paused {
 				continue
 			}
+			w.recordHistoryObservation(cursor, until, page, err)
 			w.modifyStatus(func(s *Status) {
 				if err == nil {
 					s.HistoryPages++

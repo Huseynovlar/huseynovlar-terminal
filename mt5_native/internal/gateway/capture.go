@@ -51,8 +51,7 @@ func CaptureAccount(ctx context.Context, client session, server string) (Capture
 }
 
 func captureAccount(ctx context.Context, client session, server string, verify func(mtapi.Account) error) (Capture, error) {
-	observed := time.Now().UTC()
-	account, err := client.Account(ctx)
+	capture, account, err := readAccount(ctx, client)
 	if err != nil {
 		return Capture{}, err
 	}
@@ -73,16 +72,25 @@ func captureAccount(ctx context.Context, client session, server string, verify f
 		return Capture{}, mtapi.ErrClosed
 	default:
 	}
-	capture := Capture{
+	capture.Positions, capture.Orders = positions, orders
+	return capture, nil
+}
+
+func readAccount(ctx context.Context, client session) (Capture, mtapi.Account, error) {
+	observed := time.Now().UTC()
+	account, err := client.Account(ctx)
+	if err != nil {
+		return Capture{}, mtapi.Account{}, err
+	}
+	return Capture{
 		ObservedAt: observed, Source: "mt5-webterminal-wss", Investor: investorUnverified,
 		Server: account.Server, ServerBuild: account.ServerBuild, Company: account.Company,
 		Access: account.Access, LoginReply: account.LoginReply, Observation: account.Observation,
 		Currency: account.Currency, CurrencyDigits: account.CurrencyDigits, StopOutThresholds: account.StopOutThresholds,
 		Balance: account.Balance, Credit: account.Credit,
 		Equity: account.Equity, Margin: account.Margin, FreeMargin: account.FreeMargin, Profit: account.Profit,
-		Leverage: account.Leverage, Positions: positions, Orders: orders,
-	}
-	return capture, nil
+		Leverage: account.Leverage,
+	}, account, nil
 }
 
 // HistoryPage contains a bounded broker reply. The window describes the

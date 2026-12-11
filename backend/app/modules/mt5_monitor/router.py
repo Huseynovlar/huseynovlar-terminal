@@ -3,12 +3,12 @@
 import hashlib
 import hmac
 import json
-import re
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from sqlalchemy import case, func, insert, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
@@ -18,8 +18,28 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
 from app.db.models import TradingAccount, User
 from app.modules.brokers.mt5_monitor import Mt5MonitoringAdapter
+from app.modules.mt5_monitor.broker_directory import (
+    AccountMode,
+    Approval,
+    ServerLookup,
+    admitted,
+    approve,
+    configured_servers,
+    directory_name_available,
+    directory_rows,
+    native_policy,
+    public_catalog,
+    public_entry,
+    withdraw,
+)
 from app.modules.mt5_monitor.ownership import native_server_modes
-from app.modules.mt5_monitor.schema_v1 import connections, operations, portfolio_state
+from app.modules.mt5_monitor.schema_v1 import (
+    connections,
+    directory_candidates,
+    native_reports,
+    operations,
+    portfolio_state,
+)
 from app.modules.mt5_monitor.vault import load_key, seal
 
 
@@ -64,6 +84,7 @@ def status_query():
         *public,
         source,
         connections.c.credential.is_not(None).label("password_configured"),
+        connections.c.lease_expires,
         (TradingAccount.id.is_not(None) & (TradingAccount.api_key_prefix != "monitor-only")).label("bridge_available"),
         TradingAccount.profile_id.label("broker_id"),
         TradingAccount.is_demo,
@@ -81,17 +102,7 @@ class Registration(Password):
     login: str = Field(pattern=r"^[1-9][0-9]{0,19}$")
     server: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
     name: str | None = Field(default=None, min_length=1, max_length=120)
-
-
-def servers(settings):
-    return sorted(
-        {
-            s.strip()
-            for s in settings.mt5_monitor_servers.split(",")
-            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", s.strip())
-            and (not settings.mt5_monitor_companies or settings.mt5_monitor_companies.get(s.strip()))
-        }
-    )
+    account_mode: AccountMode | None = None
 
 
 async def secure_request(request: Request, settings=Depends(get_settings)):
@@ -102,12 +113,12 @@ async def secure_request(request: Request, settings=Depends(get_settings)):
         raise HTTPException(403, "Invalid request origin")
 
 
-async def secret_body(request, model):
+async def secret_body(request, model, *, max_bytes=4096):
     if request.headers.get("content-type", "").partition(";")[0] != "application/json":
         raise HTTPException(415)
     data = bytearray()
     async for part in request.stream():
-        if len(data) + len(part) > 4096:
+        if len(data) + len(part) > max_bytes:
             raise HTTPException(413)
         data.extend(part)
     try:
@@ -177,7 +188,7 @@ async def finish(db, user, key, intent, action, cid):
 def intent_for(action, cid="", body=None, key=None):
     content = [action, cid]
     if body is not None:
-        content += [body.model_dump(mode="json"), body.investor_password.get_secret_value()]
+        content += [body.model_dump(mode="json", exclude_none=True), body.investor_password.get_secret_value()]
         derived = hmac.digest(key, b"mt5-monitor-operation-v1", "sha256")
         return hmac.digest(derived, json.dumps(content, sort_keys=True).encode(), "sha256").hex()
     return hashlib.sha256(json.dumps(content).encode()).hexdigest()
@@ -187,20 +198,100 @@ catalog_router = APIRouter(tags=["monitoring"])
 
 
 @catalog_router.get("/accounts/monitoring/catalog")
-async def catalog(_=Depends(get_current_user), settings=Depends(get_settings)):
-    native = native_server_modes(settings)
-    available = [
-        server for server in servers(settings)
-        if server not in settings.mt5_monitor_native_server_modes or server in native
-    ] if settings.mt5_monitor_enabled else []
-    companies = {s: settings.mt5_monitor_companies.get(s, "Exness") for s in available}
+async def catalog(
+    account_mode: AccountMode | None = None, q: str = Query(default="", max_length=128),
+    _=Depends(get_current_user), db=Depends(get_db), settings=Depends(get_settings),
+):
+    entries = await public_catalog(db, settings) if settings.mt5_monitor_enabled else []
+    term = q.strip().casefold()
+    entries = [
+        entry for entry in entries
+        if (account_mode is None or entry["account_mode"] == account_mode)
+        and any(term in value.casefold() for value in (entry["server"], *entry["aliases"], entry["company"]))
+    ]
+    companies = {entry["server"]: entry["company"] for entry in entries if entry["admitted"]}
     brokers = sorted(set(companies.values()))
     legacy_broker = "EXNESS" if not settings.mt5_monitor_companies else brokers[0] if len(brokers) == 1 else None
-    return {"broker": legacy_broker, "platform": "MT5", "servers": available, "companies": companies}
+    return {
+        "broker": legacy_broker, "platform": "MT5", "servers": sorted(companies), "companies": companies,
+        "entries": entries, "monitoring_enabled": settings.mt5_monitor_enabled,
+        "real_admission": settings.mt5_monitor_native_real_enabled,
+    }
+
+
+async def resolve_server(db, settings, body):
+    catalog = await public_catalog(db, settings)
+    matches = [
+        row for row in catalog if body.server.strip().lower() in
+        {row["server"].lower(), *(alias.lower() for alias in row["aliases"])}
+    ]
+    if not matches:
+        raise HTTPException(404, "Broker server could not be verified")
+    for row in matches:
+        if row["account_mode"] == body.account_mode:
+            if not row["admitted"]:
+                raise HTTPException(409, "Broker server admission unavailable")
+            return row
+    raise HTTPException(422, "Account environment does not match server policy")
+
+
+@router.post("/discover", dependencies=[Depends(secure_request)])
+async def discover(body: ServerLookup, _=Depends(require_admin), db=Depends(get_db), settings=Depends(get_settings)):
+    return await resolve_server(db, settings, body)
+
+
+@router.post("/catalog/candidate", dependencies=[Depends(secure_request)])
+async def directory_candidate(
+    body: ServerLookup, _=Depends(require_admin), db=Depends(get_db), settings=Depends(get_settings),
+):
+    threshold = int((datetime.now(UTC).timestamp() - 1800) * 1000)
+    candidates = await db.scalar(select(directory_candidates.c.candidates).where(
+        directory_candidates.c.id == 1, directory_candidates.c.observed_at_ms >= threshold,
+    ))
+    for row in candidates or []:
+        if row["server"].casefold() == body.server.casefold():
+            entries = [
+                point for point in row["endpoints"] if point["tls_name"] in settings.mt5_monitor_directory_tls_names
+            ]
+            if entries:
+                return JSONResponse(dict(row, endpoints=entries), headers={"Cache-Control": "no-store, private"})
+    raise HTTPException(404, "Verified access point candidate unavailable")
+
+
+@router.put("/catalog/approval", dependencies=[Depends(secure_request)])
+async def approve_server(
+    body: Approval, user=Depends(require_admin), db=Depends(get_db), settings=Depends(get_settings),
+):
+    row = await approve(db, settings, body)
+    await record_audit(
+        db, user_id=user.id, action="monitor.catalog.approve", resource_type="mt5_broker_server",
+        resource_id=row["server"], details={"account_mode": row["account_mode"], "evidence_ref": row["evidence_ref"]},
+    )
+    await db.commit()
+    return public_entry(row, settings)
+
+
+@router.post("/catalog/withdrawal", dependencies=[Depends(secure_request)])
+async def withdraw_server(
+    body: ServerLookup, user=Depends(require_admin), db=Depends(get_db), settings=Depends(get_settings),
+):
+    row = await withdraw(db, body)
+    await record_audit(
+        db, user_id=user.id, action="monitor.catalog.withdraw", resource_type="mt5_broker_server",
+        resource_id=row["server"], details={"account_mode": row["account_mode"]},
+    )
+    await db.commit()
+    return public_entry(row, settings)
 
 
 def describe_connection(row):
     result = dict(row)
+    lease_expires = result.pop("lease_expires", None)
+    if (result["gateway_owner"] == "NATIVE" and lease_expires is not None
+            and lease_expires <= datetime.now(UTC).timestamp()
+            and result["actual"] in {"LIVE", "SYNCING_HISTORY", "INVESTOR_ACCESS_UNVERIFIED",
+                                     "VERIFYING_INVESTOR_ACCESS", "AUTHENTICATING"}):
+        result["actual"] = "LEASE_EXPIRED"
     if result["actual"] in {"LIVE", "SYNCING_HISTORY"}:
         age = datetime.now(UTC).timestamp() * 1000 - (result["captured_at_ms"] or 0)
         if not 0 <= age <= 30000:
@@ -209,7 +300,7 @@ def describe_connection(row):
         "INVESTOR_VERIFIED"
         if result["actual"] in {"LIVE", "SYNCING_HISTORY"} and result.get("captured_at_ms") is not None
         else result["actual"]
-        if result["actual"] in {"MASTER", "INVESTOR_ACCESS_UNVERIFIED", "AUTH_FAILED"}
+        if result["actual"] in {"MASTER", "INVESTOR_ACCESS_UNVERIFIED", "AUTH_FAILED", "BROKER_AUTH_FAILED"}
         else None
     )
     return result
@@ -253,7 +344,14 @@ async def list_connections(
     _=Depends(get_current_user), db=Depends(get_db), settings=Depends(get_settings),
 ):
     if view == "native":
-        native = native_server_modes(settings)
+        native = {
+            (server, mode): {"company": settings.mt5_monitor_companies[server], "endpoints": None}
+            for server, mode in native_server_modes(settings).items()
+        }
+        native.update({
+            (row["server"], row["account_mode"]): row for row in await directory_rows(db)
+            if directory_name_available(row, settings) and admitted(row, settings)
+        })
         if not native:
             return []
         rows = await db.execute(
@@ -264,10 +362,15 @@ async def list_connections(
                 connections.c.credential.is_not(None).label("password_configured"),
             ).where(
                 connections.c.gateway_owner == "NATIVE",
-                tuple_(connections.c.server, connections.c.native_account_mode).in_(list(native.items())),
+                tuple_(connections.c.server, connections.c.native_account_mode).in_(list(native)),
             ).order_by(connections.c.name, connections.c.id)
         )
-        return [dict(row, broker_company=settings.mt5_monitor_companies[row["server"]]) for row in rows.mappings()]
+        result = []
+        for row in rows.mappings():
+            policy = native[row["server"], row["native_account_mode"]]
+            result.append(dict(row, broker_company=policy["company"], endpoints=policy["endpoints"]))
+        return result
+    directory = {row["server"]: row for row in await directory_rows(db)} if view == "terminal" else {}
     projection = connections.c.projection
     query = status_query().add_columns(
         projection["source"].as_string().label("observed_source"),
@@ -284,6 +387,9 @@ async def list_connections(
     result = []
     for row in rows:
         entry = describe_directory_connection({k: v for k, v in row.items() if not k.startswith("observed_")}, settings)
+        if entry["gateway_owner"] == "NATIVE" and (policy := directory.get(entry["server"])):
+            entry["broker"] = policy["company"]
+            entry["broker_id"] = row["broker_id"] or policy["profile_id"] or entry["broker_id"]
         entry["financial"] = None
         if row["observed_at"] and entry["primary_source"] and row["observed_source"] == entry["primary_source"]:
             entry["financial"] = {
@@ -308,16 +414,21 @@ async def register(
 ):
     body = await secret_body(request, Registration)
     body.server = settings.mt5_monitor_server_aliases.get(body.server, body.server)
+    configured = body.server in configured_servers(settings)
+    mode = settings.mt5_monitor_native_server_modes.get(body.server) if configured else body.account_mode
+    if body.account_mode is not None:
+        entry = await resolve_server(db, settings, body)
+        body.server = entry["server"]
+        mode = entry["account_mode"]
     if body.name is None:
         body.name = f"MT5 {body.login}"
-    if body.server not in servers(settings) or int(body.login) >= 2**64 or not body.name.strip():
+    if (body.account_mode is None and not configured) or int(body.login) >= 2**64 or not body.name.strip():
         raise HTTPException(422, "Invalid account identity")
     key = vault_key(settings)
     intent = intent_for("register", body=body, key=key)
     if replay := await begin(db, user, idempotency_key, intent):
         return replay
-    mode = settings.mt5_monitor_native_server_modes.get(body.server)
-    if mode is not None and body.server not in native_server_modes(settings):
+    if mode is not None and await native_policy(db, settings, body.server, mode) is None:
         raise HTTPException(503, "Native monitoring unavailable for this server")
     cid = str(uuid4())
     try:
@@ -357,6 +468,44 @@ async def financial_snapshot(_=Depends(get_current_user), db=Depends(get_db)):
 
 
 
+@router.get("/{connection_id}/native-report")
+async def native_report(
+    connection_id: UUID, request: Request, _=Depends(require_admin), db=Depends(get_db), settings=Depends(get_settings),
+):
+    if request.url.scheme != "https":
+        raise HTTPException(403, "TLS required")
+    now = datetime.now(UTC).timestamp()
+    current = (
+        (native_reports.c.connection_id == connections.c.id)
+        & (native_reports.c.epoch == connections.c.epoch)
+        & (native_reports.c.credential_claim == connections.c.native_credential_claim)
+        & (native_reports.c.observed_at_ms > int((now - 120) * 1000))
+        & (connections.c.lease_expires > now)
+        & (connections.c.desired == "RUNNING")
+    )
+    query = (
+        select(*public, connections.c.lease_expires, native_reports.c.summary)
+        .select_from(connections.outerjoin(native_reports, current))
+        .where(connections.c.id == str(connection_id), connections.c.gateway_owner == "NATIVE")
+    )
+    row = (await db.execute(query)).mappings().one_or_none()
+    if row is None:
+        raise HTTPException(404)
+    state = describe_connection(row)
+    policy = await native_policy(db, settings, row["server"], row["native_account_mode"])
+    active = policy is not None and row["desired"] == "RUNNING" and (row["lease_expires"] or 0) > now
+    published = active and state["actual"] in {"LIVE", "SYNCING_HISTORY"}
+    sample = row["summary"] if active else None
+    return JSONResponse({
+        "schema": 1, "state": state["actual"], "expected_mode": row["native_account_mode"],
+        "lease_active": active, "directory_approved": policy is not None,
+        "investor_verified": published, "financial_snapshot_current": published,
+        "verified_history_from": row["history_from"], "verified_history_until": row["history_until"],
+        "last_verified_capture_ms": row["captured_at_ms"] if published else None,
+        "sample": sample,
+    }, headers={"Cache-Control": "no-store, private"})
+
+
 @router.get("/{connection_id}/status")
 async def status(connection_id: UUID, _=Depends(get_current_user), db=Depends(get_db), settings=Depends(get_settings)):
     query = status_query().add_columns(connections.c.snapshot).where(connections.c.id == str(connection_id))
@@ -365,7 +514,9 @@ async def status(connection_id: UUID, _=Depends(get_current_user), db=Depends(ge
         raise HTTPException(404)
     result = describe_connection(row)
     result.pop("snapshot")
-    adapter = Mt5MonitoringAdapter(row, settings.mt5_monitor_companies.get(row["server"], "EXNESS"))
+    policy = await native_policy(db, settings, row["server"], row["native_account_mode"])
+    company = policy["company"] if policy else settings.mt5_monitor_companies.get(row["server"], "EXNESS")
+    adapter = Mt5MonitoringAdapter(row, company)
     verification = await adapter.test_connection(account_id=row["account_id"])
     result.update(capabilities=verification.details, investor_session_current=verification.ok)
     if row["snapshot"] is not None and row["account_id"]:

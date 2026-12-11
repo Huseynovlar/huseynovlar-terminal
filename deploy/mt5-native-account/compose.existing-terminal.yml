@@ -11,6 +11,18 @@ services:
         target: /var/lib/native-account/history
         bind:
           create_host_path: false
+      - type: bind
+        source: ${NATIVE_MT5_VERIFIER_CA_FILE:-/dev/null}
+        target: /run/native/verifier-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${NATIVE_MT5_VERIFIER_PUBLIC_KEY_FILE:-/dev/null}
+        target: /run/native/verifier-public.pem
+        read_only: true
+        bind:
+          create_host_path: false
 
 networks: !override
   terminal-egress:

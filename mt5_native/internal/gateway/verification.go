@@ -29,6 +29,8 @@ type evidenceRequest struct {
 	Digest          string
 	CapturedAt      int64
 	CredentialClaim string
+	WindowFrom      int64
+	WindowUntil     int64
 }
 
 // The signer lives outside the gateway and checks the broker session

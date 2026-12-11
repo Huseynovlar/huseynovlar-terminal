@@ -2,7 +2,9 @@ package mtapi
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
@@ -23,8 +25,11 @@ import (
 
 // Config configures a Client connection.
 type Config struct {
-	authority string
-	addresses []string
+	authority      string
+	addresses      []string
+	traceAccount   bool
+	compareAccount bool
+	compareKey     [32]byte
 	// Login is the MT5 account number.
 	Login uint64
 	// Password is the account password. An investor (read-only)
@@ -121,8 +126,10 @@ type Client struct {
 	onSpec      func(SymbolSpec)
 	onReconnect func()
 
-	done      chan struct{}
-	closeOnce sync.Once
+	done           chan struct{}
+	closeOnce      sync.Once
+	accountChanges chan struct{}
+	lastTrace      atomic.Pointer[wireTrace]
 }
 
 // session is one established transport: a connection, its session
@@ -136,16 +143,19 @@ type pendingRequest struct {
 type restoreSessionKey struct{}
 
 type session struct {
-	restoring    bool // guarded by Client.sessMu
-	lastActivity atomic.Int64
-	id           uint64
-	conn         *ws.Conn
-	key          []byte
-	loginReply   LoginReplyObservation
-	received     atomic.Uint64
-	unsolicited  atomic.Uint64
-	receiveErr   error // published by closing dead
-	dead         chan struct{}
+	restoring        bool // guarded by Client.sessMu
+	lastActivity     atomic.Int64
+	id               uint64
+	conn             *ws.Conn
+	key              []byte
+	loginReply       LoginReplyObservation
+	loginCorrelation *LoginTailCorrelation
+	received         atomic.Uint64
+	unsolicited      atomic.Uint64
+	heartbeatEchoes  atomic.Uint64
+	receiveErr       error // published by closing dead
+	dead             chan struct{}
+	frames           *wireTrace
 }
 
 // Dial resolves the server, connects, performs the auth handshake and
@@ -181,6 +191,9 @@ func dial(ctx context.Context, cfg Config, market bool) (*Client, error) {
 		subscribed:  make(map[string]bool),
 		done:        make(chan struct{}),
 	}
+	if !market {
+		c.accountChanges = make(chan struct{}, 1)
+	}
 	c.baseCtx, c.baseCancel = context.WithCancel(context.Background())
 
 	sess, err := c.establish(ctx)
@@ -197,6 +210,7 @@ func dial(ctx context.Context, cfg Config, market bool) (*Client, error) {
 
 	if !cfg.AutoReconnect {
 		c.cfg.Password = ""
+		clear(c.cfg.compareKey[:])
 	}
 	if _, err := c.Account(ctx); err != nil {
 		c.Close()
@@ -260,6 +274,13 @@ func (c *Client) establish(ctx context.Context) (*session, error) {
 	c.sessMu.Lock()
 	c.nextSessID++
 	sess := &session{id: c.nextSessID, conn: conn, dead: make(chan struct{})}
+	if c.cfg.traceAccount {
+		sess.frames = &wireTrace{started: time.Now(), commands: make(map[uint16]CommandObservation)}
+		if c.cfg.compareAccount {
+			sess.frames.control = new([wireTraceLimit]FrameObservation)
+		}
+		c.lastTrace.Store(sess.frames)
+	}
 	c.sessMu.Unlock()
 
 	if err := c.authOn(ctx, sess); err != nil {
@@ -465,7 +486,17 @@ func (c *Client) loginOn(ctx context.Context, sess *session) error {
 		return responseDiagnostic("login", "command_rejected", resp).failure(nil)
 	}
 	sess.loginReply = observeLoginReply(resp.Body, c.cfg.Login)
+	if c.cfg.compareAccount && c.cfg.compareKey != [32]byte{} {
+		sess.loginCorrelation = correlateLoginTail(resp.Body[160:], c.cfg.compareKey)
+	}
 	return nil
+}
+
+func correlateLoginTail(tail []byte, key [32]byte) *LoginTailCorrelation {
+	mac := hmac.New(sha256.New, key[:])
+	mac.Write([]byte("mt5-opaque-login-tail:"))
+	mac.Write(tail)
+	return &LoginTailCorrelation{KeyID: sha256.Sum256(key[:]), Tag: [32]byte(mac.Sum(nil))}
 }
 
 func observeLoginReply(body []byte, requested uint64) LoginReplyObservation {
@@ -501,6 +532,9 @@ func (c *Client) recvHandshake(ctx context.Context, sess *session, key []byte, s
 		resp, err := sess.decodeMessage(msg, key, stage)
 		if err != nil {
 			return nil, err
+		}
+		if trace := sess.frames; trace != nil {
+			trace.receive(resp, len(msg), resp.CmdID == expected)
 		}
 		if resp.CmdID == expected {
 			return resp, nil
@@ -607,7 +641,11 @@ func (c *Client) sendEncryptedOn(sess *session, cmdID uint16, payload []byte) er
 		return connError(errors.New("session is down"))
 	default:
 	}
-	if err := sess.conn.Send(wire.PackWire(enc)); err != nil {
+	frame := wire.PackWire(enc)
+	if trace := sess.frames; trace != nil {
+		trace.add("tx", cmdID, len(frame), len(payload), false, false)
+	}
+	if err := sess.conn.Send(frame); err != nil {
 		return connError(err)
 	}
 	return nil
@@ -762,7 +800,12 @@ func (c *Client) recvLoop(sess *session) {
 			return
 		}
 		sess.lastActivity.Store(time.Now().UnixNano())
-		if c.dispatchPending(sess, resp) {
+		reply := c.dispatchPending(sess, resp, len(msg))
+		if reply {
+			continue
+		}
+		if resp.CmdID == wire.CmdHeartbeat && len(resp.Body) == 0 && resp.ResCode == 0 {
+			sess.heartbeatEchoes.Add(1)
 			continue
 		}
 		sess.unsolicited.Add(1)
@@ -770,13 +813,19 @@ func (c *Client) recvLoop(sess *session) {
 			continue
 		}
 		switch resp.CmdID {
+		case wire.CmdAcctUpdate, wire.CmdPosUpdate:
+			if c.accountChanges != nil {
+				select {
+				case c.accountChanges <- struct{}{}:
+				default:
+				}
+			}
 		case wire.CmdQuotes:
 			c.handleQuote(resp.Body)
 		case wire.CmdSymbolSpec:
 			c.handleSpec(resp.Body)
 		default:
-			// Account updates, system notices, position updates and
-			// heartbeat echoes carry no state this client tracks.
+			// System notices carry no financial state this client tracks.
 		}
 	}
 }
@@ -817,7 +866,7 @@ func (c *Client) onSessionDeath(sess *session) {
 }
 
 // dispatchPending delivers resp to a waiting request, if any.
-func (c *Client) dispatchPending(sess *session, resp *wire.Response) bool {
+func (c *Client) dispatchPending(sess *session, resp *wire.Response, frameSize int) bool {
 	request := pendingRequest{sess, resp.CmdID}
 	c.pendingMu.Lock()
 	ch, ok := c.pending[request]
@@ -825,6 +874,9 @@ func (c *Client) dispatchPending(sess *session, resp *wire.Response) bool {
 		delete(c.pending, request)
 	}
 	c.pendingMu.Unlock()
+	if trace := sess.frames; trace != nil {
+		trace.receive(resp, frameSize, ok)
+	}
 	if !ok {
 		return false
 	}

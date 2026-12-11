@@ -8,6 +8,9 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/voorz/mtapi/internal/ws"
 )
 
 // Endpoint is an operator-approved WebTerminal access point for one broker
@@ -112,23 +115,59 @@ func (e Endpoint) addresses(ctx context.Context) ([]string, error) {
 // DialAccount authenticates one generation on an approved endpoint. A caller
 // must establish a fresh client after a drop and validate its first snapshot.
 func (e Endpoint) DialAccount(ctx context.Context, login uint64, password, server string) (*Client, error) {
-	return e.dial(ctx, login, password, server, false)
+	return e.dial(ctx, login, password, server, false, false, false, [32]byte{})
+}
+
+// DialAccountWithTrace enables bounded metadata starting with the handshake.
+func (e Endpoint) DialAccountWithTrace(ctx context.Context, login uint64, password, server string) (*Client, error) {
+	return e.dial(ctx, login, password, server, false, true, false, [32]byte{})
+}
+
+// DialAccountForComparison additionally retains decoded float slots for the
+// isolated diagnostic probe. The gateway uses DialAccountWithTrace instead.
+func (e Endpoint) DialAccountForComparison(ctx context.Context, login uint64, password, server string, key [32]byte) (*Client, error) {
+	return e.dial(ctx, login, password, server, false, true, true, key)
+}
+
+// CheckWebTerminal proves reachability of /terminal over validated TLS.
+// It sends no application commands and cannot confirm a server name or mode.
+func (e Endpoint) CheckWebTerminal(ctx context.Context) error {
+	addresses, err := e.addresses(ctx)
+	if err != nil {
+		return err
+	}
+	for _, address := range addresses {
+		conn, err := ws.Dial(ctx, address, "/terminal", ws.Options{
+			TLSConfig: &tls.Config{ServerName: e.TLSName, MinVersion: tls.VersionTLS12},
+			Authority: e.Address, Timeout: 5 * time.Second,
+		})
+		if err == nil {
+			conn.Close()
+			return nil
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return errors.New("mtapi: TLS WebTerminal upgrade unavailable")
 }
 
 // DialMarket is used by the isolated protocol probe.
 func (e Endpoint) DialMarket(ctx context.Context, login uint64, password, server string) (*Client, error) {
-	return e.dial(ctx, login, password, server, true)
+	return e.dial(ctx, login, password, server, true, false, false, [32]byte{})
 }
 
-func (e Endpoint) dial(ctx context.Context, login uint64, password, server string, market bool) (*Client, error) {
+func (e Endpoint) dial(ctx context.Context, login uint64, password, server string, market, trace, compare bool, key [32]byte) (*Client, error) {
 	addresses, err := e.addresses(ctx)
 	if err != nil {
 		return nil, err
 	}
 	cfg := Config{
-		Host: addresses[0], addresses: addresses, authority: e.Address,
+		Host: addresses[0], addresses: addresses, authority: e.Address, traceAccount: trace,
 		TLSConfig: &tls.Config{ServerName: e.TLSName, MinVersion: tls.VersionTLS12},
 		Login:     login, Password: password, Server: server,
+		compareAccount: compare,
+		compareKey:     key,
 	}
 	return dial(ctx, cfg, market)
 }

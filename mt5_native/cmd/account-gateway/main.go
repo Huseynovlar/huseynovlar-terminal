@@ -52,6 +52,9 @@ func run() error {
 		_, err := io.WriteString(os.Stdout, "native account configuration valid\n")
 		return err
 	}
+	if len(os.Args) == 3 && os.Args[1] == "wire-report" {
+		return gateway.WriteWireReport(os.Stdout, os.Args[2])
+	}
 	if os.Getenv("NATIVE_MT5_ACCOUNT_ENABLED") != "true" {
 		return errors.New("native account gateway is disabled")
 	}
@@ -73,8 +76,11 @@ func run() error {
 		w.WriteHeader(http.StatusOK)
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
-		// Readiness refers to authorized Stage 7 financial delivery.
-		http.Error(w, "native investor verification unavailable", http.StatusServiceUnavailable)
+		if !pool.Status().FinancialReady() {
+			http.Error(w, "verified Native financial data unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
 	})
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

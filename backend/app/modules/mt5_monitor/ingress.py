@@ -6,7 +6,7 @@ import json
 import logging
 import time
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 import jwt
@@ -28,11 +28,14 @@ from app.modules.balance_ledger.domain import add, money, report_usd
 from app.modules.balance_ledger.flags import capture
 from app.modules.balance_ledger.history_sync import HistoryEvent
 from app.modules.balance_ledger.service import digest, event_payload, record, record_observed_anchor
-from app.modules.mt5_monitor.ownership import NATIVE_KEY_ID, native_key, native_server_modes
-from app.modules.mt5_monitor.router import vault_key
+from app.modules.mt5_monitor.broker_directory import DirectoryDiscovery, native_policy
+from app.modules.mt5_monitor.ownership import NATIVE_KEY_ID, native_key
+from app.modules.mt5_monitor.router import secret_body, vault_key
 from app.modules.mt5_monitor.schema_v1 import (
     connections,
+    directory_candidates,
     historical_orders,
+    native_reports,
     permits,
     receipts,
     store_projection,
@@ -60,7 +63,8 @@ class Permit(BaseModel):
     iat: int
     exp: int
     scope: Literal[
-        "credential", "investor-history", "investor-replay", "investor-live", "diagnostic", "capacity", "progress"
+        "credential", "investor-history", "investor-replay", "investor-live", "diagnostic", "capacity", "progress",
+        "heartbeat", "session-report", "directory-candidates",
     ]
     capture_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     login: str
@@ -80,7 +84,9 @@ def authorize(headers, scheme, scope, settings):
     if prefix != "Bearer" or not token or len(token) > 4096 or not settings.mt5_monitor_installation:
         raise HTTPException(403)
     try:
-        assignment = scope in {"credential", "diagnostic", "capacity", "progress"}
+        assignment = scope in {
+            "credential", "diagnostic", "capacity", "progress", "heartbeat", "session-report", "directory-candidates",
+        }
         native_assignment = assignment and jwt.get_unverified_header(token).get("kid") == NATIVE_KEY_ID
         if assignment:
             key = native_key(settings) if native_assignment else settings.mt5_monitor_assignment_key
@@ -104,11 +110,15 @@ def authorize(headers, scheme, scope, settings):
     native = permit.gateway_owner == "NATIVE"
     if assignment and native != native_assignment:
         raise HTTPException(403)
+    if scope in {"heartbeat", "session-report", "directory-candidates"} and not native:
+        raise HTTPException(403)
     if native and (
         permit.account_mode is None
-        or native_server_modes(settings).get(permit.server) != permit.account_mode
+        or native_key(settings) is None
+        or permit.account_mode == "REAL" and not settings.mt5_monitor_native_real_enabled
         or (not assignment and (
-            permit.investor_verified is not True
+            not settings.mt5_monitor_native_financial_enabled
+            or permit.investor_verified is not True
             or permit.credential_claim is None
             or not permit.company or not permit.capture_digest
             or not permit.challenge or len(permit.challenge) != 64
@@ -119,7 +129,7 @@ def authorize(headers, scheme, scope, settings):
     return permit
 
 
-async def locked(db, grant):
+async def locked(db, grant, settings):
     row = (
         (await db.execute(select(connections).where(connections.c.id == str(grant.connection_id)).with_for_update()))
         .mappings()
@@ -141,11 +151,20 @@ async def locked(db, grant):
         or grant.exp <= time.time()
     ):
         raise HTTPException(403)
-    return row
+    if grant.gateway_owner == "NATIVE":
+        policy = await native_policy(db, settings, grant.server, grant.account_mode)
+        if policy is None or grant.scope.startswith("investor-") and grant.company != policy["company"]:
+            raise HTTPException(403)
+        if grant.scope not in {"credential", "capacity"}:
+            if row["lease_owner"] != str(grant.sub):
+                raise HTTPException(403)
+            if (row["lease_expires"] or 0) <= time.time():
+                raise HTTPException(410, "Native lease expired")
+    return dict(row, directory_profile_id=policy["profile_id"]) if grant.gateway_owner == "NATIVE" else row
 
 
-async def claim(db, grant):
-    row = await locked(db, grant)
+async def claim(db, grant, settings=None):
+    row = await locked(db, grant, settings if settings is not None else get_settings())
     now = int(time.time())
     if row["lease_expires"] and row["lease_expires"] > now and row["lease_owner"] != str(grant.sub):
         raise HTTPException(409, "Lease held")
@@ -175,7 +194,8 @@ async def claim(db, grant):
         values["live_session" if grant.scope == "investor-live" else "stream_session"] = str(grant.jti)
     else:
         values.update(
-            actual="DISCOVERING_BROKER", stream_session=None, live_session=None, native_session_binding=None,
+            actual="AUTHENTICATING" if grant.gateway_owner == "NATIVE" else "DISCOVERING_BROKER",
+            stream_session=None, live_session=None, native_session_binding=None,
             native_credential_claim=str(grant.jti) if grant.gateway_owner == "NATIVE" else None,
         )
     await db.execute(update(connections).where(connections.c.id == row["id"]).values(**values))
@@ -185,7 +205,7 @@ async def claim(db, grant):
 @router.post("/internal/mt5-monitor/credential", include_in_schema=False)
 async def worker_credential(request: Request, db=Depends(get_db), settings=Depends(get_settings)):
     grant = authorize(request.headers, request.url.scheme, "credential", settings)
-    row = await claim(db, grant)
+    row = await claim(db, grant, settings)
     envelope = row["credential"]
     if envelope["key_id"] != settings.mt5_monitor_key_id:
         raise HTTPException(503, "Credential key unavailable")
@@ -209,7 +229,7 @@ async def worker_credential(request: Request, db=Depends(get_db), settings=Depen
 @router.post("/internal/mt5-monitor/capacity", status_code=204)
 async def waiting_for_capacity(request: Request, db=Depends(get_db), settings=Depends(get_settings)):
     grant = authorize(request.headers, request.url.scheme, "capacity", settings)
-    row = await locked(db, grant)
+    row = await locked(db, grant, settings)
     if row["lease_expires"] and row["lease_expires"] > time.time():
         raise HTTPException(409, "Slot already leased")
     try:
@@ -231,13 +251,17 @@ async def bootstrap_progress(
     body: BootstrapProgress, request: Request, db=Depends(get_db), settings=Depends(get_settings)
 ):
     grant = authorize(request.headers, request.url.scheme, "progress", settings)
-    row = await locked(db, grant)
+    row = await locked(db, grant, settings)
     previous = {
         "PREPARING_TERMINAL": "DISCOVERING_BROKER", "CONNECTING_BROKER": "PREPARING_TERMINAL",
         "AUTHENTICATING": "CONNECTING_BROKER", "INITIALIZING_IPC": "AUTHENTICATING",
         "VERIFYING_INVESTOR_ACCESS": "INITIALIZING_IPC",
     }
-    if row["lease_owner"] != str(grant.sub) or row["actual"] != previous[body.state]:
+    if grant.gateway_owner == "NATIVE":
+        allowed = body.state == "VERIFYING_INVESTOR_ACCESS" and row["actual"] == "AUTHENTICATING"
+    else:
+        allowed = row["actual"] == previous[body.state]
+    if row["lease_owner"] != str(grant.sub) or not allowed:
         raise HTTPException(409)
     await db.execute(update(connections).where(connections.c.id == row["id"]).values(actual=body.state))
     await db.commit()
@@ -259,16 +283,19 @@ class Diagnostic(BaseModel):
         "TERMINAL_CONNECT_FAILED",
         "BROKER_DISCOVERY_FAILED",
         "TERMINAL_BOOTSTRAP_FAILED",
+        "BROKER_AUTH_FAILED",
+        "BROKER_DISCONNECTED",
+        "BROKER_TIMEOUT",
+        "PROTOCOL_ERROR",
+        "FINANCIAL_DATA_UNAVAILABLE",
     ]
 
 
 @router.post("/internal/mt5-monitor/diagnostic", status_code=204)
 async def diagnostic(body: Diagnostic, request: Request, db=Depends(get_db), settings=Depends(get_settings)):
     grant = authorize(request.headers, request.url.scheme, "diagnostic", settings)
-    row = await locked(db, grant)
-    if row["lease_owner"] != str(grant.sub) or (
-        grant.gateway_owner == "NATIVE" and (row["lease_expires"] or 0) <= time.time()
-    ):
+    row = await locked(db, grant, settings)
+    if row["lease_owner"] != str(grant.sub):
         raise HTTPException(403)
     if body.revoke_unconfirmed_credential and (
         grant.gateway_owner != "NATIVE" or body.state != "INVESTOR_ACCESS_UNVERIFIED"
@@ -291,6 +318,138 @@ async def diagnostic(body: Diagnostic, request: Request, db=Depends(get_db), set
             epoch=row["epoch"] + 1,
         )
     await db.execute(update(connections).where(connections.c.id == row["id"]).values(**changes))
+    await db.commit()
+
+
+@router.post("/internal/mt5-monitor/heartbeat", status_code=204, include_in_schema=False)
+async def heartbeat(request: Request, db=Depends(get_db), settings=Depends(get_settings)):
+    grant = authorize(request.headers, request.url.scheme, "heartbeat", settings)
+    row = await locked(db, grant, settings)
+    await db.execute(delete(permits).where(permits.c.expires <= int(time.time())))
+    try:
+        await db.execute(insert(permits).values(jti=str(grant.jti), expires=grant.exp))
+    except IntegrityError:
+        raise HTTPException(403) from None
+    await db.execute(update(connections).where(connections.c.id == row["id"]).values(
+        lease_expires=max(row["lease_expires"], grant.exp),
+    ))
+    await db.commit()
+
+
+ReportCount = Annotated[int, Field(ge=0, lt=2**53)]
+ReportSecond = Annotated[int, Field(ge=0, le=253402300799)]
+
+
+class ReportHistory(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    requested_from: ReportSecond
+    requested_until: ReportSecond
+    deals: ReportCount | None
+    orders: ReportCount | None
+
+
+class ReportAccountExtension(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    groups: Annotated[int, Field(ge=0, le=1024)]
+    scalar_bytes: Annotated[int, Field(ge=0, le=16)]
+    margin_rules: Annotated[int, Field(ge=0, le=1024)] | None = None
+    margin_tiers: Annotated[int, Field(ge=0, le=1024)]
+    commission_rules: Annotated[int, Field(ge=0, le=1024)] | None = None
+    commission_tiers: Annotated[int, Field(ge=0, le=1024)]
+
+
+class ReportFrame(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    sequence: ReportCount
+    elapsed_ms: ReportCount
+    direction: Literal["tx", "rx"]
+    command: Annotated[int, Field(ge=0, le=65535)]
+    frame_bytes: Annotated[int, Field(ge=0, le=16 << 20)]
+    body_bytes: Annotated[int, Field(ge=0, le=16 << 20)]
+    requested_reply: bool
+    nonzero_status: bool
+    heartbeat_echo: bool = False
+    system_body_class: Literal["four_byte_zero", "four_byte_nonzero"] | None = None
+
+
+class NativeSessionReport(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    observed_at_ms: ReportCount
+    server_build: Annotated[int, Field(ge=0, le=65535)]
+    broker_mode: Literal["DEMO", "REAL", "UNKNOWN"]
+    account_kind: Annotated[int, Field(ge=0, le=3)]
+    identity_consistent: bool
+    investor_marker: bool
+    permission_flags: Annotated[int, Field(ge=0, lt=2**32)]
+    record_bytes: Annotated[int, Field(ge=0, le=16 << 20)]
+    extension_bytes: Annotated[int, Field(ge=0, le=16 << 20)]
+    login_reply_bytes: Annotated[int, Field(ge=0, le=16 << 20)]
+    login_tail_class: Literal["unavailable", "zero", "matches_request", "differs_from_request"]
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3,8}$")]
+    currency_digits: Annotated[int, Field(ge=0, le=8)]
+    position_reply_bytes: Annotated[int, Field(ge=0, le=16 << 20)] | None
+    history_reply_bytes: Annotated[int, Field(ge=0, le=16 << 20)] | None
+    extension_shape: ReportAccountExtension | None
+    startup: list[ReportFrame] = Field(max_length=16)
+    account_rtt_ms: Annotated[int, Field(ge=0, le=120000)]
+    positions: ReportCount | None
+    orders: ReportCount | None
+    attempts: ReportCount
+    reconnects: ReportCount
+    authentication_failures: ReportCount
+    captures: ReportCount
+    history: ReportHistory | None
+    # Command, sent, replies, unsolicited (excluding heartbeat), errors, heartbeat echoes.
+    commands: list[tuple[Annotated[int, Field(ge=0, le=65535)], ReportCount, ReportCount,
+                         ReportCount, ReportCount, ReportCount]] = Field(max_length=64)
+
+
+@router.post("/internal/mt5-monitor/directory-candidates", status_code=204, include_in_schema=False)
+async def publish_candidates(request: Request, db=Depends(get_db), settings=Depends(get_settings)):
+    authorize(request.headers, request.url.scheme, "directory-candidates", settings)
+    report = await secret_body(request, DirectoryDiscovery, max_bytes=65536)
+    now = time.time_ns() // 1000000
+    if not -5000 <= now - report.observed_at_ms <= 30000:
+        raise HTTPException(422, "Invalid directory observation time")
+    names = {candidate.server.casefold() for candidate in report.candidates}
+    if len(names) != len(report.candidates) or any(
+        entry.tls_name not in settings.mt5_monitor_directory_tls_names
+        for candidate in report.candidates for entry in candidate.endpoints
+    ):
+        raise HTTPException(422, "Invalid directory observations")
+    await db.execute(update(directory_candidates).where(
+        directory_candidates.c.id == 1,
+        directory_candidates.c.observed_at_ms < report.observed_at_ms,
+    ).values(observed_at_ms=report.observed_at_ms, candidates=report.model_dump(mode="json")["candidates"]))
+    await db.commit()
+
+
+@router.post("/internal/mt5-monitor/session-report", status_code=204, include_in_schema=False)
+async def session_report(request: Request, db=Depends(get_db), settings=Depends(get_settings)):
+    grant = authorize(request.headers, request.url.scheme, "session-report", settings)
+    report = await secret_body(request, NativeSessionReport, max_bytes=16384)
+    now = time.time_ns() // 1000000
+    if (not -5000 <= now - report.observed_at_ms <= 30000
+            or report.extension_bytes > report.record_bytes
+            or len({command[0] for command in report.commands}) != len(report.commands)
+            or report.history is not None
+            and not 0 < report.history.requested_until - report.history.requested_from <= 86400):
+        raise HTTPException(422, "Invalid session observation")
+    row = await locked(db, grant, settings)
+    key = native_reports.c.connection_id == row["id"]
+    previous = (await db.execute(select(
+        native_reports.c.epoch, native_reports.c.credential_claim, native_reports.c.observed_at_ms,
+    ).where(key))).one_or_none()
+    values = dict(
+        epoch=grant.epoch, credential_claim=str(grant.credential_claim), observed_at_ms=report.observed_at_ms,
+        summary=report.model_dump(mode="json"),
+    )
+    if previous is None:
+        await db.execute(insert(native_reports).values(connection_id=row["id"], **values))
+    elif (previous.epoch, previous.credential_claim) != (grant.epoch, str(grant.credential_claim)) or (
+        previous.observed_at_ms < report.observed_at_ms
+    ):
+        await db.execute(update(native_reports).where(key).values(**values))
     await db.commit()
 
 
@@ -349,7 +508,7 @@ class LiveSnapshot(BaseModel):
 
 
 async def accept_snapshot(db, grant, snapshot, settings):
-    row = await locked(db, grant)
+    row = await locked(db, grant, settings)
     if (
         grant.scope != "investor-live"
         or row["live_session"] != str(grant.jti)
@@ -365,9 +524,12 @@ async def accept_snapshot(db, grant, snapshot, settings):
     age = int(time.time() * 1000) - snapshot.captured_at_ms
     if not 0 <= age <= 30000 or snapshot.captured_at_ms <= (row["captured_at_ms"] or 0):
         raise HTTPException(409, "Stale account snapshot")
-    if settings.mt5_monitor_companies and settings.mt5_monitor_companies.get(row["server"]) != grant.company:
+    if (grant.gateway_owner == "LEGACY" and settings.mt5_monitor_companies
+            and settings.mt5_monitor_companies.get(row["server"]) != grant.company):
         raise HTTPException(409, "Broker company mismatch")
-    profile_id = settings.mt5_monitor_profile_by_server.get(row["server"], settings.mt5_monitor_profile_id)
+    profile_id = row.get("directory_profile_id") or settings.mt5_monitor_profile_by_server.get(
+        row["server"], settings.mt5_monitor_profile_id,
+    )
     profile = await db.scalar(
         select(ExnessProfile)
         .where(ExnessProfile.id == profile_id, ExnessProfile.is_archived.is_(False))
@@ -464,6 +626,12 @@ async def accept_snapshot(db, grant, snapshot, settings):
                     ),
                 )
             )
+    history_current = row["history_until"] is not None or row["history_paused"]
+    if grant.gateway_owner == "NATIVE":
+        # Initial and reconnect backfill must reach the live interval before LIVE.
+        history_current = row["history_until"] is not None and (
+            row["history_until"] >= snapshot.captured_at_ms // 1000 - 120
+        )
     await db.execute(
         update(connections)
         .where(connections.c.id == row["id"])
@@ -472,7 +640,7 @@ async def accept_snapshot(db, grant, snapshot, settings):
             **({"source_override": primary, "pending_source": None, "source_epoch": row["source_epoch"] + 1}
                if promoting else {}),
             snapshot=snapshot.model_dump(mode="json"),
-            actual="LIVE" if row["history_until"] is not None or row["history_paused"] else "SYNCING_HISTORY",
+            actual="LIVE" if history_current else "SYNCING_HISTORY",
             captured_at_ms=snapshot.captured_at_ms,
             native_session_binding=grant.challenge if grant.gateway_owner == "NATIVE" else None,
         )
@@ -715,7 +883,7 @@ def history_page(wire, grant, settings):
 
 async def accept_batch(db, grant, wire, settings):
     batch, preceding_receipt = history_page(wire, grant, settings)
-    row = await locked(db, grant)
+    row = await locked(db, grant, settings)
     if (
         grant.scope != "investor-replay"
         or row["history_paused"]
@@ -726,13 +894,15 @@ async def accept_batch(db, grant, wire, settings):
         or grant.gateway_owner == "NATIVE" and row["native_session_binding"] != grant.challenge
     ):
         raise HTTPException(403)
+    profile_id = row.get("directory_profile_id") or settings.mt5_monitor_profile_by_server.get(
+        row["server"], settings.mt5_monitor_profile_id
+    )
     account = await db.scalar(
         select(TradingAccount)
         .where(
             TradingAccount.mt5_server == row["server"],
             TradingAccount.mt5_login == row["login"],
-            TradingAccount.profile_id
-            == settings.mt5_monitor_profile_by_server.get(row["server"], settings.mt5_monitor_profile_id),
+            TradingAccount.profile_id == profile_id,
             TradingAccount.platform == "MT5",
         )
         .with_for_update()
@@ -831,7 +1001,7 @@ async def ingest(socket: WebSocket, settings=Depends(get_settings)):
         grant = authorize(socket.headers, socket.url.scheme, scope, settings)
         factory = get_session_factory()
         async with factory() as db:
-            await claim(db, grant)
+            await claim(db, grant, settings)
             cursor = await watermark(db, grant)
             await db.commit()
         await socket.accept()
@@ -858,7 +1028,7 @@ async def ingest(socket: WebSocket, settings=Depends(get_settings)):
                             grant.epoch,
                         ):
                             raise HTTPException(403)
-                        await claim(db, renewed)
+                        await claim(db, renewed, settings)
                         await db.commit()
                         grant = renewed
                         await socket.send_json({"type": "renewed", "epoch": grant.epoch})

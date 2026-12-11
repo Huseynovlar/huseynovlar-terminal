@@ -104,6 +104,6 @@ KLineChartPro coalesces committed account history invalidations and re-reads the
 
 KLineChartPro displays active pending-order price levels in the portfolio chart beside open positions. The shared toggle controls both. Pending levels use dashed primary-token badges and follow the account, broker symbol and current transport freshness.
 
-MonitorConnections renders the catalog company selector and displays connection and history phases from the monitoring API. Bootstrap status labels are localized in Russian, English and Azerbaijani.
+MonitorConnections renders the account environment segment, searchable server combobox and exact-name lookup. Catalog approval and REAL admission control whether the registration action is enabled. The Inspector distinguishes a successful broker connection awaiting independent investor verification from a rejected broker sign-in. The administrator can review exact-name access point candidates and view and export the active session report in the Native connection inspector. Labels are localized in Russian, English and Azerbaijani. [Stage 7 Broker Directory](MT5_NATIVE_ACCOUNT_R4.md#broker-directory)
 
 The monitoring directory hook uses the Terminal view of the existing collection. It merges a verified DEMO or REAL account by canonical UUID. A registration awaiting verified identity has a nullable account type and no financial projection. [Monitoring API](DATA_INTEGRATION.md)

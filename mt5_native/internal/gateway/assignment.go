@@ -3,6 +3,7 @@ package gateway
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -11,9 +12,12 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/voorz/mtapi"
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -26,6 +30,7 @@ type identity struct {
 	Worker      string
 	AccountMode string
 	Company     string
+	EndpointsID [32]byte
 }
 
 type assignment struct {
@@ -35,21 +40,23 @@ type assignment struct {
 	CredentialClaim string
 	Paused          bool
 	Watermark       *int64
+	Endpoints       []mtapi.Endpoint
 }
 
 type directoryRow struct {
-	Connection         string `json:"id"`
-	Epoch              int64  `json:"epoch"`
-	Login              string `json:"login"`
-	Server             string `json:"server"`
-	Desired            string `json:"desired"`
-	Actual             string `json:"actual"`
-	PasswordConfigured bool   `json:"password_configured"`
-	Paused             bool   `json:"history_paused"`
-	Watermark          *int64 `json:"history_until"`
-	GatewayOwner       string `json:"gateway_owner"`
-	AccountMode        string `json:"native_account_mode"`
-	Company            string `json:"broker_company"`
+	Connection         string           `json:"id"`
+	Epoch              int64            `json:"epoch"`
+	Login              string           `json:"login"`
+	Server             string           `json:"server"`
+	Desired            string           `json:"desired"`
+	Actual             string           `json:"actual"`
+	PasswordConfigured bool             `json:"password_configured"`
+	Paused             bool             `json:"history_paused"`
+	Watermark          *int64           `json:"history_until"`
+	GatewayOwner       string           `json:"gateway_owner"`
+	AccountMode        string           `json:"native_account_mode"`
+	Company            string           `json:"broker_company"`
+	Endpoints          []mtapi.Endpoint `json:"endpoints"`
 }
 
 func (r directoryRow) configured() bool {
@@ -62,10 +69,26 @@ func (r directoryRow) configured() bool {
 }
 
 func (r directoryRow) identity(worker string) identity {
+	endpoints, _ := json.Marshal(r.Endpoints)
 	return identity{
 		Connection: r.Connection, Epoch: r.Epoch, Login: r.Login, Server: r.Server, Worker: worker,
-		AccountMode: r.AccountMode, Company: r.Company,
+		AccountMode: r.AccountMode, Company: r.Company, EndpointsID: sha256.Sum256(endpoints),
 	}
+}
+
+func (r directoryRow) allowedEndpoints(cfg Configuration) bool {
+	if r.Endpoints == nil {
+		return true // R3 static assignment.
+	}
+	if len(r.Endpoints) < 1 || len(r.Endpoints) > 3 {
+		return false
+	}
+	for _, endpoint := range r.Endpoints {
+		if endpoint.Validate() != nil || !slices.Contains(cfg.DirectoryTLS, endpoint.TLSName) {
+			return false
+		}
+	}
+	return true
 }
 
 type claims struct {
@@ -94,8 +117,12 @@ func newUUID() string {
 }
 
 func signPermit(key ed25519.PrivateKey, installation, scope string, target identity, claim string, now time.Time) string {
+	return signScopedPermit(key, installation, "mt5-monitor-worker", scope, target, claim, now)
+}
+
+func signScopedPermit(key ed25519.PrivateKey, installation, audience, scope string, target identity, claim string, now time.Time) string {
 	body, _ := json.Marshal(claims{
-		Audience: "mt5-monitor-worker", Issuer: installation, Scope: scope,
+		Audience: audience, Issuer: installation, Scope: scope,
 		Worker: target.Worker, Nonce: newUUID(), Connection: target.Connection, Epoch: target.Epoch,
 		Login: target.Login, Server: target.Server, IssuedAt: now.Unix(), Expires: now.Add(30 * time.Second).Unix(),
 		GatewayOwner: "NATIVE", AccountMode: target.AccountMode, CredentialClaim: claim,

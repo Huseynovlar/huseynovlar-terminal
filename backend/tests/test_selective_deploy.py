@@ -119,7 +119,9 @@ if args[0] == "images":
     sys.exit(0)
 
 if args[:2] == ["exec", "terminal-postgres"]:
-    print(load_state().get("native_ownership_columns", 4))
+    key = "alembic_version" if "SELECT version_num" in " ".join(args) else "native_ownership_columns"
+    default = "0018_monitor_native_reports" if key == "alembic_version" else 4
+    print(load_state().get(key, default))
     sys.exit(0)
 
 if args[0] == "inspect":
@@ -189,10 +191,12 @@ if args[0] == "compose":
                     for svc, img in resolved.items()
                 }}
             }}
+            out["services"]["backend"]["environment"] = load_state().get("backend_environment", {{}})
             print(json.dumps(out))
         sys.exit(0)
     if "up" in args:
         st = load_state()
+        scoped = args[-1] if "--no-deps" in args else None
         for svc, img in resolved.items():
             if img not in st["images"]:
                 sys.stderr.write(f"ERROR: pull_policy=never and local image missing: {{img}}\\n")
@@ -206,12 +210,16 @@ if args[0] == "compose":
             "market-ingest": "terminal-market-ingest",
         }}
         for svc, cname in cmap.items():
+            if scoped and svc != scoped:
+                continue
             prev_img = st["containers"].get(cname, {{}}).get("image")
             if prev_img != resolved[svc]:
                 recreated.append(cname)
                 st["containers"][cname] = {{"status": "running", "health": "healthy", "image": resolved[svc]}}
         save_state(st)
         log_cmd({{"cmd": "compose_up", "env": env_tags, "resolved": resolved, "recreated": recreated, "args": args}})
+        if scoped and resolved[scoped] == st.get("fail_r4_image"):
+            sys.exit(1)
         sys.exit(0)
     if "logs" in args:
         sys.exit(0)
@@ -265,7 +273,9 @@ def _build_release_tgz(
     fe_built: bool,
     include_feeder: bool = False,
     native_candidate: str | None = None,
+    native_tag: str | None = None,
     native_only: bool = False,
+    r4_application: bool = False,
     market_ingest_hash: str = "ingesthash-v1\n",
 ) -> bytes:
     files: dict[str, bytes] = {
@@ -305,8 +315,14 @@ def _build_release_tgz(
         manifest["components"] = {}
         if native_candidate != "core-content":
             files.clear()
+    if r4_application:
+        manifest.pop("deploy_script_sha256")
+        manifest["delivery"] = "r4-application"
+        manifest["components"].pop("mt5_feeder")
+        files = {name: data for name, data in files.items() if name in ("backend.tar", "frontend.tar")}
     if native_candidate:
-        native_ref = f"huseynovlar-native-account:{tag}"
+        candidate_tag = native_tag or tag
+        native_ref = f"huseynovlar-native-account:{candidate_tag}"
         architecture = "arm64" if native_candidate == "wrong-platform" else "amd64"
         config = json.dumps({"architecture": architecture, "os": "linux"}).encode()
         config_digest = "sha256:" + _sha256_bytes(config)
@@ -336,7 +352,7 @@ def _build_release_tgz(
             image_files["index.json"] = json.dumps({"manifests": [
                 {"digest": image_digest, "size": len(root_document), "annotations": {
                     "io.containerd.image.name": f"docker.io/library/{native_ref}",
-                    "org.opencontainers.image.ref.name": tag,
+                    "org.opencontainers.image.ref.name": candidate_tag,
                 }},
             ]}).encode()
         image_files["manifest.json"] = json.dumps([
@@ -599,6 +615,45 @@ def test_native_only_receiver_preserves_terminal_state(tmp_path, candidate, comm
     assert {path: path.read_bytes() for path in core_files} == core_files
 
 
+def test_native_only_receiver_stages_two_attempts_of_same_sha(tmp_path):
+    h = _setup_vps_harness(tmp_path)
+    release_root = h["base_dir"] / "native-account-releases"
+    commit = "abcd" * 10
+    capability = _run_deploy(h, "native-account-capabilities-v4", b"")
+    assert capability.returncode == 0 and capability.stdout == b"native-account-stage-v4\n"
+    for attempt, format_kind in enumerate(("oci-classic", "oci-containerd"), start=1):
+        tag = f"{commit[:12]}-321-{attempt}"
+        payload = _build_release_tgz(
+            tag=tag, commit_sha=commit, commit_epoch=1700000100,
+            deploy_script_bytes=h["deploy_bytes"], compose_bytes=h["compose_bytes"],
+            be_built=False, fe_built=False, native_candidate=format_kind, native_only=True,
+        )
+        for _ in range(2):
+            result = _run_deploy(h, f"stage-native-account {tag}", payload)
+            assert result.returncode == 0, result.stderr.decode()
+            assert b"enabled=false terminal_services=untouched" in result.stdout
+        assert (release_root / tag / "installed-image-id").is_file()
+    assert len(list(release_root.iterdir())) == 2
+    assert [entry["cmd"] for entry in _read_logs(h["log_file"])] == ["docker_load", "docker_load"]
+
+
+def test_terminal_release_can_attach_an_independently_tagged_candidate(tmp_path):
+    h = _setup_vps_harness(tmp_path)
+    tag = "bbbb22222222"
+    candidate = f"{tag}-321-2"
+    payload = _build_release_tgz(
+        tag=tag, commit_sha=tag + "0" * 28, commit_epoch=1700000100,
+        deploy_script_bytes=h["deploy_bytes"], compose_bytes=h["compose_bytes"],
+        be_built=False, fe_built=False, native_candidate="oci-classic", native_tag=candidate,
+    )
+    result = _run_deploy(h, tag, payload)
+    assert result.returncode == 0, result.stderr.decode()
+    assert (h["base_dir"] / "native-account-releases" / candidate / "installed-image-id").is_file()
+    assert [entry["ref"] for entry in _read_logs(h["log_file"]) if entry["cmd"] == "docker_load"] == [
+        f"huseynovlar-native-account:{candidate}",
+    ]
+
+
 def _docker_network(name: str, subnet: str) -> dict[str, Any]:
     return {
         "Id": "1" * 64,
@@ -765,6 +820,80 @@ def test_compose_and_workflow_selective_tag_isolation_and_pull_policy() -> None:
     assert "pull_policy" in wf_text
     assert "BACKEND_IMAGE_TAG=" in wf_text
     assert "FRONTEND_IMAGE_TAG=" in wf_text
+
+
+@pytest.mark.parametrize(
+    ("event", "ref", "reviewed_sha", "force", "valid"),
+    [
+        ("workflow_dispatch", "refs/heads/main", "a" * 40, "false", True),
+        ("workflow_dispatch", "refs/heads/main", "b" * 40, "false", False),
+        ("workflow_dispatch", "refs/heads/main", "a" * 40, "true", False),
+        ("workflow_dispatch", "refs/heads/dev", "a" * 40, "false", False),
+        ("push", "refs/heads/main", "a" * 40, "false", False),
+    ],
+)
+def test_r4_workflow_requires_manual_exact_main_sha(tmp_path, event, ref, reviewed_sha, force, valid):
+    workflow = yaml.safe_load(WORKFLOW_YML.read_text())
+    plan = next(step["run"] for step in workflow["jobs"]["plan"]["steps"] if step.get("id") == "changes")
+    outputs = tmp_path / "outputs"
+    result = subprocess.run(
+        ["bash", "-c", plan], capture_output=True, check=False, env={
+            **os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "GITHUB_SHA": "a" * 40,
+            "GITHUB_OUTPUT": str(outputs), "NATIVE_ACCOUNT_ONLY": "false",
+            "R4_APPLICATION_SHA": reviewed_sha, "FORCE_FULL": force,
+        },
+    )
+    assert (result.returncode == 0) == valid, result.stderr
+    if valid:
+        assert dict(line.split("=") for line in outputs.read_text().splitlines()) == {
+            "r4_application": "true", "build_backend": "true", "build_frontend": "true",
+            "build_native_account": "false", "deploy_feeder": "false", "changed_summary": "r4_application_only",
+        }
+    else:
+        assert not outputs.exists()
+
+
+@pytest.mark.parametrize("case", ["apply", "schema", "real", "financial", "feeder", "rollback"])
+def test_r4_receiver_limits_rollout_and_rollback_to_ordered_app_services(tmp_path, case):
+    h = _setup_vps_harness(tmp_path)
+    tag = "bbbb22222222"
+    state = json.loads(h["state_file"].read_text())
+    if case == "schema":
+        state["alembic_version"] = "0017_monitor_broker_directory"
+    if case in ("real", "financial"):
+        state["backend_environment"] = {f"MT5_MONITOR_NATIVE_{case.upper()}_ENABLED": "true"}
+    if case == "rollback":
+        state["fail_r4_image"] = f"huseynovlar-terminal-frontend:{tag}"
+    h["state_file"].write_text(json.dumps(state))
+    tgz = _build_release_tgz(
+        tag=tag, commit_sha=tag + "0" * 28, commit_epoch=1700000100,
+        deploy_script_bytes=h["deploy_bytes"], compose_bytes=h["compose_bytes"],
+        be_built=True, fe_built=True, r4_application=True, include_feeder=case == "feeder",
+    )
+    result = _run_deploy(h, f"apply-r4-application {tag}", tgz)
+    assert (result.returncode == 0) == (case == "apply"), result.stderr
+    assert (h["base_dir"] / "docker-compose.yml").read_bytes() == h["compose_bytes"]
+    events = _read_logs(h["log_file"])
+    ups = [event for event in events if event["cmd"] == "compose_up"]
+    assert all("--no-deps" in up["args"] and "--remove-orphans" not in up["args"] for up in ups)
+    if case == "apply":
+        assert [up["args"][-1] for up in ups] == ["backend", "frontend"]
+        assert b"scope=backend,frontend native=untouched" in result.stdout
+    elif case == "rollback":
+        assert [up["args"][-1] for up in ups] == ["backend", "frontend", "backend", "frontend"]
+        assert all(up["env"]["BACKEND_IMAGE_TAG"] == h["prev_tag"] for up in ups[-2:])
+    else:
+        assert not ups
+    if case in ("schema", "feeder"):
+        assert not events
+    expected = tag if case == "apply" else h["prev_tag"]
+    assert (h["base_dir"] / "backend_tag").read_text().strip() == expected
+    assert (h["base_dir"] / "frontend_tag").read_text().strip() == expected
+    assert (h["base_dir"] / "market_ingest_tag").read_text().strip() == h["prev_tag"]
+    updated = json.loads(h["state_file"].read_text())["containers"]
+    for name, container in state["containers"].items():
+        if name not in ("terminal-backend", "terminal-frontend") or case != "apply":
+            assert updated[name] == container
 
 
 def test_selective_deploy_feeder_only_zero_restarts(tmp_path: Path) -> None:

@@ -127,6 +127,10 @@ if [ "${1:-}" = "--check-proxy-networks" ] && [ -z "${SSH_ORIGINAL_COMMAND:-}" ]
 fi
 
 REQUEST="${SSH_ORIGINAL_COMMAND:-}"
+if [ "$REQUEST" = native-account-capabilities-v4 ]; then
+  printf '%s\n' 'native-account-stage-v4'
+  exit
+fi
 if [ "$REQUEST" = native-account-capabilities-v3 ]; then
   printf '%s\n' 'native-account-stage-v3'
   exit
@@ -139,13 +143,22 @@ if [ "$REQUEST" = native-account-capabilities-v1 ]; then
   printf '%s\n' 'native-account-stage-v1'
   exit
 fi
+if [ "$REQUEST" = r4-application-capabilities ]; then
+  printf '%s\n' 'r4-application-v1'
+  exit
+fi
 NATIVE_ONLY=false
+R4_APPLICATION=false
 TAG="$REQUEST"
-if [[ "$REQUEST" =~ ^stage-native-account[[:space:]]([0-9a-f]{12})$ ]]; then
+if [[ "$REQUEST" =~ ^stage-native-account[[:space:]]([0-9a-f]{12}(-[1-9][0-9]{0,19}-[1-9][0-9]{0,9})?)$ ]]; then
   NATIVE_ONLY=true
   TAG="${BASH_REMATCH[1]}"
+elif [[ "$REQUEST" =~ ^apply-r4-application[[:space:]]([0-9a-f]{12})$ ]]; then
+  R4_APPLICATION=true
+  TAG="${BASH_REMATCH[1]}"
+else
+  [[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]] || { echo "invalid release tag" >&2; exit 1; }
 fi
-[[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]] || { echo "invalid release tag" >&2; exit 1; }
 
 exec 9>"$BASE/.deploy.lock"
 flock -n 9 || { echo "another deploy is running" >&2; exit 1; }
@@ -161,25 +174,26 @@ mkdir -p "$TMP"
 cat > "$ARCHIVE"
 [ -s "$ARCHIVE" ] || { echo "ERROR: Empty release archive on stdin." >&2; exit 1; }
 
-if [ "$NATIVE_ONLY" = true ]; then
-  python3 - "$ARCHIVE" <<'PYEOF'
+if [ "$NATIVE_ONLY" = true ] || [ "$R4_APPLICATION" = true ]; then
+  python3 - "$ARCHIVE" "$NATIVE_ONLY" <<'PYEOF'
 import sys
 import tarfile
 
-expected = {
-    "SHA256SUMS", "release-manifest.json", "native-account.tar",
-    "native-account.compose.yml", "native-account.existing-terminal.yml",
-}
+expected = {"SHA256SUMS", "release-manifest.json"}
+if sys.argv[2] == "true":
+    expected.update(("native-account.tar", "native-account.compose.yml", "native-account.existing-terminal.yml"))
+else:
+    expected.update(("backend.tar", "frontend.tar"))
 with tarfile.open(sys.argv[1], "r:gz") as archive:
     for member in archive:
         if member.name == "." and member.isdir():
             continue
         name = member.name.removeprefix("./")
         if name not in expected or not member.isfile():
-            raise SystemExit("ERROR: Unexpected or duplicate member in Native-only bundle")
+            raise SystemExit("ERROR: Unexpected or duplicate member in scoped release bundle")
         expected.remove(name)
 if expected:
-    raise SystemExit("ERROR: Missing member in Native-only bundle")
+    raise SystemExit("ERROR: Missing member in scoped release bundle")
 PYEOF
 fi
 
@@ -240,11 +254,12 @@ PYEOF
 (cd "$TMP" && sha256sum -c SHA256SUMS --strict --quiet)
 
 # Validate release-manifest.json against TAG, SHA256SUMS, and component declarations
-MANIFEST_OUT="$(python3 - "$TMP/release-manifest.json" "$TMP/SHA256SUMS" "$TMP" "$TAG" "$NATIVE_ONLY" << 'PYEOF'
+MANIFEST_OUT="$(python3 - "$TMP/release-manifest.json" "$TMP/SHA256SUMS" "$TMP" "$TAG" "$NATIVE_ONLY" "$R4_APPLICATION" << 'PYEOF'
 import hashlib, json, os, re, sys, tarfile
 
-manifest_path, sums_path, pkg_dir, expected_tag, native_only = sys.argv[1:]
+manifest_path, sums_path, pkg_dir, expected_tag, native_only, r4_application = sys.argv[1:]
 native_only = native_only == "true"
+r4_application = r4_application == "true"
 with open(manifest_path, encoding="utf-8") as fh:
     m = json.load(fh)
 
@@ -255,7 +270,7 @@ force_deploy = bool(m.get("force_deploy", False))
 
 if tag != expected_tag:
     raise SystemExit(f"ERROR: Manifest tag ({tag!r}) != SSH tag ({expected_tag!r})")
-if not re.fullmatch(r"[0-9a-f]{40}", commit_sha) or not commit_sha.startswith(expected_tag):
+if not re.fullmatch(r"[0-9a-f]{40}", commit_sha) or not commit_sha.startswith(expected_tag.split("-")[0]):
     raise SystemExit(f"ERROR: Manifest commit_sha ({commit_sha!r}) does not match tag ({expected_tag!r})")
 if not isinstance(commit_epoch, int) or commit_epoch <= 0:
     raise SystemExit(f"ERROR: Invalid commit_epoch in manifest: {commit_epoch!r}")
@@ -281,9 +296,19 @@ if native_only:
         or set(checksummed) != {"release-manifest.json", *native_files}
     ):
         raise SystemExit("ERROR: Native-only delivery requires an exclusive disabled candidate manifest")
+elif r4_application:
+    if (
+        m.get("delivery") != "r4-application" or m.get("force_deploy") is not False
+        or set(comps) != {"backend", "frontend"}
+        or any(not isinstance(component, dict) or component.get("built") is not True for component in comps.values())
+        or set(checksummed) != {"release-manifest.json", "backend.tar", "frontend.tar"}
+    ):
+        raise SystemExit("ERROR: R4 application delivery requires exactly two application images")
 else:
     if m.get("delivery") == "native-account-only":
         raise SystemExit("ERROR: Use the Native-only receiver command for this bundle")
+    if m.get("delivery") == "r4-application":
+        raise SystemExit("ERROR: Use the R4 application receiver command for this bundle")
     for req in ("release-manifest.json", "docker-compose.yml", "deploy.sh", "market_ingest.sha256"):
         if req not in checksummed:
             raise SystemExit(f"ERROR: Required file {req!r} missing from SHA256SUMS")
@@ -316,6 +341,7 @@ elif os.path.exists(os.path.join(pkg_dir, "frontend.tar")) or os.path.exists(os.
 
 native = comps.get("native_account")
 native_digest = ""
+native_tag = ""
 native_image_ids = set()
 
 
@@ -348,9 +374,17 @@ if native is None:
     if any(os.path.exists(os.path.join(pkg_dir, name)) for name in native_files):
         raise SystemExit("ERROR: Unexpected Native Account Gateway candidate files")
 else:
-    native_ref = f"huseynovlar-native-account:{tag}"
-    if not isinstance(native, dict) or native.get("enabled") is not False or native.get("image") != native_ref:
+    if not isinstance(native, dict) or native.get("enabled") is not False:
         raise SystemExit("ERROR: Native Account Gateway requires an explicitly disabled, release-tagged candidate")
+    native_ref = native.get("image")
+    prefix = "huseynovlar-native-account:"
+    if not isinstance(native_ref, str) or not native_ref.startswith(prefix):
+        raise SystemExit("ERROR: Invalid Native Account Gateway image reference")
+    native_tag = native_ref[len(prefix):]
+    candidate_prefix = commit_sha[:12]
+    unique_tag = re.fullmatch(rf"{candidate_prefix}-[1-9][0-9]{{0,19}}-[1-9][0-9]{{0,9}}", native_tag)
+    if not (native_tag == tag or not native_only and unique_tag):
+        raise SystemExit("ERROR: Native Account Gateway image tag differs from the release")
     native_digest = native.get("digest")
     if not isinstance(native_digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", native_digest):
         raise SystemExit("ERROR: Invalid Native Account Gateway image digest")
@@ -372,7 +406,7 @@ else:
             if "index.json" in image.getnames():
                 root, = json.loads(image_metadata(image, "index.json"))["manifests"]
                 annotations = root["annotations"]
-                if annotations.get("org.opencontainers.image.ref.name") != expected_tag or annotations.get(
+                if annotations.get("org.opencontainers.image.ref.name") != native_tag or annotations.get(
                     "io.containerd.image.name", native_ref
                 ) not in (native_ref, f"docker.io/library/{native_ref}"):
                     raise ValueError("OCI image reference differs from the release tag")
@@ -413,6 +447,7 @@ print("1" if fe_built else "0")
 print(fe_digest)
 print(native_digest)
 print(" ".join(sorted(native_image_ids)))
+print(native_tag)
 print(deploy_sha_manifest or "-")
 PYEOF
 )"
@@ -427,6 +462,7 @@ PYEOF
   read -r MANIFEST_FE_DIGEST
   read -r MANIFEST_NATIVE_DIGEST
   read -r MANIFEST_NATIVE_IMAGE_IDS
+  read -r NATIVE_CANDIDATE_TAG
   read -r MANIFEST_DEPLOY_SHA
 } <<< "$MANIFEST_OUT"
 
@@ -434,8 +470,8 @@ echo "Verified release manifest: tag=$TAG commit=$COMMIT_SHA epoch=$COMMIT_EPOCH
 
 stage_native_account() {
   NATIVE_RELEASES="$BASE/native-account-releases"
-  NATIVE_RELEASE="$NATIVE_RELEASES/$TAG"
-  NATIVE_IMAGE="huseynovlar-native-account:$TAG"
+  NATIVE_RELEASE="$NATIVE_RELEASES/$NATIVE_CANDIDATE_TAG"
+  NATIVE_IMAGE="huseynovlar-native-account:$NATIVE_CANDIDATE_TAG"
   if ! LOADED_NATIVE_ID="$(docker image inspect "$NATIVE_IMAGE" --format='{{.Id}}' 2>/dev/null)"; then
     docker load -i "$TMP/native-account.tar"
     LOADED_NATIVE_ID="$(docker image inspect "$NATIVE_IMAGE" --format='{{.Id}}')"
@@ -623,6 +659,38 @@ if [ "$MANIFEST_FE_BUILT" = "1" ]; then
 fi
 
 INGEST_TAG="$BACKEND_TAG"
+if [ "$R4_APPLICATION" = true ]; then
+  INGEST_TAG="$PREV_INGEST_TAG"
+  if [ -z "$PREV_BACKEND_TAG" ] || [ -z "$PREV_FRONTEND_TAG" ] || [ -z "$INGEST_TAG" ]; then
+    echo "ERROR: R4 needs the running application and Market Ingest rollback tags." >&2
+    exit 1
+  fi
+  for container in terminal-backend terminal-frontend terminal-market-ingest; do
+    actual_image="$(docker inspect --format='{{.Config.Image}}' "$container")"
+    case "$container" in
+      terminal-backend) expected_image="huseynovlar-terminal-backend:$PREV_BACKEND_TAG" ;;
+      terminal-frontend) expected_image="huseynovlar-terminal-frontend:$PREV_FRONTEND_TAG" ;;
+      terminal-market-ingest) expected_image="huseynovlar-terminal-backend:$INGEST_TAG" ;;
+    esac
+    if [ "$actual_image" != "$expected_image" ]; then
+      echo "ERROR: Running $container image differs from its recorded rollback tag." >&2
+      exit 1
+    fi
+  done
+  # Preserve Market Ingest's explicit tag even on hosts using the old fallback.
+  if [ "$RAW_PREV_INGEST_TAG" != "$INGEST_TAG" ]; then
+    echo "ERROR: Pin the current Market Ingest image in market_ingest_tag before applying R4." >&2
+    exit 1
+  fi
+  schema="$(docker exec terminal-postgres sh -ec '
+    export PGCONNECT_TIMEOUT=5 PGOPTIONS="-c statement_timeout=5000" PGPASSWORD="$POSTGRES_PASSWORD"
+    exec psql -XAtw --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --command "SELECT version_num FROM alembic_version"
+  ')"
+  if [ "$schema" != 0018_monitor_native_reports ]; then
+    echo "ERROR: Apply and verify Alembic revision 0018_monitor_native_reports before applying R4." >&2
+    exit 1
+  fi
+fi
 if [ -f "$TMP/market_ingest.sha256" ] && [ -f "$MARKET_INGEST_HASH_FILE" ] && [ -n "$PREV_INGEST_TAG" ]; then
   if cmp -s "$TMP/market_ingest.sha256" "$MARKET_INGEST_HASH_FILE"; then
     if docker image inspect "huseynovlar-terminal-backend:$PREV_INGEST_TAG" >/dev/null 2>&1; then
@@ -632,8 +700,21 @@ if [ -f "$TMP/market_ingest.sha256" ] && [ -f "$MARKET_INGEST_HASH_FILE" ] && [ 
   fi
 fi
 
-with_compose_image_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" \
-  check_proxy_networks "$TMP/docker-compose.yml"
+if [ "$R4_APPLICATION" = true ]; then
+  with_compose_image_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" \
+    check_proxy_networks "$BASE/docker-compose.yml"
+  for image_spec in "huseynovlar-terminal-backend:$BACKEND_TAG=$MANIFEST_BE_DIGEST" \
+                    "huseynovlar-terminal-frontend:$FRONTEND_TAG=$MANIFEST_FE_DIGEST"; do
+    existing_id="$(docker image inspect "${image_spec%=*}" --format='{{.Id}}' 2>/dev/null || true)"
+    if [ -n "$existing_id" ] && [ "$existing_id" != "${image_spec#*=}" ]; then
+      echo "ERROR: A local R4 image tag already names a different image. Preserve rollback images." >&2
+      exit 1
+    fi
+  done
+else
+  with_compose_image_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" \
+    check_proxy_networks "$TMP/docker-compose.yml"
+fi
 
 if [ -n "$MANIFEST_NATIVE_DIGEST" ]; then
   OWNERSHIP_COLUMNS="$(docker exec terminal-postgres sh -ec '
@@ -715,6 +796,62 @@ dc_tags() {
     docker compose -p huseynovlar-terminal --env-file "$BASE/.env" \
     "${compose_files[@]}" "$@"
 }
+
+atomic_write() {
+  local dest="$1" content="$2" tmpf
+  tmpf="$(mktemp "${dest}.tmp.XXXXXX")"
+  printf '%s\n' "$content" > "$tmpf"
+  mv -f "$tmpf" "$dest"
+}
+
+if [ "$R4_APPLICATION" = true ]; then
+  if ! dc_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" config --format json 2>/dev/null |
+    python3 -c '
+import json, sys
+
+services = json.load(sys.stdin)["services"]
+tag = sys.argv[1]
+for name in ("backend", "frontend"):
+    service = services[name]
+    if service["image"] != f"huseynovlar-terminal-{name}:{tag}" or service["pull_policy"] != "never":
+        raise SystemExit("ERROR: Installed Compose does not resolve the scoped application images.")
+environment = services["backend"].get("environment") or {}
+if str(environment.get("MT5_MONITOR_NATIVE_REAL_ENABLED", "")).lower() not in ("", "false", "0", "off", "no"):
+    raise SystemExit("ERROR: REAL admission must be disabled for R4 application rollout.")
+if str(environment.get("MT5_MONITOR_NATIVE_FINANCIAL_ENABLED", "")).lower() not in ("", "false", "0", "off", "no"):
+    raise SystemExit("ERROR: Native financial publication must be disabled for R4 application rollout.")
+' "$TAG"; then
+    echo "ERROR: Installed Compose failed R4 application preflight." >&2
+    exit 1
+  fi
+  apply_r4_service() {
+    local be="$1" fe="$2" service="$3"
+    dc_tags "$be" "$be" "$fe" "$INGEST_TAG" \
+      up -d --no-deps --no-build --wait --wait-timeout 150 "$service" || return 1
+    local status
+    status="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{end}}' "terminal-$service")" || return 1
+    [ "$status" = healthy ]
+  }
+  # Backend must be healthy before Frontend starts. No service outside this pair is selected.
+  if apply_r4_service "$BACKEND_TAG" "$FRONTEND_TAG" backend &&
+     apply_r4_service "$BACKEND_TAG" "$FRONTEND_TAG" frontend; then
+    atomic_write "$BASE/previous_tag" "$PREV"
+    atomic_write "$BASE/backend_tag" "$BACKEND_TAG"
+    atomic_write "$BASE/frontend_tag" "$FRONTEND_TAG"
+    atomic_write "$BASE/current_tag" "$TAG"
+    atomic_write "$BASE/current_commit_epoch" "$COMMIT_EPOCH"
+    printf 'R4 application receipt: tag=%s scope=backend,frontend native=untouched\n' "$TAG"
+    exit
+  fi
+  echo "ERROR: R4 application health check failed; restoring both previous images." >&2
+  if ! apply_r4_service "$PREV_BACKEND_TAG" "$PREV_FRONTEND_TAG" backend; then
+    echo "ERROR: Previous Backend did not recover; operator intervention required." >&2
+  fi
+  if ! apply_r4_service "$PREV_BACKEND_TAG" "$PREV_FRONTEND_TAG" frontend; then
+    echo "ERROR: Previous Frontend did not recover; operator intervention required." >&2
+  fi
+  exit 1
+fi
 
 validate_resolved_compose_images() {
   local rendered_file="$TMP/rendered-compose.json"
@@ -973,13 +1110,6 @@ apply_compose_stack() {
     return 0
   fi
   dc_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" up -d --no-build --remove-orphans --wait --wait-timeout 150
-}
-
-atomic_write() {
-  local dest="$1" content="$2" tmpf
-  tmpf="$(mktemp "${dest}.tmp.XXXXXX")"
-  printf '%s\n' "$content" > "$tmpf"
-  mv -f "$tmpf" "$dest"
 }
 
 if apply_compose_stack && verify_private_ingest; then

@@ -38,14 +38,63 @@ func (w *Supervisor) observeFinancial(parent context.Context, target assignment,
 	v := w.financialVerifier()
 	delivery := liveDelivery{backend: w.backend}
 	defer delivery.close()
-	ticker := time.NewTicker(snapshotInterval)
-	defer ticker.Stop()
 	var latest atomic.Pointer[evidenceRequest]
 	var acceptedStamp int64
 	lastSuccess := time.Now()
+	observed, productionSource := client.(*verifiedSession)
+	var stopObservation func()
+	defer func() {
+		if stopObservation != nil {
+			stopObservation()
+		}
+	}()
+	waitForEvidence := func(problem error) bool {
+		if !productionSource || ctx.Err() != nil ||
+			!errors.Is(problem, errVerification) && !errors.Is(problem, errFinancial) {
+			return false
+		}
+		state := investorUnverified
+		if errors.Is(problem, errFinancial) {
+			state = "FINANCIAL_DATA_UNAVAILABLE"
+		}
+		if w.Status().State != state {
+			latest.Store(nil)
+			delivery.close()
+			if err := w.sendDiagnostic(ctx, target, state, false); err != nil {
+				return false
+			}
+			w.modifyStatus(func(status *Status) { status.State, status.LastCapture = state, nil })
+		}
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
 	for {
 		capture, totals, err := client.FinancialAccount(ctx)
+		if productionSource && stopObservation == nil {
+			report := w.brokerReport.Load()
+			if report != nil && report.IdentityConsistent && report.InvestorMarker {
+				observationCtx, stop := context.WithCancel(ctx)
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					w.observeHistory(observationCtx, target, observed.session)
+				}()
+				stopObservation = func() {
+					stop()
+					<-done
+				}
+			}
+		}
 		if err != nil {
+			if waitForEvidence(err) {
+				continue
+			}
 			return err
 		}
 		if capture.Server != target.Server || capture.Company != target.Company {
@@ -59,6 +108,9 @@ func (w *Supervisor) observeFinancial(parent context.Context, target assignment,
 		}
 		body, err := livePayload(capture, totals, target.AccountMode)
 		if err != nil {
+			if waitForEvidence(err) {
+				continue
+			}
 			return err
 		}
 		digest, err := financialDigest(body)
@@ -71,10 +123,15 @@ func (w *Supervisor) observeFinancial(parent context.Context, target assignment,
 		if _, ok := current(); !ok {
 			return context.Canceled
 		}
-		w.modifyStatus(func(s *Status) { s.Captures++ })
+		if !productionSource {
+			w.modifyStatus(func(s *Status) { s.Captures++ })
+		}
 		if stamp > acceptedStamp {
 			proof, err := v.permit(ctx, w.cfg.Installation, evidence)
 			if err != nil {
+				if waitForEvidence(err) {
+					continue
+				}
 				return err
 			}
 			if _, ok := current(); !ok {
@@ -82,16 +139,24 @@ func (w *Supervisor) observeFinancial(parent context.Context, target assignment,
 			}
 			err = delivery.publish(ctx, target.identity, proof, body, stamp)
 			if err == nil {
-				if _, ok := current(); !ok {
+				active, ok := current()
+				if !ok {
 					return context.Canceled
 				}
 				latest.Store(&evidence)
 				lastSuccess, acceptedStamp = time.Now(), stamp
 				w.modifyStatus(func(s *Status) {
-					s.LastCapture, s.State = &capture.ObservedAt, "LIVE"
+					s.LastCapture, s.State = &capture.ObservedAt, "SYNCING_HISTORY"
+					if active.Watermark != nil && *active.Watermark >= capture.ObservedAt.Unix()-120 {
+						s.State = "LIVE"
+					}
+					s.LastSuccess = s.LastCapture
 					s.Published++
 				})
-				if lane == nil && w.cfg.HistoryStart != nil {
+				if lane == nil {
+					if stopObservation != nil {
+						stopObservation()
+					}
 					done := make(chan struct{})
 					lane = done
 					go func() {
@@ -106,10 +171,8 @@ func (w *Supervisor) observeFinancial(parent context.Context, target assignment,
 		if time.Since(lastSuccess) >= heartbeatStale {
 			return errReceipt
 		}
-		select {
-		case <-ticker.C:
-		case <-ctx.Done():
-			return mtapi.ErrClosed
+		if err := waitAccountUpdate(ctx, client, capture.ObservedAt); err != nil {
+			return err
 		}
 	}
 }
@@ -118,7 +181,7 @@ func (w *Supervisor) deliverHistory(
 	ctx context.Context, target assignment, client session, v *verifier,
 	current func() (assignment, bool), latest *atomic.Pointer[evidenceRequest],
 ) {
-	begin := w.cfg.HistoryStart.UTC().Truncate(time.Second)
+	begin := w.historyStart(time.Now())
 	completed := begin
 	if target.Watermark != nil {
 		completed = maxTime(completed, time.Unix(*target.Watermark, 0).UTC())
@@ -134,7 +197,6 @@ func (w *Supervisor) deliverHistory(
 		w.reportHistoryError(ctx, target, err)
 		return
 	}
-	wasCaughtUp := target.Watermark != nil
 	var retry time.Time
 	window := 24 * time.Hour
 	allowed := func() bool {
@@ -150,10 +212,7 @@ func (w *Supervisor) deliverHistory(
 		if allowed() && !now.Before(retry) && live != nil &&
 			now.UnixMilli()-live.CapturedAt <= int64(heartbeatStale/time.Millisecond) {
 			if pending == nil {
-				start := completed
-				if wasCaughtUp {
-					start = maxTime(begin, completed.Add(-2*time.Minute))
-				}
+				start := maxTime(begin, completed.Add(-2*time.Minute))
 				horizon := now.Truncate(time.Second)
 				end := start.Add(window).Truncate(time.Second)
 				if horizon.Before(end) {
@@ -161,6 +220,7 @@ func (w *Supervisor) deliverHistory(
 				}
 				if end.Sub(completed) >= time.Minute && w.stageHistoryAllowed(ctx, allowed) {
 					page, err := CaptureHistory(ctx, client, start, end)
+					w.recordHistoryObservation(start, end, page, err)
 					if err == nil && allowed() {
 						var captured *pendingHistory
 						captured, err = w.proveHistory(ctx, v, page, *live)
@@ -191,15 +251,15 @@ func (w *Supervisor) deliverHistory(
 					}
 				}
 			}
-			if pending != nil && allowed() {
-				input := *latest.Load()
+			if freshest := latest.Load(); pending != nil && freshest != nil && allowed() {
+				input := *freshest
 				input.Scope = replayScope
 				proof, err := v.permit(ctx, w.cfg.Installation, input)
 				if err == nil && allowed() {
 					err = pending.replay(ctx, w.backend, target.identity, proof, allowed, w.spool)
 					if err == nil {
 						completed = maxTime(completed, time.Unix(pending.WindowEnd, 0).UTC())
-						wasCaughtUp, pending = now.Sub(completed) < time.Minute, nil
+						pending = nil
 						w.modifyStatus(func(s *Status) { s.AcceptedWindows++ })
 						window = 24 * time.Hour
 					}
@@ -245,6 +305,7 @@ func (w *Supervisor) stageHistoryAllowed(ctx context.Context, allowed func() boo
 
 func (w *Supervisor) proveHistory(ctx context.Context, v *verifier, page HistoryPage, input evidenceRequest) (*pendingHistory, error) {
 	observed := time.Now().UTC()
+	input.WindowFrom, input.WindowUntil = page.From.Unix(), page.Until.Unix()
 	pages, manifest, err := historyPayloads(page, observed)
 	if err != nil {
 		return nil, err

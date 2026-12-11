@@ -1,5 +1,7 @@
 # Native Account Gateway R3 для действующего Terminal
 
+Для ветки R4 действуют каталог 0017, receiver v4 и уникальные теги сборок. [Обновление и диагностика R4](MT5_NATIVE_ACCOUNT_R4.md)
+
 Пакет готовит отдельный Go-контейнер для существующих Backend, Frontend, PostgreSQL, Redis, Stage 7 Registry, Credential Vault и Balance Ledger. Gateway не получает доступ к базе, Redis или Docker socket. Доступ к торговым операциям отсутствует. Релиз доставляет отключённый образ. Подтверждение финансов Exness остаётся `BLOCKED_RUNTIME` для DEMO и REAL. У текущего образа `/readyz` возвращает 503. Его можно использовать для контролируемой диагностики.
 
 ## 1. Перенос и проверка пакета

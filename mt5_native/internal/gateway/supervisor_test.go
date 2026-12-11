@@ -127,7 +127,9 @@ func newFixture(t *testing.T, slots int, rows []directoryRow, selection []string
 			}
 			_ = json.NewEncoder(w).Encode(dir.rows)
 			return
-		case "/api/v1/internal/mt5-monitor/credential", "/api/v1/internal/mt5-monitor/diagnostic", "/api/v1/internal/mt5-monitor/capacity":
+		case "/api/v1/internal/mt5-monitor/credential", "/api/v1/internal/mt5-monitor/diagnostic",
+			"/api/v1/internal/mt5-monitor/capacity", "/api/v1/internal/mt5-monitor/heartbeat",
+			"/api/v1/internal/mt5-monitor/progress", "/api/v1/internal/mt5-monitor/session-report":
 		default:
 			t.Error("gateway called an unexpected endpoint")
 			w.WriteHeader(http.StatusForbidden)
@@ -161,7 +163,7 @@ func newFixture(t *testing.T, slots int, rows []directoryRow, selection []string
 				var state struct{ State string }
 				if owners[grant.Connection] != grant.Worker || credentialClaims[grant.Connection] != grant.CredentialClaim ||
 					json.NewDecoder(r.Body).Decode(&state) != nil ||
-					(state.State != investorUnverified && state.State != "DISCONNECTED" && state.State != "AUTH_FAILED" &&
+					(state.State != investorUnverified && state.State != "BROKER_DISCONNECTED" && state.State != "BROKER_AUTH_FAILED" &&
 						state.State != "BROKER_DISCOVERY_FAILED") {
 					t.Error("unbound or invalid diagnostic")
 					w.WriteHeader(http.StatusForbidden)
@@ -169,6 +171,12 @@ func newFixture(t *testing.T, slots int, rows []directoryRow, selection []string
 				}
 				event.State = state.State
 				dir.rows[i].Actual = state.State
+			case "heartbeat", "progress", "session-report":
+				if owners[grant.Connection] != grant.Worker || credentialClaims[grant.Connection] != grant.CredentialClaim {
+					t.Error("unbound heartbeat")
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
 			case "capacity":
 				dir.rows[i].Actual = "WAITING_CAPACITY"
 			}
@@ -406,11 +414,14 @@ func TestPoolCapacitySelectionAndAuthenticationFence(t *testing.T) {
 	}
 }
 
-func TestPoolReportsMissingEndpointUnderCurrentClaim(t *testing.T) {
+func TestPoolDoesNotClaimCredentialsWithoutAnEndpoint(t *testing.T) {
 	row := fixtureRow(0)
 	row.Server = "Other-Demo"
-	_, dir, _ := newFixture(t, 1, []directoryRow{row}, nil)
-	await(t, func() bool { return dir.receivedInEpoch(row.Connection, "BROKER_DISCOVERY_FAILED", row.Epoch) })
+	pool, dir, _ := newFixture(t, 1, []directoryRow{row}, nil)
+	await(t, func() bool { return pool.Status().States["BROKER_DISCOVERY_FAILED"] == 1 })
+	if dir.eventCount(row.Connection, "credential", "") != 0 {
+		t.Fatal("gateway claimed credentials without a configured endpoint")
+	}
 	if dir.maxDials.Load() != 0 {
 		t.Fatal("gateway dialed a broker without a configured endpoint")
 	}

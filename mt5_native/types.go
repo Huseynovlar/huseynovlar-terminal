@@ -1,6 +1,10 @@
 package mtapi
 
-import "time"
+import (
+	"time"
+
+	"github.com/voorz/mtapi/internal/wire"
+)
 
 // Position and order types, as used by Position.Type, Order.Type,
 // and Deal.Type.
@@ -41,21 +45,37 @@ type Account struct {
 	Access            AccountAccess
 	LoginReply        LoginReplyObservation
 	Observation       AccountObservation
+	diagnosticScalars []AccountDiagnosticScalar
+}
+
+// AccountDiagnosticScalar identifies a validated float slot for private comparison.
+// A wire value is an observation and carries no financial meaning by itself.
+type AccountDiagnosticScalar struct {
+	Section string  `json:"section"`
+	Offset  int     `json:"offset"`
+	Value   float64 `json:"value"`
+}
+
+func (a Account) DiagnosticScalars() []AccountDiagnosticScalar {
+	return append([]AccountDiagnosticScalar(nil), a.diagnosticScalars...)
 }
 
 // AccountObservation identifies the response shape and its local connection
 // generation. The wire flags originate in the same record as AccountAccess.
 type AccountObservation struct {
-	Generation uint64 `json:"generation"`
-	BodyBytes  int    `json:"body_bytes"`
-	WireFlags  uint32 `json:"wire_flags"`
+	Generation     uint64                      `json:"generation"`
+	BodyBytes      int                         `json:"body_bytes"`
+	ExtensionBytes int                         `json:"extension_bytes"`
+	WireFlags      uint32                      `json:"wire_flags"`
+	ExtensionShape *wire.AccountExtensionShape `json:"extension_shape,omitempty"`
 }
 
 // SessionCounters contains counts for the current transport generation.
 type SessionCounters struct {
-	Generation  uint64 `json:"generation"`
-	Received    uint64 `json:"received_frames"`
-	Unsolicited uint64 `json:"unsolicited_frames"`
+	Generation      uint64 `json:"generation"`
+	Received        uint64 `json:"received_frames"`
+	Unsolicited     uint64 `json:"unsolicited_frames"`
+	HeartbeatEchoes uint64 `json:"heartbeat_echoes,omitempty"`
 }
 
 // AccountAccess contains the server flags interpreted by the official
@@ -74,6 +94,12 @@ type AccountAccess struct {
 type LoginReplyObservation struct {
 	Bytes       int    `json:"bytes"`
 	TrailingU64 string `json:"trailing_u64"`
+}
+
+// LoginTailCorrelation goes only into the probe's local private evidence.
+type LoginTailCorrelation struct {
+	KeyID [32]byte `json:"key_id"`
+	Tag   [32]byte `json:"tag"`
 }
 
 // Symbol describes one tradable instrument. The symbol list (command

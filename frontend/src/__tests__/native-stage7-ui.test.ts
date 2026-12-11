@@ -96,7 +96,7 @@ test("Accounts & Brokers consumes the native Mock Gateway lifecycle and financia
   assert.equal(monitoringFinancials(original, stamp).currency, "USC");
   assert.equal(monitoringFinancials(original, stamp + 30_001).stale, true);
 
-  assert.equal(connectionStatus(authFailure[first]), "AUTH_FAILED");
+  assert.equal(connectionStatus(authFailure[first]), "BROKER_AUTH_FAILED");
   assert.ok(availableMonitorActions(authFailure[first], true).includes("rotate"));
   assert.deepEqual(availableMonitorActions(authFailure[first], false), []);
   assert.equal(approved[second].account_id, authFailure[second].account_id);
@@ -122,10 +122,16 @@ test("Accounts & Brokers consumes the native Mock Gateway lifecycle and financia
     "../routes/(main)/dashboard/accounts/-components/MonitorConnections.tsx"
   );
   const form = renderToStaticMarkup(createElement(MonitorRegistrationForm, {
-    servers: [server], companies: { [server]: broker }, onRegistered: () => {},
+    catalog: {
+      servers: [server], real_admission: false,
+      entries: [{ server, company: broker, account_mode: "DEMO", aliases: [], admitted: true }],
+    },
+    onRegistered: () => {},
   }));
   assert.match(form, /name="login"/);
   assert.match(form, /name="investor_password"/);
+  assert.match(form, />DEMO</);
+  assert.match(form, />REAL</);
   assert.ok(form.includes(server));
   assert.ok(!form.includes("test-only-investor"));
 
@@ -136,7 +142,7 @@ test("Accounts & Brokers consumes the native Mock Gateway lifecycle and financia
     }));
   assert.match(inspector(approved[first], stamp), /title="LIVE"/);
   assert.match(inspector(approved[first], stamp + 30_001), /title="STALE"/);
-  assert.match(inspector(authFailure[first], stamp), /title="AUTH_FAILED"/);
+  assert.match(inspector(authFailure[first], stamp), /title="BROKER_AUTH_FAILED"/);
   assert.match(inspector(disconnected[first], stamp), /title="STOPPED"/);
 
   const columns = accountDirectoryColumns(

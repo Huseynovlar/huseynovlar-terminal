@@ -219,6 +219,7 @@ async def test_native_signed_delivery_and_lifecycle(pg_engine, test_settings, tm
     test_settings.mt5_monitor_native_assignment_key = signer(tmp_path / "assignment.pem").decode()
     test_settings.mt5_monitor_native_server_modes = {"Broker-Demo": "DEMO", "Broker-Real": "REAL"}
     test_settings.mt5_monitor_verifier_key = signer(tmp_path / "verifier.pem").decode()
+    test_settings.mt5_monitor_native_financial_enabled = True
     test_settings.balance_ledger_enabled = True
     test_settings.balance_ledger_reads = True
 
@@ -263,6 +264,7 @@ async def exercise(client, directory, cert, origin, binary, factory, transport_f
     result.raise_for_status()
     token = result.json()["access_token"]
     auth = {"Authorization": "Bearer " + token}
+    client.cookies.clear()
 
     async def post(path, body=None, key=None, status=202):
         response = await client.post(path, headers={**auth, "Idempotency-Key": key or str(uuid4())}, json=body)
@@ -301,7 +303,7 @@ async def exercise(client, directory, cert, origin, binary, factory, transport_f
     assert set(await directory_view("terminal")) == {first, second, legacy}
     assert pending[first]["financial"] is None
     assert all(row["is_demo"] is None for row in pending.values())
-    await check_assignment_fencing(client, directory, pending[first], legacy)
+    await check_assignment_fencing(client, directory, pending[first], legacy, auth)
     revoked = await rows()
     assert revoked[first]["actual"] == "INVESTOR_ACCESS_UNVERIFIED"
     assert revoked[first]["epoch"] == pending[first]["epoch"] + 1
@@ -323,7 +325,7 @@ async def exercise(client, directory, cert, origin, binary, factory, transport_f
                                stop, factory, transport_fault, stream)
 
 
-async def check_assignment_fencing(client, directory, first, legacy):
+async def check_assignment_fencing(client, directory, first, legacy, auth):
     def permit(filename, scope, *, native=False, **updates):
         now = int(time.time())
         claims = {
@@ -366,11 +368,43 @@ async def check_assignment_fencing(client, directory, first, legacy):
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         claims.append(response.json()["credential_claim"])
+    report_url = f"{DIRECTORY}/{first['id']}/native-report"
+    assert (await client.get(report_url)).status_code == 401
+    sample = {
+        "observed_at_ms": time.time_ns() // 1000000, "server_build": 6230, "broker_mode": "DEMO",
+        "identity_consistent": True, "investor_marker": True, "permission_flags": 107,
+        "record_bytes": 6496, "extension_bytes": 5680, "login_reply_bytes": 168, "account_rtt_ms": 4,
+        "account_kind": 1, "login_tail_class": "differs_from_request", "currency": "USC", "currency_digits": 2,
+        "position_reply_bytes": 8, "history_reply_bytes": None,
+        "extension_shape": {
+            "groups": 1, "scalar_bytes": 16, "margin_rules": 0, "margin_tiers": 0,
+            "commission_rules": None, "commission_tiers": 0,
+        },
+        "startup": [{
+            "sequence": 1, "elapsed_ms": 3, "direction": "rx", "command": 15,
+            "frame_bytes": 16, "body_bytes": 4, "requested_reply": False, "nonzero_status": False,
+            "heartbeat_echo": False, "system_body_class": "four_byte_nonzero",
+        }],
+        "positions": 0, "orders": 0, "attempts": 1, "reconnects": 0, "authentication_failures": 0,
+        "captures": 1, "history": None, "commands": [[3, 1, 1, 0, 0, 0]],
+    }
+    token = permit("assignment.pem", "session-report", native=True, sub=worker, credential_claim=claims[1])
+    old_token = permit("assignment.pem", "session-report", native=True, sub=worker, credential_claim=claims[0])
+    assert await call("session-report", old_token, sample) == 403
+    assert await call("session-report", token, dict(sample, investor_password="fixture-only")) == 422
+    assert await call("session-report", token, sample) == 204
+    assert await call("session-report", token, dict(sample, observed_at_ms=sample["observed_at_ms"] - 1,
+                                                    record_bytes=6500)) == 204
+    report = await client.get(report_url, headers=auth)
+    assert report.status_code == 200 and report.headers["cache-control"] == "no-store, private"
+    assert report.json()["sample"] == sample
+    assert report.json()["lease_active"] and not report.json()["investor_verified"]
     state = {"state": "INVESTOR_ACCESS_UNVERIFIED", "revoke_unconfirmed_credential": True}
     for claim, status in zip(claims, (403, 204), strict=True):
         diagnostic = permit("assignment.pem", "diagnostic", native=True, sub=worker, credential_claim=claim)
         assert await call("diagnostic", diagnostic, state) == status
     assert await call("credential", permit("assignment.pem", "credential", native=True, sub=worker)) == 403
+    assert (await client.get(report_url, headers=auth)).json()["sample"] is None
 
 
 async def exercise_gateway(client, directory, binary, path, auth, rows, post, pending, registered,
@@ -442,7 +476,7 @@ async def exercise_gateway(client, directory, binary, path, auth, rows, post, pe
             assert snapshot["positions"][0]["ticket"] == 42 and snapshot["orders"][0]["ticket"] == 57
 
         await post(f"{DIRECTORY}/{first}/rotate", {"investor_password": "wrong-fixture"})
-        failed = await eventually(rows, lambda rows: rows[first]["actual"] == "AUTH_FAILED", process)
+        failed = await eventually(rows, lambda rows: rows[first]["actual"] == "BROKER_AUTH_FAILED", process)
         assert failed[first]["epoch"] > prior_epoch
         assert failed[second]["actual"] == "LIVE"
         await post(f"{DIRECTORY}/{first}/rotate", {"investor_password": "test-only-investor"})

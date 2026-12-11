@@ -101,15 +101,36 @@ func TestAccountNestedRules(t *testing.T) {
 	margin := flagsAndScalars
 	binary.LittleEndian.PutUint32(extension[margin:], 1)
 	binary.LittleEndian.PutUint32(extension[margin+marginHeader:], 1)
+	firstTierOffset := margin + 4 + marginHeader
+	binary.LittleEndian.PutUint64(extension[firstTierOffset:], math.Float64bits(12.5))
 	commission := margin + 4 + marginHeader + marginTier
 	binary.LittleEndian.PutUint32(extension[commission:], 1)
 	binary.LittleEndian.PutUint32(extension[commission+4+commissionHeader:], 1)
 	body := append(make([]byte, base), extension...)
-	if err := wire.ValidateAccountExtension(body, base); err != nil {
+	observed := make(map[int]float64)
+	shape, err := wire.InspectAccountExtension(body, base, func(offset int, value float64) { observed[offset] = value })
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := wire.ValidateAccountExtension(body[:len(body)-commissionTier], base); err == nil {
+	if shape.ScalarBytes != flagsAndScalars || shape.MarginRules == nil || *shape.MarginRules != 1 ||
+		shape.MarginTiers != 1 || shape.CommissionRules == nil || *shape.CommissionRules != 1 || shape.CommissionTiers != 1 {
+		t.Fatalf("unexpected extension shape: %+v", shape)
+	}
+	if observed[base+firstTierOffset] != 12.5 {
+		t.Fatalf("did not observe the typed margin tier field at byte %d", base+firstTierOffset)
+	}
+	if _, err := wire.InspectAccountExtension(body[:len(body)-commissionTier], base, nil); err == nil {
 		t.Fatal("accepted a missing commission tier")
+	}
+}
+
+func TestOpaqueLoginTailCorrelationUsesCaseKey(t *testing.T) {
+	first, second := [32]byte{12}, [32]byte{34}
+	one := correlateLoginTail([]byte{1}, first)
+	if *one != *correlateLoginTail([]byte{1}, first) ||
+		one.Tag == correlateLoginTail([]byte{2}, first).Tag ||
+		one.KeyID == correlateLoginTail([]byte{1}, second).KeyID || one.Tag == correlateLoginTail([]byte{1}, second).Tag {
+		t.Fatal("unexpected equality of case keys or opaque login tails")
 	}
 }
 

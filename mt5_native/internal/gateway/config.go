@@ -22,8 +22,13 @@ type Configuration struct {
 	ParallelHistory int                         `json:"parallel_history"`
 	ConnectionIDs   []string                    `json:"connection_ids"`
 	Endpoints       map[string][]mtapi.Endpoint `json:"endpoints"`
+	DirectoryTLS    []string                    `json:"directory_tls_names,omitempty"`
 	HistoryStart    *time.Time                  `json:"history_start"`
 	HistorySpoolDir string                      `json:"history_spool_dir,omitempty"`
+	DiagnosticsDir  string                      `json:"diagnostics_dir,omitempty"`
+	VerifierOrigin  string                      `json:"verifier_origin,omitempty"`
+	VerifierCAFile  string                      `json:"verifier_ca_file,omitempty"`
+	VerifierKeyFile string                      `json:"verifier_public_key_file,omitempty"`
 
 	key ed25519.PrivateKey
 }
@@ -37,7 +42,8 @@ func LoadConfiguration(path string) (Configuration, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF || cfg.Installation == "" ||
-		len(cfg.Installation) > 128 || len(cfg.Endpoints) < 1 || len(cfg.Endpoints) > 50 ||
+		len(cfg.Installation) > 128 || len(cfg.Endpoints)+len(cfg.DirectoryTLS) == 0 ||
+		len(cfg.Endpoints) > 50 || len(cfg.DirectoryTLS) > 50 ||
 		cfg.MaxSessions < 1 || cfg.MaxSessions > 50 || cfg.ParallelDials < 1 || cfg.ParallelDials > min(8, cfg.MaxSessions) ||
 		cfg.ParallelHistory < 1 || cfg.ParallelHistory > min(8, cfg.MaxSessions) || len(cfg.ConnectionIDs) > 50 {
 		return cfg, errors.New("invalid gateway configuration")
@@ -52,6 +58,11 @@ func LoadConfiguration(path string) (Configuration, error) {
 	if cfg.HistoryStart != nil && (cfg.HistoryStart.Unix() < 0 || cfg.HistoryStart.After(time.Now())) {
 		return cfg, errors.New("invalid history_start")
 	}
+	if cfg.DiagnosticsDir != "" {
+		if err := checkDiagnosticsDir(cfg.DiagnosticsDir); err != nil {
+			return cfg, err
+		}
+	}
 	for server, endpoints := range cfg.Endpoints {
 		if server == "" || len(server) > 128 || len(endpoints) < 1 || len(endpoints) > 8 {
 			return cfg, errors.New("invalid broker endpoint allowlist")
@@ -62,6 +73,11 @@ func LoadConfiguration(path string) (Configuration, error) {
 				return cfg, errors.New("invalid or duplicate broker access point")
 			}
 			seen[endpoint] = true
+		}
+	}
+	for _, name := range cfg.DirectoryTLS {
+		if (mtapi.Endpoint{Address: name + ":443", TLSName: name}).Validate() != nil {
+			return cfg, errors.New("invalid broker directory TLS allowlist")
 		}
 	}
 	if _, err := readReader(cfg.ReaderPath); err != nil {
@@ -78,6 +94,9 @@ func ValidateConfiguration(path string) error {
 		return err
 	}
 	if _, err := newBackend(config.Origin, config.BackendCAFile); err != nil {
+		return err
+	}
+	if _, err := newFinancialSource(config); err != nil {
 		return err
 	}
 	if config.HistorySpoolDir != "" {
