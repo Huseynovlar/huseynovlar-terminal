@@ -15,6 +15,7 @@ from app.modules.mt5_monitor.ownership import NATIVE_KEY_ID, WSS_KEY_ID, wss_key
 from app.modules.mt5_monitor.wss_admission import (
     TOTAL_FIELDS,
     StartAdmission,
+    compare_peer_history,
     compare_snapshot,
     directory_admission,
     prepare_profile,
@@ -66,6 +67,17 @@ def test_account_and_financial_admission_without_magic():
     profile.update(approved_at_ms=1, expires_at_ms=0, build=6230)
     assert directory_admission(entry)["approved"] is True
     assert directory_admission(dict(entry, revoked_reason="HISTORY_CONFLICT")) is None
+
+
+def test_same_window_history_cannot_duplicate_any_admitted_peer():
+    anchor = {"from": 10, "until": 20, "digest": "first"}
+    first = {"profile": {"anchor": anchor, "approved_at_ms": 1}, "desired": "STOPPED", "actual": "STOPPED",
+             "captured_at_ms": None, "lease_expires": None}
+    second = dict(first, profile={"anchor": dict(anchor, digest="second"), "approved_at_ms": 1},
+                  desired="RUNNING", actual="LIVE", captured_at_ms=60_000, lease_expires=120)
+    assert "duplicates" in compare_peer_history(anchor, [second, first], 60_000)
+    assert compare_peer_history(dict(anchor, digest="third"), [second, first], 60_000) is None
+    assert "requires fresh" in compare_peer_history(dict(anchor, digest="third"), [second, first], 100_000)
 
 
 @pytest.mark.parametrize(

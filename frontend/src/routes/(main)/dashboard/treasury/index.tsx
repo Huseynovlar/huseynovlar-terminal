@@ -25,6 +25,7 @@ import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
 import { historyChanged, useLiveEvents } from "@/framework/use-live-socket";
+import { useTradingAccountOptions } from "@/framework/use-trading-account-options";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { formatSignedUsd, formatUsd } from "@/lib/format-currency";
 
@@ -117,7 +118,7 @@ function TreasuryListPage() {
   const [report, setReport] = useState<TreasuryReport | null>(null);
   const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
   const [brokerFilter, setBrokerFilter] = useState(() => readParam("broker"));
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; broker_name?: string; ledger_enabled?: boolean; display_label?: string }>>([]);
+  const accounts = useTradingAccountOptions(env);
   const [accountFilter, setAccountFilter] = useState(() => readParam("account"));
   const [kindFilter, setKindFilter] = useState<
     "ALL" | "DEPOSIT" | "WITHDRAWAL" | "INTERNAL_TRANSFER" | "REBATE"
@@ -144,12 +145,6 @@ function TreasuryListPage() {
       .then((res) => setOnchainUsd(res?.summary?.total_usd ?? null))
       .catch(() => {});
   }, []);
-
-  useEffect(() => {
-    apiRequest<Array<{ id: string; name: string; ledger_enabled?: boolean; display_label?: string }>>(`/accounts?env=${encodeURIComponent(env)}`)
-      .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
-      .catch(() => {});
-  }, [env]);
 
   const reportReqIdRef = useRef(0);
   const loadReport = useCallback(

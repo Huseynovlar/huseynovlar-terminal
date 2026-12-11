@@ -17,7 +17,9 @@ from sqlalchemy.exc import IntegrityError
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
-from app.db.models import TradingAccount, User
+from app.core.ws_hub import ws_hub
+from app.db.models import ExnessProfile, TradingAccount, User
+from app.modules.accounts.identity import find_mt5_account, mt5_server_identity, new_monitor_account
 from app.modules.brokers.mt5_monitor import Mt5MonitoringAdapter
 from app.modules.mt5_monitor import history_export, wss_admission
 from app.modules.mt5_monitor.broker_directory import (
@@ -33,6 +35,7 @@ from app.modules.mt5_monitor.broker_directory import (
     public_catalog,
     public_entry,
     serialize_updates,
+    server_names,
     withdraw,
 )
 from app.modules.mt5_monitor.ownership import allows_real_observation, wss_key
@@ -93,9 +96,11 @@ def status_query():
         connections.c.lease_expires,
         (TradingAccount.id.is_not(None) & (TradingAccount.api_key_prefix != "monitor-only")).label("bridge_available"),
         TradingAccount.profile_id.label("broker_id"),
-        TradingAccount.is_demo,
+        TradingAccount.is_demo, native_wss_admissions.c.profile.label("trust_profile"),
+        native_wss_admissions.c.revoked_reason.label("trust_revoked"),
     ).select_from(
         connections.outerjoin(TradingAccount, connections.c.account_id == TradingAccount.id)
+        .outerjoin(native_wss_admissions, connections.c.id == native_wss_admissions.c.connection_id)
     )
 
 
@@ -108,7 +113,7 @@ class Registration(Password):
     login: str = Field(pattern=r"^[1-9][0-9]{0,19}$")
     server: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
     name: str | None = Field(default=None, min_length=1, max_length=120)
-    account_mode: AccountMode
+    account_mode: AccountMode | None = None
     broker_id: BrokerID = "EXNESS"
 
 
@@ -239,7 +244,10 @@ async def resolve_server(db, settings, body):
         if row["broker_id"] == body.broker_id
         and name in {row["server"].casefold(), *(alias.casefold() for alias in row["aliases"])}
     ]
-    eligible = [row for row in matches if row["account_mode"] == body.account_mode]
+    eligible = [
+        row for row in matches if row["account_mode"] is not None
+        and (body.account_mode is None or row["account_mode"] == body.account_mode)
+    ]
     if len(eligible) > 1:
         raise HTTPException(409, "Broker server name or alias conflicts with server policy")
     if eligible:
@@ -247,7 +255,7 @@ async def resolve_server(db, settings, body):
         if not entry["admitted"]:
             raise HTTPException(409, "Broker server admission unavailable")
         return entry
-    if matches:
+    if matches or body.account_mode is None:
         raise HTTPException(422, "Account environment does not match server policy")
     # Discovery hints explain why a name is unavailable. They never route credentials.
     candidates = await db.scalar(select(directory_candidates.c.candidates).where(
@@ -338,6 +346,50 @@ def describe_directory_connection(row, settings):
     return result
 
 
+def trusted_admission_current(row, settings, policy):
+    profile = row["trust_profile"]
+    if profile and profile.get("method") == wss_admission.TRUSTED_REAL:
+        return (row["trust_revoked"] is None and profile["account_id"] == row["account_id"]
+                and wss_admission.matches_real_policy(
+                    profile, wss_admission.trusted_real_profile(settings, row, policy), settings,
+                ))
+    if not profile or profile.get("method") != wss_admission.TRUSTED_DEMO:
+        return True
+    return row["trust_revoked"] is None and wss_admission.matches_trusted_policy(
+        profile, wss_admission.trusted_demo_profile(settings, row["server"], row["native_account_mode"], policy),
+    )
+
+
+async def account_monitor_projections(db, settings, account_ids):
+    query = status_query().add_columns(connections.c.projection).where(connections.c.account_id.in_(account_ids))
+    rows = (await db.execute(query)).mappings().all()
+    result = {}
+    for row in rows:
+        fields = {}
+        projection = row["projection"] or {}
+        pilot = row["trust_profile"] and row["trust_profile"].get("method") == wss_admission.TRUSTED_REAL
+        if pilot and row["primary_source"] == "MT5_MONITORING":
+            policy = await native_policy(db, settings, row["server"], "REAL")
+            if (not trusted_admission_current(row, settings, policy)
+                    or describe_connection(row)["actual"] not in {"LIVE", "SYNCING_HISTORY"}):
+                result[row["account_id"]] = {
+                    "status_source": "mt5_monitor", "terminal_connected": False, "has_balance": False,
+                    "pending_orders": [], "margin_usd": None, "free_margin_usd": None, "native_margin_level": None,
+                }
+                continue
+        if projection.get("source") == "MT5_MONITORING":
+            fields.update({field: projection[field] for field in (
+                "pending_orders", "margin_usd", "free_margin_usd",
+            ) if field in projection})
+            if "margin_level" in projection:
+                fields["native_margin_level"] = projection["margin_level"]
+            if projection.get("financial_state") == "INTEGRITY_FAILURE":
+                fields["has_balance"] = False
+            fields["status_source"] = "mt5_monitor"
+        result[row["account_id"]] = fields
+    return result
+
+
 def include_controls(entry, policy):
     if entry["actual"] == "ARCHIVED":
         entry.update(monitor_status="ARCHIVED", allowed_actions=[])
@@ -387,7 +439,7 @@ async def observed_today_pnl(db, row, now):
     fresh_since = max(day_start, now - timedelta(seconds=30))
     if captured.tzinfo is None or not fresh_since <= captured <= now:
         return None
-    if (row["history_error"] or row["history_from"] is None or row["history_until"] is None
+    if (row["history_error"] not in {None, "HISTORY_GAP"} or row["history_from"] is None or row["history_until"] is None
             or row["history_from"] > day_start.timestamp() or row["history_until"] < fresh_since.timestamp()):
         return None
 
@@ -408,9 +460,11 @@ async def list_connections(
             return []
         rows = await db.execute(
             select(
-                connections.c.id, connections.c.login, connections.c.server, connections.c.epoch,
+                connections.c.id, connections.c.account_id, connections.c.login, connections.c.server,
+                connections.c.epoch,
                 connections.c.desired, connections.c.actual, connections.c.gateway_owner,
-                connections.c.native_account_mode, connections.c.history_paused, connections.c.history_until,
+                connections.c.native_account_mode, connections.c.history_paused,
+                connections.c.history_from, connections.c.history_until,
                 connections.c.credential.is_not(None).label("password_configured"),
             ).where(
                 connections.c.gateway_owner == "NATIVE",
@@ -421,17 +475,37 @@ async def list_connections(
         native_rows = rows.mappings().all()
         exports = await history_export.optional_jobs(native_rows)
         admissions = {}
-        if native_rows and wss_key(settings) is not None:
+        if native_rows:
             records = await db.execute(select(native_wss_admissions).where(
                 native_wss_admissions.c.connection_id.in_([row["id"] for row in native_rows]),
             ))
-            admissions = {row["connection_id"]: wss_admission.directory_admission(row) for row in records.mappings()}
+            admissions = {row["connection_id"]: row for row in records.mappings()}
         for row in native_rows:
             policy = native[row["server"], row["native_account_mode"]]
             entry = dict(row, broker_company=policy["company"], endpoints=policy["endpoints"],
                          history_export_requested=row["id"] in exports)
-            if admission := admissions.get(row["id"]):
+            record = admissions.get(row["id"])
+            admission = wss_admission.directory_admission(record)
+            if record and record["profile"].get("method") == wss_admission.TRUSTED_DEMO:
+                current = wss_admission.trusted_demo_profile(
+                    settings, row["server"], row["native_account_mode"], policy,
+                )
+                if admission is None or not wss_admission.matches_trusted_policy(record["profile"], current):
+                    continue
+            elif record and record["profile"].get("method") == wss_admission.TRUSTED_REAL:
+                if admission is None or not trusted_admission_current(
+                    dict(row, trust_profile=record["profile"], trust_revoked=record["revoked_reason"]),
+                    settings, policy,
+                ):
+                    continue
+            elif (row["native_account_mode"] == "REAL"
+                  and not settings.mt5_monitor_native_real_enabled and wss_key(settings) is None):
+                continue
+            elif wss_key(settings) is None:
+                admission = None
+            if admission:
                 entry["wss_admission"] = admission
+            entry.pop("account_id")
             result.append(entry)
         return result
     directory = {}
@@ -453,13 +527,19 @@ async def list_connections(
     now = datetime.now(UTC)
     result = []
     for row in rows:
-        entry = describe_directory_connection({k: v for k, v in row.items() if not k.startswith("observed_")}, settings)
+        entry = describe_directory_connection({
+            k: v for k, v in row.items() if not k.startswith(("observed_", "trust_"))
+        }, settings)
         identity = entry["server"], entry["native_account_mode"]
         if entry["gateway_owner"] == "NATIVE" and (policy := directory.get(identity)):
             entry["broker"] = policy["company"]
             entry["broker_id"] = row["broker_id"] or policy["profile_id"] or entry["broker_id"]
         if view == "terminal":
-            include_controls(entry, policies.get(identity))
+            policy = policies.get(identity)
+            if not trusted_admission_current(row, settings, policy) and entry["actual"] != "INTEGRITY_FAILURE":
+                entry.update(actual="DIRECTORY_UNAVAILABLE", access_status=None)
+                policy = None
+            include_controls(entry, policy)
         entry["financial"] = None
         if (row["observed_at"] and entry["primary_source"] and row["observed_source"] == entry["primary_source"]
                 and (entry["primary_source"] != "MT5_MONITORING"
@@ -497,8 +577,12 @@ async def register(
     entry = await resolve_server(db, settings, body)
     body.server = entry["server"]
     mode = entry["account_mode"]
-    if await native_policy(db, settings, body.server, mode) is None:
+    directory = await native_policy(db, settings, body.server, mode)
+    if directory is None:
         raise HTTPException(503, "Native monitoring unavailable for this server")
+    profile = wss_admission.trusted_demo_profile(settings, body.server, mode, directory)
+    if body.account_mode is None and profile is None:
+        raise HTTPException(422, "Use the account mode from the verified server entry")
     cid = str(uuid4())
     try:
         async with db.begin_nested():
@@ -534,6 +618,13 @@ async def register(
             native_session_binding=None, native_credential_claim=None,
         ))
         return await finish(db, user, idempotency_key, intent, "restore", cid)
+    if profile:
+        admission_id = str(uuid4())
+        await wss_admission.seed_trusted_demo(db, cid, admission_id, body.login, body.server, profile, user.id)
+        await record_audit(
+            db, user_id=user.id, action="monitor.trusted_demo.request", resource_type="monitor_connection",
+            resource_id=cid, details={"admission_id": admission_id, "revision": profile.revision},
+        )
     return await finish(db, user, idempotency_key, intent, "register", cid)
 
 
@@ -544,8 +635,16 @@ async def financial_snapshot(_=Depends(get_current_user), db=Depends(get_db), se
     rows = (await db.execute(select(
         connections.c.projection, connections.c.projection_cursor, aggregate.label("portfolio"),
         connections.c.gateway_owner, connections.c.server, connections.c.native_account_mode,
+        connections.c.id, connections.c.account_id, connections.c.login,
         connections.c.desired, connections.c.actual, connections.c.captured_at_ms, connections.c.lease_expires,
-    ).where(connections.c.projection.is_not(None)))).mappings().all()
+        native_wss_admissions.c.profile.label("trust_profile"),
+        native_wss_admissions.c.revoked_reason.label("trust_revoked"),
+    ).join(TradingAccount, connections.c.account_id == TradingAccount.id).outerjoin(
+        native_wss_admissions, connections.c.id == native_wss_admissions.c.connection_id,
+    ).where(
+        connections.c.projection.is_not(None),
+        TradingAccount.is_active.is_(True), TradingAccount.is_archived.is_(False),
+    ))).mappings().all()
     policies = await assignment_policies(db, settings) if any(row["gateway_owner"] == "NATIVE" for row in rows) else {}
     accounts = []
     now = time.time()
@@ -555,6 +654,7 @@ async def financial_snapshot(_=Depends(get_current_user), db=Depends(get_db), se
                 and payload.get("financial_state") != "INTEGRITY_FAILURE" and (
                     row["desired"] != "RUNNING" or row["actual"] not in {"LIVE", "SYNCING_HISTORY"}
                     or (row["server"], row["native_account_mode"]) not in policies
+                    or not trusted_admission_current(row, settings, policies[row["server"], row["native_account_mode"]])
                     or (row["lease_expires"] or 0) <= now
                     or not 0 <= now * 1000 - (row["captured_at_ms"] or 0) <= 30000
                 )):
@@ -640,6 +740,10 @@ async def request_wss_admission(
     body = await secret_body(request, wss_admission.StartAdmission, max_bytes=history_export.MAX_BYTES)
     await serialize_updates(db)
     row = await export_connection(connection_id, db, settings)
+    admission = await wss_admission.get_admission(db, row["id"])
+    if (admission and admission["profile"].get("method") == wss_admission.TRUSTED_REAL
+            and admission["revoked_reason"] is None):
+        raise HTTPException(409, "Revoke the Trusted REAL Pilot before replacing its admission")
     redis = await history_export.cache()
     job = await history_export.get_job(redis, row)
     if not job or (job["job"], job["operator"]) != (str(body.job), str(user.id)):
@@ -648,7 +752,6 @@ async def request_wss_admission(
     if result is None:
         raise HTTPException(409, "Broker history is still being read")
     profile = wss_admission.prepare_profile(body, history_export.decrypt_result(result, vault_key(settings), job), row)
-    admission = await wss_admission.get_admission(db, row["id"])
     superseded = (
         admission is not None and admission["revoked_reason"] is None and "approved_at_ms" in admission["profile"]
     )
@@ -674,19 +777,138 @@ async def request_wss_admission(
     return JSONResponse({"admission_id": admission_id}, status_code=202, headers=history_export.NO_STORE)
 
 
+@router.post("/{connection_id}/trusted-real-pilot/{action}", status_code=202, dependencies=[Depends(secure_request)])
+async def trusted_real_operation(
+    connection_id: UUID, action: Literal["arm", "revoke"],
+    operation_id: UUID = Header(alias="Idempotency-Key"), user=Depends(require_admin),
+    db=Depends(get_db), settings=Depends(get_settings),
+):
+    from app.modules.mt5_monitor.ingress import invalidate_wss_admission
+
+    cid = str(connection_id)
+    audit_action = "trusted_real_pilot." + action
+    intent = intent_for(audit_action, cid)
+    if prior := await begin(db, user, operation_id, intent):
+        return prior
+    await serialize_updates(db)
+    query = select(connections).where(connections.c.id == cid).with_for_update()
+    row = (await db.execute(query)).mappings().one_or_none()
+    if row is None or row["gateway_owner"] != "NATIVE" or row["native_account_mode"] != "REAL":
+        raise HTTPException(404)
+    record = await wss_admission.get_admission(db, cid)
+    payload = None
+    created_account = None
+    if action == "revoke":
+        if record is None or record["profile"].get("method") != wss_admission.TRUSTED_REAL:
+            raise HTTPException(409, "No Trusted REAL Pilot admission")
+        payload = await invalidate_wss_admission(db, row, "PILOT_OPERATOR_REVOKED")
+    else:
+        directory = await native_policy(db, settings, row["server"], "REAL")
+        profile = wss_admission.trusted_real_profile(settings, row, directory)
+        if profile is None or row["desired"] != "RUNNING" or row["credential"] is None:
+            raise HTTPException(409, "Trusted REAL Pilot policy unavailable")
+        if record and (
+            record["profile"].get("method") != wss_admission.TRUSTED_REAL
+            or record["revoked_reason"] is None or record["profile"]["revision"] >= profile.revision
+        ):
+            raise HTTPException(409, "Existing financial admission cannot be replaced")
+        if await db.scalar(select(native_wss_admissions.c.connection_id).where(
+            native_wss_admissions.c.connection_id != cid, native_wss_admissions.c.revoked_reason.is_(None),
+            native_wss_admissions.c.profile["method"].as_string() == wss_admission.TRUSTED_REAL,
+        ).limit(1)):
+            raise HTTPException(409, "Another Trusted REAL Pilot admission is active")
+        names, reserved_profile = await mt5_server_identity(db, settings, row["server"], "REAL")
+        active_names = server_names(row["server"], directory["aliases"])
+        broker_profile = await db.scalar(select(ExnessProfile.id).where(
+            ExnessProfile.id == profile.profile_id, ExnessProfile.is_archived.is_(False),
+        ).with_for_update())
+        account = await find_mt5_account(db, row["login"], names)
+        other_connection = await db.scalar(select(connections.c.id).where(
+            connections.c.account_id == profile.account_id, connections.c.id != cid,
+        ).limit(1))
+        if (reserved_profile != profile.profile_id or broker_profile is None or other_connection
+                or account and (
+                    account.id != profile.account_id or account.profile_id != profile.profile_id
+                    or account.mt5_server.lower() not in active_names or account.currency != "USC"
+                    or account.currency_divisor != 100 or account.account_type != "STANDARD_CENT"
+                    or account.platform != "MT5" or account.is_demo or not account.is_active or account.is_archived
+                )):
+            raise HTTPException(409, "Canonical pilot account unavailable")
+        if account is None:
+            if row["account_id"] or await db.get(TradingAccount, profile.account_id):
+                raise HTTPException(409, "Canonical pilot account unavailable")
+            account = new_monitor_account(row, profile.profile_id, "USC", False, account_id=profile.account_id)
+            db.add(account)
+            try:
+                await db.flush()
+            except IntegrityError:
+                raise HTTPException(409, "Canonical pilot account already registered") from None
+            created_account = account.id
+        stored = profile.model_dump(mode="json", by_alias=True)
+        stored.update(
+            method=wss_admission.TRUSTED_REAL, version=wss_admission.PROFILE_VERSION, operator=str(user.id),
+            policy_digest=wss_admission.real_policy_digest(profile, settings),
+            live_ready=profile.live_ready, history_ready=profile.history_ready,
+        )
+        values = dict(admission_id=str(uuid4()), profile=stored, revoked_reason=None)
+        if record:
+            await db.execute(update(native_wss_admissions).where(native_wss_admissions.c.connection_id == cid)
+                             .values(**values))
+        else:
+            await db.execute(insert(native_wss_admissions).values(connection_id=cid, **values))
+        await db.execute(update(connections).where(connections.c.id == cid).values(
+            account_id=account.id, actual="PROVISIONING", epoch=row["epoch"] + 1,
+            lease_owner=None, lease_expires=None, native_credential_claim=None, native_session_binding=None,
+            live_session=None, stream_session=None, captured_at_ms=None, snapshot=None,
+        ))
+        await record_audit(
+            db, user_id=user.id, action="monitor.trusted_real_pilot.profile", resource_type="monitor_connection",
+            resource_id=cid, details={
+                "admission_id": values["admission_id"], "revision": profile.revision,
+                "evidence_sha256": profile.evidence_sha256, "expires_at_ms": profile.expires_at_ms,
+            },
+        )
+    result = await finish(db, user, operation_id, intent, audit_action, cid)
+    if payload:
+        await ws_hub.broadcast("account_update", payload)
+    if created_account:
+        await ws_hub.broadcast_entity_changed("account", "created", {"id": created_account})
+    return result
+
+
 @router.get("/{connection_id}/wss-admission")
 async def wss_admission_status(
     connection_id: UUID, request: Request, _=Depends(require_admin), db=Depends(get_db), settings=Depends(get_settings),
 ):
     if request.url.scheme != "https":
         raise HTTPException(403, "TLS required")
-    if wss_key(settings) is None:
-        return JSONResponse({"state": "DISABLED"}, headers=history_export.NO_STORE)
     row = await wss_admission.get_admission(db, connection_id)
+    trusted = row is not None and row["profile"].get("method") == wss_admission.TRUSTED_DEMO
+    real = row is not None and row["profile"].get("method") == wss_admission.TRUSTED_REAL
+    if not (trusted or real) and wss_key(settings) is None:
+        return JSONResponse({"state": "DISABLED"}, headers=history_export.NO_STORE)
     if row is None:
         result = {"state": "OBSERVATION"}
     elif row["revoked_reason"] is not None:
         result = {"state": "INTEGRITY_FAILURE", "reason": row["revoked_reason"]}
+    elif real:
+        query = select(*public, connections.c.native_session_binding, connections.c.lease_expires).where(
+            connections.c.id == str(connection_id),
+        )
+        connection = (await db.execute(query)).mappings().one()
+        directory = await native_policy(db, settings, connection["server"], "REAL")
+        current = trusted_admission_current(dict(connection, trust_profile=row["profile"], trust_revoked=None),
+                                            settings, directory)
+        active = connection["native_session_binding"] and (connection["lease_expires"] or 0) > time.time()
+        result = {"state": ("APPROVED" if active else "PENDING") if current else "POLICY_UNAVAILABLE"}
+    elif trusted and not wss_admission.matches_trusted_policy(
+        row["profile"],
+        wss_admission.trusted_demo_profile(
+            settings, row["profile"]["server"], "DEMO",
+            await native_policy(db, settings, row["profile"]["server"], "DEMO"),
+        ),
+    ):
+        result = {"state": "POLICY_UNAVAILABLE"}
     elif wss_admission.directory_admission(row) is None:
         result = {"state": "REFERENCE_EXPIRED"}
     elif "approved_at_ms" in row["profile"]:
@@ -696,6 +918,10 @@ async def wss_admission_status(
             native_wss_observations.c.connection_id == str(connection_id),
         ))
         result = {"state": "PENDING", "reason": (observation or {}).get("admission_reason")}
+    if trusted:
+        result.update(method=wss_admission.TRUSTED_DEMO, profile_revision=row["profile"]["revision"])
+    if real:
+        result.update(wss_admission.real_status(row["profile"]))
     return JSONResponse(result, headers=history_export.NO_STORE)
 
 
@@ -715,7 +941,7 @@ async def native_report(
         & (connections.c.desired == "RUNNING")
     )
     query = (
-        select(*public, connections.c.lease_expires, native_reports.c.summary)
+        select(*public, connections.c.lease_expires, connections.c.native_session_binding, native_reports.c.summary)
         .select_from(connections.outerjoin(native_reports, current))
         .where(connections.c.id == str(connection_id), connections.c.gateway_owner == "NATIVE")
     )
@@ -724,13 +950,31 @@ async def native_report(
         raise HTTPException(404)
     state = describe_connection(row)
     policy = await native_policy(db, settings, row["server"], row["native_account_mode"])
+    record = await wss_admission.get_admission(db, row["id"])
+    admission = wss_admission.directory_admission(record)
+    if record and record["profile"].get("method") == wss_admission.TRUSTED_DEMO and (
+        admission is None or not wss_admission.matches_trusted_policy(
+            record["profile"],
+            wss_admission.trusted_demo_profile(settings, row["server"], row["native_account_mode"], policy),
+        )
+    ):
+        admission = None
+        policy = None
+    real = record and record["profile"].get("method") == wss_admission.TRUSTED_REAL
+    if real and not trusted_admission_current(
+        dict(row, trust_profile=record["profile"], trust_revoked=record["revoked_reason"]), settings, policy,
+    ):
+        admission = None
+        policy = None
+        if state["actual"] != "INTEGRITY_FAILURE":
+            state["actual"] = "DIRECTORY_UNAVAILABLE"
     active = policy is not None and row["desired"] == "RUNNING" and (row["lease_expires"] or 0) > now
     published = active and state["actual"] in {"LIVE", "SYNCING_HISTORY"}
+    pilot_bound = not real or bool(active and row["native_session_binding"])
     sample = row["summary"] if active else None
     connected = bool(sample and sample["identity_consistent"] and 0 <= now * 1000 - sample["observed_at_ms"] <= 30000)
-    admission = wss_admission.directory_admission(await wss_admission.get_admission(db, row["id"]))
     return JSONResponse({
-        "financial_admission_approved": bool(admission and admission["approved"]),
+        "financial_admission_approved": bool(pilot_bound and admission and admission["approved"]),
         "schema": 1, "state": state["actual"], "expected_mode": row["native_account_mode"],
         "lease_active": active, "directory_approved": policy is not None,
         "investor_verified": published, "financial_snapshot_current": published,
@@ -738,6 +982,7 @@ async def native_report(
         "verified_history_from": row["history_from"], "verified_history_until": row["history_until"],
         "last_verified_capture_ms": row["captured_at_ms"] if published else None,
         "sample": sample,
+        **(wss_admission.real_status(record["profile"]) if real else {}),
     }, headers={"Cache-Control": "no-store, private"})
 
 
@@ -749,13 +994,19 @@ async def status(connection_id: UUID, _=Depends(get_current_user), db=Depends(ge
         raise HTTPException(404)
     result = describe_connection(row)
     result.pop("snapshot")
+    result.pop("trust_profile")
+    result.pop("trust_revoked")
     policy = await native_policy(db, settings, row["server"], row["native_account_mode"])
+    trust_current = trusted_admission_current(row, settings, policy)
+    if not trust_current and result["actual"] != "INTEGRITY_FAILURE":
+        result.update(actual="DIRECTORY_UNAVAILABLE", access_status=None)
+        policy = None
     include_controls(result, policy)
     company = policy["company"] if policy else settings.mt5_monitor_companies.get(row["server"], "EXNESS")
-    adapter = Mt5MonitoringAdapter(row, company)
+    adapter = Mt5MonitoringAdapter(row if trust_current else dict(row, actual=result["actual"]), company)
     verification = await adapter.test_connection(account_id=row["account_id"])
     result.update(capabilities=verification.details, investor_session_current=verification.ok)
-    if row["snapshot"] is not None and row["account_id"]:
+    if trust_current and row["snapshot"] is not None and row["account_id"]:
         result["last_observed_balance"] = await adapter.get_balance(row["account_id"])
     return result
 
@@ -824,8 +1075,12 @@ async def operate(
         )
         if account is None or (action == "prefer-bridge" and account.api_key_prefix == "monitor-only"):
             raise HTTPException(409, "Bridge credential unavailable")
-        if action == "prefer-monitor" and describe_connection(row)["actual"] != "LIVE":
-            raise HTTPException(409, "Fresh attested session required")
+        if action == "prefer-monitor":
+            admission = await wss_admission.get_admission(db, cid)
+            if admission and admission["profile"].get("method") == wss_admission.TRUSTED_REAL:
+                raise HTTPException(409, "Trusted REAL Pilot does not change Bridge ownership")
+            if describe_connection(row)["actual"] != "LIVE":
+                raise HTTPException(409, "Fresh attested session required")
         changes.update(
             pending_source="MT5_MONITORING" if action == "prefer-monitor" else "TRADING_BRIDGE",
             actual="PROVISIONING" if row["desired"] == "RUNNING" else "STOPPED",

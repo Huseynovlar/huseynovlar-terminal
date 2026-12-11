@@ -85,6 +85,7 @@ type Supervisor struct {
 	nonemptyHistoryReport atomic.Pointer[historyObservation]
 	dials                 chan struct{}
 	history               chan struct{}
+	historyGate           *historyGate
 	mu                    sync.Mutex
 	status                Status
 	started               time.Time
@@ -290,7 +291,7 @@ func (w *Supervisor) attempt(ctx context.Context, target assignment, cursor int)
 	err := w.backend.verifyProgress(sessionCtx, token)
 	if err == nil {
 		switch {
-		case len(w.cfg.wssKey) != 0:
+		case target.WSSAdmission != nil || len(w.cfg.wssKey) != 0:
 			err = w.observeWSS(sessionCtx, target, client)
 		case w.source != nil:
 			err = w.observeFinancial(sessionCtx, target, w.source.bind(client, w, target))
@@ -311,6 +312,10 @@ func (w *Supervisor) attempt(ctx context.Context, target assignment, cursor int)
 	if ctx.Err() != nil {
 		return result{state: "IDLE"}
 	}
+	if errors.Is(err, errWSSIntegrity) {
+		w.report(ctx, target, "INTEGRITY_FAILURE", false)
+		return result{state: "INTEGRITY_FAILURE"}
+	}
 	var response backendStatusError
 	if leaseErr != nil && !errors.Is(leaseErr, context.Canceled) {
 		return result{state: backendFailure(leaseErr, false)}
@@ -318,16 +323,12 @@ func (w *Supervisor) attempt(ctx context.Context, target assignment, cursor int)
 	if errors.As(err, &response) || errors.Is(err, errBackend) {
 		return result{state: backendFailure(err, false)}
 	}
-	if errors.Is(err, errWSSIntegrity) {
-		w.report(ctx, target, "INTEGRITY_FAILURE", false)
-		return result{state: "INTEGRITY_FAILURE"}
-	}
 	if errors.Is(err, errIdentity) {
 		w.report(ctx, target, "IDENTITY_MISMATCH", false)
 		return result{state: "IDENTITY_MISMATCH", permanent: true}
 	}
 	if errors.Is(err, errInvestorMarker) {
-		if target.Approved {
+		if target.Approved || target.WSSAdmission != nil && target.WSSAdmission.Method == trustedReal {
 			w.report(ctx, target, "INTEGRITY_FAILURE", false)
 			return result{state: "INTEGRITY_FAILURE"}
 		}
@@ -362,6 +363,10 @@ func take(limit chan struct{}) bool {
 
 func (w *Supervisor) connect(ctx context.Context, target *assignment, cursor int) (session, string) {
 	endpoints := w.endpoints(*target)
+	if p := target.WSSAdmission; p != nil && p.Method == trustedReal &&
+		!p.validPilot(target.AccountMode, target.Endpoints, w.cfg) {
+		return nil, "BROKER_DISCOVERY_FAILED"
+	}
 	if len(endpoints) == 0 {
 		return nil, "BROKER_DISCOVERY_FAILED"
 	}

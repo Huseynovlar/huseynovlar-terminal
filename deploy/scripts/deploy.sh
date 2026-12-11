@@ -686,10 +686,10 @@ if [ "$R4_APPLICATION" = true ]; then
     export PGCONNECT_TIMEOUT=5 PGOPTIONS="-c statement_timeout=5000" PGPASSWORD="$POSTGRES_PASSWORD"
     exec psql -XAtw --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --command "SELECT version_num FROM alembic_version"
   ')"
-  if [ "$schema" != 0019_monitor_native_wss ]; then
-    echo "ERROR: Apply and verify Alembic revision 0019_monitor_native_wss before applying this R4 application release." >&2
-    exit 1
-  fi
+  case "$schema" in
+    0019_monitor_native_wss|0021_native_ledger_enrollment) ;;
+    *) echo "ERROR: Database revision is outside the supported R4 application revisions." >&2; exit 1 ;;
+  esac
 fi
 if [ -f "$TMP/market_ingest.sha256" ] && [ -f "$MARKET_INGEST_HASH_FILE" ] && [ -n "$PREV_INGEST_TAG" ]; then
   if cmp -s "$TMP/market_ingest.sha256" "$MARKET_INGEST_HASH_FILE"; then
@@ -805,6 +805,16 @@ atomic_write() {
 }
 
 if [ "$R4_APPLICATION" = true ]; then
+  head_cid="$TMP/r4-backend-alembic.cid"
+  if ! image_head="$(timeout 20s docker run --rm --cidfile "$head_cid" --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --entrypoint python "$LOADED_BE_ID" -m alembic heads 2>/dev/null)" ||
+    [ "$image_head" != "$schema (head)" ]; then
+    if [ -s "$head_cid" ] && [[ "$(cat "$head_cid")" =~ ^[0-9a-f]{64}$ ]]; then
+      timeout 5s docker rm -f "$(cat "$head_cid")" >/dev/null 2>&1 || true
+    fi
+    echo "ERROR: Verified Backend image must have one Alembic head matching the database revision." >&2
+    exit 1
+  fi
   if ! dc_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" config --format json 2>/dev/null |
     python3 -c '
 import json, sys
@@ -816,10 +826,10 @@ for name in ("backend", "frontend"):
     if service["image"] != f"huseynovlar-terminal-{name}:{tag}" or service["pull_policy"] != "never":
         raise SystemExit("ERROR: Installed Compose does not resolve the scoped application images.")
 environment = services["backend"].get("environment") or {}
-if str(environment.get("MT5_MONITOR_NATIVE_REAL_ENABLED", "")).lower() not in ("", "false", "0", "off", "no"):
-    raise SystemExit("ERROR: REAL admission must be disabled for R4 application rollout.")
-if str(environment.get("MT5_MONITOR_NATIVE_FINANCIAL_ENABLED", "")).lower() not in ("", "false", "0", "off", "no"):
-    raise SystemExit("ERROR: Native financial publication must be disabled for R4 application rollout.")
+for flag in ("MT5_MONITOR_NATIVE_REAL_ENABLED", "MT5_MONITOR_NATIVE_FINANCIAL_ENABLED",
+             "MT5_MONITOR_TRUSTED_DEMO_ENABLED", "MT5_MONITOR_TRUSTED_REAL_ENABLED"):
+    if str(environment.get(flag, "")).lower() not in ("", "false", "0", "off", "no"):
+        raise SystemExit(f"ERROR: {flag} must be disabled for R4 application rollout.")
 ' "$TAG"; then
     echo "ERROR: Installed Compose failed R4 application preflight." >&2
     exit 1

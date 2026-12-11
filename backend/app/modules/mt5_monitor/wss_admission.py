@@ -7,17 +7,23 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import insert, select
 
 from app.modules.balance_ledger.service import digest
 from app.modules.mt5_monitor.history_export import Amount, Ticket
+from app.modules.mt5_monitor.ownership import trusted_demo_key, trusted_real_key
 from app.modules.mt5_monitor.schema_v1 import native_wss_admissions
 
 MONEY_FIELDS = ("profit", "commission", "swap", "fee")
 TOTAL_FIELDS = ("balance", "credit", "profit", "equity", "margin", "margin_free", "margin_level")
 MAX_REFERENCE_AGE_MS = 180_000
 PROFILE_VERSION = 1
+TRUSTED_DEMO = "TRUSTED_DEMO"
+TRUSTED_REAL = "TRUSTED_REAL_PILOT"
+LIVE_FIELDS = (*TOTAL_FIELDS, "leverage", "positions", "orders")
+HISTORY_FIELDS = tuple(f"history_{field}" for field in MONEY_FIELDS) + ("history_orders",)
+Assurance = Literal["PROFILE_RECONCILED", "OBSERVED_ONLY", "UNVERIFIED", "NOT_APPLICABLE"]
 
 
 class DealReference(BaseModel):
@@ -94,6 +100,182 @@ class StartAdmission(BaseModel):
     reference: TerminalReference
 
 
+class CaptureAnchor(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    start: int = Field(gt=0, alias="from")
+    until: int = Field(gt=0)
+    count: int = Field(ge=1, le=16000)
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class DemoControl(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    login: Ticket
+    balance: Amount
+    anchor: CaptureAnchor
+
+
+class TrustedDemoProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: int = Field(gt=0)
+    tls_name: str = Field(min_length=1, max_length=253)
+    profile_id: str = Field(min_length=1, max_length=36)
+    build: int = Field(gt=0, le=65535)
+    wire_shape: str = Field(pattern=r"^[a-f0-9]{64}$")
+    currency: Literal["USD", "USC"]
+    currency_digits: Literal[2]
+    symbols: list[SymbolRule] = Field(max_length=256)
+    controls: tuple[DemoControl, DemoControl] = Field(strict=False)
+    posting_fields: list[Literal["profit", "commission", "swap", "fee"]] = Field(min_length=4, max_length=4)
+    evidence_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class TrustedRealProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    connection_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    account_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    profile_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    broker_id: Literal["EXNESS"]
+    account_type: Literal["STANDARD_CENT"]
+    account_mode: Literal["REAL"]
+    server: str = Field(min_length=1, max_length=128)
+    company: str = Field(min_length=1, max_length=256)
+    login: str = Field(pattern=r"^[1-9][0-9]{0,19}$")
+    tls_names: list[str] = Field(min_length=1, max_length=3)
+    build: int = Field(gt=0, le=65535)
+    wire_shape: str = Field(pattern=r"^[a-f0-9]{64}$")
+    currency: Literal["USC"]
+    currency_digits: Literal[2]
+    revision: int = Field(gt=0)
+    evidence_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    issued_at_ms: int = Field(gt=0)
+    expires_at_ms: int = Field(gt=0)
+    anchor: CaptureAnchor
+    symbols: list[SymbolRule] = Field(max_length=0)
+    field_assurance: dict[str, Assurance]
+
+    @property
+    def live_ready(self):
+        return all(self.field_assurance.get(field) == "PROFILE_RECONCILED" for field in LIVE_FIELDS
+                   if field != "margin_level") and self.field_assurance.get("margin_level") in {
+                       "PROFILE_RECONCILED", "NOT_APPLICABLE",
+                   }
+
+    @property
+    def history_ready(self):
+        return all(self.field_assurance.get(field) == "PROFILE_RECONCILED" for field in HISTORY_FIELDS)
+
+
+def trusted_real_profile(settings, row, directory):
+    if trusted_real_key(settings) is None or not directory or not directory.get("endpoints"):
+        return None
+    try:
+        profile = TrustedRealProfile.model_validate(settings.mt5_monitor_trusted_real_profile)
+        for identity in (profile.connection_id, profile.account_id, profile.profile_id):
+            if str(UUID(identity)) != identity:
+                return None
+    except ValueError:
+        return None
+    now = time.time_ns() // 1_000_000
+    if (
+        (row["id"], row["server"], row["login"], row["native_account_mode"]) !=
+        (profile.connection_id, profile.server, profile.login, "REAL")
+        or row["account_id"] not in {None, profile.account_id}
+        or directory["profile_id"] != profile.profile_id
+        or directory["company"] != profile.company
+        or directory["server"] != profile.server
+        or "STANDARD_CENT" not in directory["account_types"]
+        or set(profile.tls_names) != {endpoint["tls_name"] for endpoint in directory["endpoints"]}
+        or len(set(profile.tls_names)) != len(profile.tls_names)
+        or not 0 < profile.expires_at_ms - profile.issued_at_ms <= 72 * 3600 * 1000
+        or not profile.issued_at_ms <= now < profile.expires_at_ms
+        or not 0 < profile.anchor.until - profile.anchor.start <= 86400 or profile.anchor.until > now // 1000
+        or not profile.field_assurance.keys() <= set(LIVE_FIELDS + HISTORY_FIELDS)
+        or any(value == "NOT_APPLICABLE" and field != "margin_level"
+               for field, value in profile.field_assurance.items())
+    ):
+        return None
+    return profile
+
+
+def real_status(profile):
+    assurance = profile["field_assurance"]
+    return {
+        "method": TRUSTED_REAL, "identity_assurance": "GATEWAY_SESSION",
+        "profile_revision": profile["revision"], "expires_at_ms": profile["expires_at_ms"],
+        "field_assurance": {field: assurance.get(field, "UNVERIFIED") for field in LIVE_FIELDS + HISTORY_FIELDS},
+        "live_ready": profile["live_ready"], "history_ready": profile["history_ready"],
+    }
+
+
+def trusted_demo_profile(settings, server, mode, directory):
+    if mode != "DEMO" or trusted_demo_key(settings) is None or not directory or not directory.get("endpoints"):
+        return None
+    try:
+        profile = TrustedDemoProfile.model_validate(settings.mt5_monitor_trusted_demo_profiles.get(server))
+    except ValidationError:
+        return None
+    a, b = profile.controls
+    if (
+        directory["profile_id"] != profile.profile_id
+        or any(endpoint["tls_name"] != profile.tls_name for endpoint in directory["endpoints"])
+        or a.login.lstrip("0") == b.login.lstrip("0") or Decimal(a.balance) == Decimal(b.balance)
+        or (a.anchor.start, a.anchor.until) != (b.anchor.start, b.anchor.until)
+        or a.anchor.digest == b.anchor.digest
+        or not 0 < a.anchor.until - a.anchor.start <= 86400 or a.anchor.until > int(time.time())
+        or set(profile.posting_fields) != set(MONEY_FIELDS)
+        or len({rule.symbol for rule in profile.symbols}) != len(profile.symbols)
+    ):
+        return None
+    return profile
+
+
+async def seed_trusted_demo(db, connection_id, admission_id, login, server, profile, operator):
+    fields = profile.model_dump(mode="json", exclude={"controls", "tls_name", "profile_id"})
+    anchor = profile.controls[0].anchor
+    fields.update(
+        method=TRUSTED_DEMO, version=PROFILE_VERSION, login=login, server=server, operator=str(operator),
+        policy_digest=digest(profile.model_dump(mode="json")),
+        anchor={"from": anchor.start, "until": anchor.until, "count": 0, "digest": ""},
+    )
+    await db.execute(insert(native_wss_admissions).values(
+        connection_id=connection_id, admission_id=admission_id, profile=fields,
+    ))
+
+
+def matches_trusted_policy(stored, current):
+    return current is not None and stored.get("policy_digest") == digest(current.model_dump(mode="json"))
+
+
+def real_policy_digest(profile, settings):
+    return digest({
+        "profile": profile.model_dump(mode="json"),
+        "signer_public_key": trusted_real_key(settings).public_bytes_raw().hex(),
+    })
+
+
+def matches_real_policy(stored, current, settings):
+    return current is not None and stored.get("policy_digest") == real_policy_digest(current, settings)
+
+
+def trusted_anchor_conflict(login, anchor, policy, peers):
+    if anchor is None:
+        return "DEMO_ANCHOR_REQUIRED"
+    for control in policy.controls:
+        if (anchor.start, anchor.until) != (control.anchor.start, control.anchor.until):
+            return "DEMO_ANCHOR_WINDOW"
+        if login == control.login.lstrip("0"):
+            if anchor != control.anchor:
+                return "DEMO_CONTROL_ANCHOR_MISMATCH"
+        elif anchor.digest == control.anchor.digest:
+            return "DEMO_CONTROL_ANCHOR_COLLISION"
+    for peer in peers:
+        previous = peer["profile"]["anchor"]
+        if (anchor.start, anchor.until, anchor.digest) == (previous["from"], previous["until"], previous["digest"]):
+            return "DEMO_PEER_ANCHOR_COLLISION"
+    return None
+
+
 def money_at(value, places):
     with localcontext() as ctx:
         ctx.prec = 40
@@ -163,7 +345,10 @@ def directory_admission(admission):
     if admission is None or admission["revoked_reason"] is not None:
         return None
     profile = admission["profile"]
-    if "approved_at_ms" not in profile and profile["expires_at_ms"] <= time.time_ns() // 1_000_000:
+    trusted = profile.get("method") == TRUSTED_DEMO
+    real = profile.get("method") == TRUSTED_REAL
+    if (not trusted and (real or "approved_at_ms" not in profile)
+            and profile["expires_at_ms"] <= time.time_ns() // 1_000_000):
         return None
     return {
         "id": admission["admission_id"],
@@ -171,7 +356,29 @@ def directory_admission(admission):
         **{key: profile[key] for key in ("version", "currency", "currency_digits", "anchor", "symbols")},
         "build": profile.get("build", 0),
         "wire_shape": profile.get("wire_shape", ""),
+        **({"method": TRUSTED_DEMO} if trusted else {}),
+        **({**real_status(profile), "tls_names": profile["tls_names"], "account_id": profile["account_id"]}
+           if real else {}),
     }
+
+
+def compare_peer_history(anchor, peers, now):
+    approved = [peer for peer in peers if "approved_at_ms" in peer["profile"]]
+    if not approved:
+        return None
+    comparable = [peer for peer in approved if (
+        peer["profile"]["anchor"]["from"], peer["profile"]["anchor"]["until"],
+    ) == (anchor["from"], anchor["until"])]
+    if any(peer["profile"]["anchor"]["digest"] == anchor["digest"] for peer in comparable):
+        return "WSS history duplicates another admitted account for the same UTC window"
+    if not any(
+        peer["desired"] == "RUNNING" and peer["actual"] == "LIVE"
+        and (peer["lease_expires"] or 0) > now / 1000
+        and 0 <= now - (peer["captured_at_ms"] or 0) <= 30000
+        for peer in comparable
+    ):
+        return "Two-account isolation requires fresh distinct history for the same UTC window"
+    return None
 
 
 def compare_snapshot(profile, snapshot):

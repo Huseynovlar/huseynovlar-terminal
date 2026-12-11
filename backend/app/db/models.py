@@ -413,7 +413,7 @@ class EquitySnapshot(Base):
     balance_usd: Mapped[float] = mapped_column(Float, nullable=False)
     equity_usd: Mapped[float] = mapped_column(Float, nullable=False)
     floating_pnl_usd: Mapped[float] = mapped_column(Float, nullable=False)
-    margin_level: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    margin_level: Mapped[float | None] = mapped_column(Float, nullable=True)
     open_positions_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, index=True)
 

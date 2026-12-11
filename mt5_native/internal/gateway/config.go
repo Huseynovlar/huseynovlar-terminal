@@ -12,27 +12,31 @@ import (
 )
 
 type Configuration struct {
-	Origin          string                      `json:"backend_origin"`
-	BackendCAFile   string                      `json:"backend_ca_file,omitempty"`
-	Installation    string                      `json:"installation"`
-	SignerPath      string                      `json:"assignment_signer_file"`
-	ReaderPath      string                      `json:"reader_token_file"`
-	MaxSessions     int                         `json:"max_sessions"`
-	ParallelDials   int                         `json:"parallel_dials"`
-	ParallelHistory int                         `json:"parallel_history"`
-	ConnectionIDs   []string                    `json:"connection_ids"`
-	Endpoints       map[string][]mtapi.Endpoint `json:"endpoints"`
-	DirectoryTLS    []string                    `json:"directory_tls_names,omitempty"`
-	HistoryStart    *time.Time                  `json:"history_start"`
-	HistorySpoolDir string                      `json:"history_spool_dir,omitempty"`
-	DiagnosticsDir  string                      `json:"diagnostics_dir,omitempty"`
-	VerifierOrigin  string                      `json:"verifier_origin,omitempty"`
-	VerifierCAFile  string                      `json:"verifier_ca_file,omitempty"`
-	VerifierKeyFile string                      `json:"verifier_public_key_file,omitempty"`
-	WSSSignerPath   string                      `json:"wss_signer_file,omitempty"`
+	Origin                string                      `json:"backend_origin"`
+	BackendCAFile         string                      `json:"backend_ca_file,omitempty"`
+	Installation          string                      `json:"installation"`
+	SignerPath            string                      `json:"assignment_signer_file"`
+	ReaderPath            string                      `json:"reader_token_file"`
+	MaxSessions           int                         `json:"max_sessions"`
+	ParallelDials         int                         `json:"parallel_dials"`
+	ParallelHistory       int                         `json:"parallel_history"`
+	ConnectionIDs         []string                    `json:"connection_ids"`
+	Endpoints             map[string][]mtapi.Endpoint `json:"endpoints"`
+	DirectoryTLS          []string                    `json:"directory_tls_names,omitempty"`
+	HistoryStart          *time.Time                  `json:"history_start"`
+	HistorySpoolDir       string                      `json:"history_spool_dir,omitempty"`
+	DiagnosticsDir        string                      `json:"diagnostics_dir,omitempty"`
+	VerifierOrigin        string                      `json:"verifier_origin,omitempty"`
+	VerifierCAFile        string                      `json:"verifier_ca_file,omitempty"`
+	VerifierKeyFile       string                      `json:"verifier_public_key_file,omitempty"`
+	WSSSignerPath         string                      `json:"wss_signer_file,omitempty"`
+	TrustedDemoSignerPath string                      `json:"trusted_demo_signer_file,omitempty"`
+	TrustedRealSignerPath string                      `json:"trusted_real_signer_file,omitempty"`
 
-	key    ed25519.PrivateKey
-	wssKey ed25519.PrivateKey
+	key            ed25519.PrivateKey
+	wssKey         ed25519.PrivateKey
+	trustedDemoKey ed25519.PrivateKey
+	trustedRealKey ed25519.PrivateKey
 }
 
 func LoadConfiguration(path string) (Configuration, error) {
@@ -90,6 +94,20 @@ func LoadConfiguration(path string) (Configuration, error) {
 		cfg.wssKey, err = readSigner(cfg.WSSSignerPath)
 		if err == nil && (cfg.key.Equal(cfg.wssKey) || cfg.HistorySpoolDir == "") {
 			err = errors.New("WSS financial evidence requires a separate signing key and history spool")
+		}
+	}
+	if err == nil && cfg.TrustedDemoSignerPath != "" {
+		cfg.trustedDemoKey, err = readSigner(cfg.TrustedDemoSignerPath)
+		if err == nil && (cfg.trustedDemoKey.Equal(cfg.key) ||
+			cfg.trustedDemoKey.Equal(cfg.wssKey) || cfg.HistorySpoolDir == "") {
+			err = errors.New("Trusted DEMO requires a separate signing key and history spool")
+		}
+	}
+	if err == nil && cfg.TrustedRealSignerPath != "" {
+		cfg.trustedRealKey, err = readSigner(cfg.TrustedRealSignerPath)
+		if err == nil && (cfg.trustedRealKey.Equal(cfg.key) || cfg.trustedRealKey.Equal(cfg.wssKey) ||
+			cfg.trustedRealKey.Equal(cfg.trustedDemoKey) || cfg.HistorySpoolDir == "") {
+			err = errors.New("Trusted REAL Pilot requires a separate signing key and history spool")
 		}
 	}
 	return cfg, err

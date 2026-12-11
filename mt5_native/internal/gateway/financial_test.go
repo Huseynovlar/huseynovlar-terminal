@@ -205,6 +205,42 @@ func sampleCapture(server string, currency string) (Capture, accountTotals) {
 		FloatingPnL: ptr(11.0), MarginLevel: ptr(1054.0)}
 }
 
+func TestHistoryCatchupPrioritizesTailAndFillsAdjacentOlderWindows(t *testing.T) {
+	floor := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	earliest := floor.Add(36 * time.Hour)
+	tail := earliest.Add(24 * time.Hour)
+	window := 24 * time.Hour
+	for _, tc := range []struct {
+		name            string
+		covered, target time.Time
+		preferOlder     bool
+		from, until     time.Time
+		older           bool
+	}{
+		{"stale tail", earliest, tail, true, earliest, tail, false},
+		{"older after current tail", tail, tail.Add(5 * time.Second), true, earliest.Add(-window), earliest, true},
+		{"tail after older window", tail, tail.Add(5 * time.Second), false, tail.Add(-2 * time.Minute), tail.Add(5 * time.Second), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			from, until, older := nextHistoryWindow(earliest, floor, tc.covered, earliest, tc.target,
+				window, window, 5*time.Second, true, tc.preferOlder)
+			if !from.Equal(tc.from) || !until.Equal(tc.until) || older != tc.older {
+				t.Fatalf("window [%v, %v), older=%v", from, until, older)
+			}
+		})
+	}
+	previous := earliest.Add(-window)
+	from, until, older := nextHistoryWindow(previous, floor, tail, previous, tail, window, window, 5*time.Second, true, true)
+	if !older || !from.Equal(floor) || !until.Equal(previous) {
+		t.Fatalf("window [%v, %v), older=%v", from, until, older)
+	}
+	from, until, older = nextHistoryWindow(previous, floor, tail, previous, tail.Add(15*time.Second),
+		10*time.Second, window, 5*time.Second, true, false)
+	if older || !from.Equal(tail) || !until.Equal(tail.Add(10*time.Second)) {
+		t.Fatalf("reduced tail [%v, %v), older=%v", from, until, older)
+	}
+}
+
 func TestNativeStage7FinancialEncoding(t *testing.T) {
 	for _, currency := range []string{"USD", "USC", "EUR"} {
 		capture, totals := sampleCapture("Broker-Demo", currency)

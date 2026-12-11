@@ -10,7 +10,7 @@ from sqlalchemy import JSON, BigInteger, Column, DateTime, MetaData, String, Tab
 
 from app.modules.balance_ledger import schema_v1 as ledger_schema
 from app.modules.balance_ledger.domain import money
-from app.modules.balance_ledger.flags import capture
+from app.modules.balance_ledger.flags import capture, capture_registered
 from app.modules.balance_ledger.service import digest, lock_account, record
 
 WINDOW = 31 * 86400 * 1000
@@ -97,8 +97,8 @@ class Handshake(BaseModel):
     force_range: bool = False
 
 
-def authorize(account):
-    if not capture(account.id):
+async def authorize(db, account):
+    if not capture(account.id) and not await capture_registered(db, account.id):
         raise HTTPException(403, "History capture disabled for account")
 
 
@@ -133,7 +133,7 @@ def public(row):
 
 
 async def state(db, account):
-    authorize(account)
+    await authorize(db, account)
     query = select(sync).join(ledger_schema.accounts, ledger_schema.accounts.c.id == sync.c.ledger_account_id)
     row = (await db.execute(query.where(ledger_schema.accounts.c.account_id == account.id))).mappings().first()
     return public(row) if row else {"state": "INITIALIZING"}
@@ -180,7 +180,7 @@ def confirmed(row):
 
 
 async def handshake(db, account, body):
-    authorize(account)
+    await authorize(db, account)
     start, end = body.available_from_msc, body.available_until_msc
     if not plausible(start, end):
         raise HTTPException(422, "Expected half-open broker history range")
@@ -252,7 +252,7 @@ class Diagnostic(BaseModel):
 
 
 async def report(db, account, body):
-    authorize(account)
+    await authorize(db, account)
     owner = (await lock_account(db, account))["id"]
     result = await db.execute(
         update(sync)
@@ -272,7 +272,7 @@ async def report(db, account, body):
 async def ingest(db, account, batch):
     from app.modules.balance_ledger.service import event_payload
 
-    authorize(account)
+    await authorize(db, account)
     owner = (await lock_account(db, account))["id"]
     key = sync.c.ledger_account_id == owner
     row = (await db.execute(select(sync).where(key))).mappings().first()

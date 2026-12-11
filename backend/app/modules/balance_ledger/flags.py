@@ -22,31 +22,48 @@ def visible(account_id: str | None = None) -> bool:
     )
 
 
-async def effective_accounts(db):
-    """Extend the installation list only for a registered account created without a Bridge credential."""
-    from sqlalchemy import case, select
+async def effective_accounts(db, account_id=None):
+    """Include canonical accounts enrolled by the Native or Legacy monitor."""
+    from sqlalchemy import and_, func, or_, select
 
     from app.db.models import TradingAccount
-    from app.modules.mt5_monitor.schema_v1 import connections
+    from app.modules.mt5_monitor.broker_directory import server_names
+    from app.modules.mt5_monitor.schema_v1 import broker_directory, connections
 
     scope = allowed_accounts()
     settings = get_settings()
     if settings.mt5_monitor_enabled and settings.balance_ledger_enabled:
-        profiles = settings.mt5_monitor_profile_by_server
-        profile = (case(profiles, value=connections.c.server, else_=settings.mt5_monitor_profile_id)
-                   if profiles else settings.mt5_monitor_profile_id)
-        ids = await db.scalars(
-            select(TradingAccount.id)
+        statement = (
+            select(TradingAccount.id, TradingAccount.profile_id, TradingAccount.mt5_server, TradingAccount.is_demo,
+                   connections.c.server, connections.c.gateway_owner, connections.c.native_account_mode,
+                   broker_directory.c.profile_id.label("directory_profile_id"), broker_directory.c.aliases)
             .join(connections, connections.c.account_id == TradingAccount.id)
+            .outerjoin(broker_directory, and_(
+                connections.c.gateway_owner == "NATIVE",
+                broker_directory.c.server_key == func.lower(connections.c.server),
+                broker_directory.c.server == connections.c.server,
+                broker_directory.c.account_mode == connections.c.native_account_mode,
+            ))
             .where(
-                TradingAccount.api_key_prefix == "monitor-only",
-                TradingAccount.mt5_login == connections.c.login,
-                TradingAccount.mt5_server == connections.c.server,
-                TradingAccount.profile_id == profile,
+                or_(TradingAccount.api_key_prefix == "monitor-only", connections.c.native_ledger_enrolled.is_(True)),
+                func.ltrim(TradingAccount.mt5_login, "0") == func.ltrim(connections.c.login, "0"),
                 TradingAccount.platform == "MT5",
             )
         )
-        scope.update(ids)
+        if account_id is not None:
+            statement = statement.where(TradingAccount.id == account_id)
+        rows = (await db.execute(statement)).mappings()
+        for row in rows:
+            profile = row["directory_profile_id"] or settings.mt5_monitor_profile_by_server.get(
+                row["server"], settings.mt5_monitor_profile_id,
+            )
+            aliases = row["aliases"]
+            if aliases is None:
+                aliases = [alias for alias, target in settings.mt5_monitor_server_aliases.items()
+                           if row["gateway_owner"] == "NATIVE" and target == row["server"]]
+            if (row["profile_id"] == profile and row["mt5_server"].lower() in server_names(row["server"], aliases)
+                    and (row["gateway_owner"] == "LEGACY" or row["is_demo"] == (row["native_account_mode"] == "DEMO"))):
+                scope.add(row["id"])
     return scope
 
 
@@ -55,5 +72,6 @@ async def capture_registered(db, account_id):
         return True
     settings = get_settings()
     return (
-        settings.balance_ledger_enabled and settings.mt5_monitor_enabled and account_id in await effective_accounts(db)
+        settings.balance_ledger_enabled and settings.mt5_monitor_enabled
+        and account_id in await effective_accounts(db, account_id)
     )

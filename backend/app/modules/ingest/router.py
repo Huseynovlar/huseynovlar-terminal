@@ -36,9 +36,10 @@ from app.db.models import (
     TradingAccount,
 )
 from app.modules.balance_ledger import history_sync
+from app.modules.balance_ledger import schema_v1 as ledger_schema
 from app.modules.balance_ledger.domain import money, report_usd
-from app.modules.balance_ledger.flags import capture
-from app.modules.balance_ledger.service import event_payload, legacy_raw, record, record_anchor
+from app.modules.balance_ledger.flags import capture, capture_registered
+from app.modules.balance_ledger.service import conflicts, event_payload, legacy_raw, record, record_anchor
 from app.modules.mt5_monitor.schema_v1 import connections, store_projection, version_portfolio
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
@@ -628,33 +629,40 @@ async def ingest_bootstrap(
 
 
 async def bridge_can_project(db, account_id, snapshot=None):
+    return await bridge_snapshot_authority(db, account_id, snapshot) == "PRIMARY"
+
+
+async def bridge_snapshot_authority(db, account_id, snapshot):
     if not get_settings().mt5_monitor_enabled:
-        return True
+        return "PRIMARY"
     row = (await db.execute(
         select(connections.c.id, connections.c.source_override, connections.c.pending_source,
                connections.c.captured_at_ms, connections.c.desired, connections.c.projection)
         .where(connections.c.account_id == account_id).with_for_update()
     )).one_or_none()
     if row is None:
-        return True
+        return "PRIMARY"
     if snapshot is not None:
         prior_capture = (row.projection or {}).get("bridge_capture_ms")
         if prior_capture and snapshot.sent_at_msc <= prior_capture:
-            return False
+            return "STALE"
     now_ms = datetime.now(UTC).timestamp() * 1000
+    secondary = "SECONDARY" if snapshot is not None and -1000 <= now_ms - snapshot.sent_at_msc <= 30000 else "STALE"
     stale_monitor = row.source_override == "MT5_MONITORING" and (
         row.desired != "RUNNING" or now_ms - (row.captured_at_ms or 0) > 30000
     )
     if snapshot is not None and (row.pending_source == "TRADING_BRIDGE" or (not row.pending_source and stale_monitor)):
+        if secondary == "STALE":
+            return secondary
         if row.captured_at_ms and not row.captured_at_ms < snapshot.sent_at_msc <= now_ms + 1000:
-            return False
+            return secondary
         if not snapshot.terminal_connected or "open_positions" not in snapshot.model_fields_set:
-            return False
+            return secondary
         await db.execute(update(connections).where(connections.c.id == row.id).values(
             source_override="TRADING_BRIDGE", pending_source=None, source_epoch=connections.c.source_epoch + 1
         ))
-        return True
-    return row.source_override != "MT5_MONITORING"
+        return "PRIMARY"
+    return secondary if row.source_override == "MT5_MONITORING" else "PRIMARY"
 
 
 @router.post("/snapshot")
@@ -664,48 +672,46 @@ async def ingest_snapshot(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
-    if not await bridge_can_project(db, account.id, body):
+    authority = await bridge_snapshot_authority(db, account.id, body)
+    if authority == "STALE":
         return {"pending_commands": []}
+    primary = authority == "PRIMARY"
     div = account.currency_divisor or 1.0
-    if capture(account.id):
-        await record_anchor(db, account, body)
-    balance_usd = account_amount_to_usd(body.balance, account.currency, div)
-    equity_usd = account_amount_to_usd(body.equity, account.currency, div)
-    floating_usd = account_amount_to_usd(body.floating_pnl, account.currency, div)
-
-    last_seen = account.last_seen_at
-    if last_seen is not None and last_seen.tzinfo is None:
-        last_seen = last_seen.replace(tzinfo=UTC)
-
-    changed = (
-        abs(account.last_equity - body.equity) > 1e-6
-        or abs(account.last_balance - body.balance) > 1e-6
-        or last_seen is None
-        or (now - last_seen).total_seconds() >= 30
-    )
-
-    account.last_seen_at = now
-    account.last_heartbeat_at = now
     account.algo_trading_enabled = body.algo_trading_enabled
-    account.terminal_connected = body.terminal_connected
     account.last_ping_ms = max(0, body.ping_ms) if body.terminal_connected else 0
-    # Never wipe last confirmed PostgreSQL balance/equity to 0 on bridge disconnect or empty reconnect packet
-    verified_reading = (
-        capture(account.id) and body.ledger_snapshot is not None
-        and float(body.ledger_snapshot.balance) == body.balance and body.ledger_snapshot.equity is not None
-        and float(body.ledger_snapshot.equity) == body.equity
-        and "terminal_connected" in body.model_fields_set
-    )
-    if body.terminal_connected and (
-        verified_reading or body.balance > 0 or body.equity > 0 or float(account.last_balance or 0.0) == 0.0
-    ):
-        account.last_balance = body.balance
-        account.last_equity = body.equity
-        account.last_floating_pnl = body.floating_pnl
-        account.last_margin_level = body.margin_level
-    balance_usd = account_amount_to_usd(account.last_balance, account.currency, div)
-    equity_usd = account_amount_to_usd(account.last_equity, account.currency, div)
-    floating_usd = account_amount_to_usd(account.last_floating_pnl, account.currency, div)
+    if primary:
+        ledger_enabled = capture(account.id) or await capture_registered(db, account.id)
+        if ledger_enabled:
+            await record_anchor(db, account, body)
+        last_seen = account.last_seen_at
+        if last_seen is not None and last_seen.tzinfo is None:
+            last_seen = last_seen.replace(tzinfo=UTC)
+        changed = (
+            abs(account.last_equity - body.equity) > 1e-6
+            or abs(account.last_balance - body.balance) > 1e-6
+            or last_seen is None
+            or (now - last_seen).total_seconds() >= 30
+        )
+        account.last_seen_at = now
+        account.last_heartbeat_at = now
+        account.terminal_connected = body.terminal_connected
+        # Only a confirmed reading may replace the last balance with zero.
+        verified_reading = (
+            ledger_enabled and body.ledger_snapshot is not None
+            and float(body.ledger_snapshot.balance) == body.balance and body.ledger_snapshot.equity is not None
+            and float(body.ledger_snapshot.equity) == body.equity
+            and "terminal_connected" in body.model_fields_set
+        )
+        if body.terminal_connected and (
+            verified_reading or body.balance > 0 or body.equity > 0 or float(account.last_balance or 0.0) == 0.0
+        ):
+            account.last_balance = body.balance
+            account.last_equity = body.equity
+            account.last_floating_pnl = body.floating_pnl
+            account.last_margin_level = body.margin_level
+        balance_usd = account_amount_to_usd(account.last_balance, account.currency, div)
+        equity_usd = account_amount_to_usd(account.last_equity, account.currency, div)
+        floating_usd = account_amount_to_usd(account.last_floating_pnl, account.currency, div)
 
     updated_robots: list[Robot] = []
     discovered_candidates: list[DiscoveredRobot] = []
@@ -785,10 +791,11 @@ async def ingest_snapshot(
             seen_magics.add(sea.magic_number)
 
     # 3. Replace live open positions for this account atomically & stage active unknown magic numbers
-    await db.execute(delete(OpenPositionLive).where(OpenPositionLive.account_id == account.id))
+    if primary:
+        await db.execute(delete(OpenPositionLive).where(OpenPositionLive.account_id == account.id))
     for p in body.open_positions:
-        db.add(
-            OpenPositionLive(
+        if primary:
+            db.add(OpenPositionLive(
                 account_id=account.id,
                 position_ticket=p.position_ticket,
                 magic_number=p.magic_number,
@@ -807,8 +814,7 @@ async def ingest_snapshot(
                 open_time=p.open_time,
                 comment=p.comment,
                 updated_at=now,
-            )
-        )
+            ))
         if p.magic_number > 0 and p.magic_number not in seen_magics:
             robot, disc = await _upsert_robot_telemetry(
                 db,
@@ -828,7 +834,7 @@ async def ingest_snapshot(
                 discovered_candidates.append(disc)
             seen_magics.add(p.magic_number)
 
-    if changed:
+    if primary and changed:
         db.add(
             EquitySnapshot(
                 account_id=account.id,
@@ -847,7 +853,7 @@ async def ingest_snapshot(
             await db.execute(
                 select(PendingCommand).where(
                     PendingCommand.account_id == account.id, PendingCommand.consumed.is_(False)
-                )
+                ).with_for_update()
             )
         )
         .scalars()
@@ -859,65 +865,67 @@ async def ingest_snapshot(
 
     await db.flush()
 
-    position_payload = [
-        {
-            "ticket": p.position_ticket,
-            "position_ticket": p.position_ticket,
+    if primary:
+        position_payload = [
+            {
+                "ticket": p.position_ticket,
+                "position_ticket": p.position_ticket,
+                "account_id": account.id,
+                "account_name": account.name,
+                "symbol": p.symbol.upper(),
+                "side": p.side.upper(),
+                "volume": p.volume,
+                "open_price": p.open_price,
+                "current_price": p.current_price,
+                "point": p.point,
+                "sl": p.sl,
+                "tp": p.tp,
+                "profit": p.profit,
+                "profit_usd": round((p.profit + p.swap + p.commission) / div, 4),
+                "swap": p.swap,
+                "commission": p.commission,
+                "open_time_utc": datetime.fromtimestamp(p.open_time, UTC).isoformat() if p.open_time > 0 else None,
+                "open_time": p.open_time,
+                "magic": p.magic_number,
+                "magic_number": p.magic_number,
+            }
+            for p in body.open_positions
+        ]
+        portfolio = (
+            await version_portfolio(db, now) if get_settings().mt5_monitor_enabled else await _live_portfolio(db, now)
+        )
+        snapshot_data = {
             "account_id": account.id,
+            "mt5_login": account.mt5_login,
             "account_name": account.name,
-            "symbol": p.symbol.upper(),
-            "side": p.side.upper(),
-            "volume": p.volume,
-            "open_price": p.open_price,
-            "current_price": p.current_price,
-            "point": p.point,
-            "sl": p.sl,
-            "tp": p.tp,
-            "profit": p.profit,
-            "profit_usd": round((p.profit + p.swap + p.commission) / div, 4),
-            "swap": p.swap,
-            "commission": p.commission,
-            "open_time_utc": datetime.fromtimestamp(p.open_time, UTC).isoformat() if p.open_time > 0 else None,
-            "open_time": p.open_time,
-            "magic": p.magic_number,
-            "magic_number": p.magic_number,
+            "currency": account.currency,
+            "balance_usd": balance_usd,
+            "equity_usd": equity_usd,
+            "floating_pnl_usd": floating_usd,
+            "margin_usd": round(body.margin / div, 4),
+            "free_margin_usd": round(body.free_margin / div, 4),
+            "positions": position_payload,
+            "portfolio": portfolio,
+            "margin_level": body.margin_level,
+            "algo_trading_enabled": body.algo_trading_enabled,
+            "terminal_connected": body.terminal_connected,
+            "ping_ms": max(0, body.ping_ms) if body.terminal_connected else None,
+            "symbol": body.symbol.upper(),
+            "bid": body.bid,
+            "ask": body.ask,
+            "spread_pts": body.spread_pts,
+            "open_count": len(body.open_positions),
+            "ts": now.isoformat(),
         }
-        for p in body.open_positions
-    ]
-    portfolio = (
-        await version_portfolio(db, now) if get_settings().mt5_monitor_enabled else await _live_portfolio(db, now)
-    )
-    snapshot_data = {
-        "account_id": account.id,
-        "mt5_login": account.mt5_login,
-        "account_name": account.name,
-        "currency": account.currency,
-        "balance_usd": balance_usd,
-        "equity_usd": equity_usd,
-        "floating_pnl_usd": floating_usd,
-        "margin_usd": round(body.margin / div, 4),
-        "free_margin_usd": round(body.free_margin / div, 4),
-        "positions": position_payload,
-        "portfolio": portfolio,
-        "margin_level": body.margin_level,
-        "algo_trading_enabled": body.algo_trading_enabled,
-        "terminal_connected": body.terminal_connected,
-        "ping_ms": max(0, body.ping_ms) if body.terminal_connected else None,
-        "symbol": body.symbol.upper(),
-        "bid": body.bid,
-        "ask": body.ask,
-        "spread_pts": body.spread_pts,
-        "open_count": len(body.open_positions),
-        "ts": now.isoformat(),
-    }
-    if get_settings().mt5_monitor_enabled:
-        snapshot_data.update(source="TRADING_BRIDGE", bridge_capture_ms=body.sent_at_msc)
-        await store_projection(db, account.id, snapshot_data)
+        if get_settings().mt5_monitor_enabled:
+            snapshot_data.update(source="TRADING_BRIDGE", bridge_capture_ms=body.sent_at_msc)
+            await store_projection(db, account.id, snapshot_data)
     await db.commit()
-    await ws_hub.broadcast("snapshot", snapshot_data)
-    await ws_hub.broadcast("account_update", snapshot_data)
-    await ws_hub.broadcast("positions_update", {"account_id": account.id, "positions": position_payload,
-        "financial_cursor": snapshot_data.get("financial_cursor")})
+    if primary:
+        await ws_hub.broadcast("snapshot", snapshot_data)
+        await ws_hub.broadcast("account_update", snapshot_data)
+        await ws_hub.broadcast("positions_update", {"account_id": account.id, "positions": position_payload,
+            "financial_cursor": snapshot_data.get("financial_cursor")})
 
     if body.symbol.strip() and body.bid > 0:
         canon_sym = canonical_asset_code(body.symbol) or body.symbol.strip().upper()
@@ -1035,10 +1043,10 @@ async def ingest_trade_event(
     div = account.currency_divisor or 1.0
     now = datetime.now(UTC)
 
-    ledger_enabled = capture(account.id)
+    ledger_enabled = capture(account.id) or await capture_registered(db, account.id)
     if ledger_enabled:
         raw = event_payload(body)
-        await record(db, account, raw, origin="bridge", reference=str(body.mt5_deal_ticket))
+        event_id = await record(db, account, raw, origin="bridge", reference=str(body.mt5_deal_ticket))
 
     # Separate balance/treasury/Vault operations from trading deals
     if body.deal_type in BALANCE_DEAL_TYPES or not body.symbol.strip():
@@ -1095,8 +1103,26 @@ async def ingest_trade_event(
     ).scalar_one_or_none()
     if exists_deal:
         if ledger_enabled:
-            await record(db, account, legacy_raw(exists_deal), origin="deals", reference=exists_deal.id)
+            stored = legacy_raw(exists_deal)
+            await record(db, account, stored, origin="deals", reference=exists_deal.id)
+            enrich_magic = (exists_deal.magic_number is None and raw["precision"] == "WIRE_DECIMAL"
+                            and "magic_number" in body.model_fields_set
+                            and all(value is not None for value in raw["components"].values())
+                            and (exists_deal.volume, exists_deal.price) == (body.volume, body.price)
+                            and not conflicts(raw, stored) and await db.scalar(select(ledger_schema.events.c.conflict)
+                                .where(ledger_schema.events.c.id == event_id)) is False)
+            if enrich_magic:
+                exists_deal.magic_number = body.magic_number
+                exists_deal.requested_price = body.requested_price
+                exists_deal.slippage_pts = body.slippage_pts
+                exists_deal.slippage_usd = round(body.slippage_usd / div, 4) if body.slippage_usd else 0.0
+                exists_deal.spread_pts = body.spread_pts
+                exists_deal.exec_latency_ms = max(0, body.exec_latency_ms)
             await db.commit()
+            if enrich_magic:
+                await ws_hub.broadcast_entity_changed(
+                    "trade", "updated", {"id": account.id, "account_id": account.id, "history_until": None},
+                )
         return {"status": "duplicate", "kind": "deal"}
 
     sym = body.symbol.strip().upper()
@@ -1536,16 +1562,21 @@ async def ingest_ws_stream(ws: WebSocket) -> None:
                     await _with_db(_do_bars)
                 elif mtype == "trade_event":
 
-                    async def _do_trade(db: AsyncSession, payload_dict: dict[str, Any] = msg) -> dict[str, Any] | None:
+                    async def _do_trade(db: AsyncSession, payload_dict: dict[str, Any] = msg) -> str | None:
                         acc_row = await db.get(TradingAccount, acc_id)
                         if acc_row:
                             ev_body = TradeEventPayload.model_validate(payload_dict)
-                            return await ingest_trade_event(ev_body, acc_row, db)
+                            acknowledged = ev_body.ledger_components is not None and (
+                                capture(acc_id) or await capture_registered(db, acc_id)
+                            )
+                            result = await ingest_trade_event(ev_body, acc_row, db)
+                            return result["status"] if acknowledged else None
+                        return None
 
-                    result = await _with_db(_do_trade)
-                    if result and capture(acc_id) and msg.get("ledger_components") is not None:
+                    acknowledged = await _with_db(_do_trade)
+                    if acknowledged:
                         await ws.send_text(json.dumps({"type": "trade_ack", "ticket": str(msg["mt5_deal_ticket"]),
-                                                       "status": result["status"]}))
+                                                       "status": acknowledged}))
                 elif mtype == "command_ack":
                     await ws_hub.broadcast(
                         "kill_switch.ack",

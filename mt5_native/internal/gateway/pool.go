@@ -14,22 +14,24 @@ import (
 const directoryPoll = 5 * time.Second
 
 type Pool struct {
-	cfg      Configuration
-	backend  *backend
-	dial     dialAccount
-	verifier *verifier
-	source   *verifiedSource
-	spool    *historySpool
-	dials    chan struct{}
-	history  chan struct{}
-	poll     time.Duration
-	view     atomic.Pointer[poolView]
-	retired  counters // written only by Run
+	cfg             Configuration
+	backend         *backend
+	dial            dialAccount
+	verifier        *verifier
+	source          *verifiedSource
+	spool           *historySpool
+	dials           chan struct{}
+	history         chan struct{}
+	historyByServer map[string]*historyGate
+	poll            time.Duration
+	view            atomic.Pointer[poolView]
+	retired         counters // written only by Run
 }
 
 type poolAccount struct {
 	worker   *Supervisor
 	id       string
+	server   string
 	stop     context.CancelFunc
 	done     chan struct{}
 	stopping bool
@@ -149,6 +151,7 @@ func (p *Pool) Run(ctx context.Context) {
 			<-account.done
 			p.retired.add(account.worker.Status().counters)
 		}
+		clear(p.historyByServer)
 		p.view.Store(&poolView{totals: p.retired})
 		p.backend.client.CloseIdleConnections()
 		if p.cfg.DiagnosticsDir != "" {
@@ -252,7 +255,7 @@ func (p *Pool) reconcile(ctx context.Context, rows []directoryRow, selected map[
 		}
 		account := accounts[row.Connection]
 		if account == nil && len(accounts) < p.cfg.MaxSessions {
-			account = p.startAccount(ctx)
+			account = p.startAccount(ctx, row.Server)
 			accounts[row.Connection] = account
 		}
 		if account == nil || account.stopping {
@@ -264,23 +267,42 @@ func (p *Pool) reconcile(ctx context.Context, rows []directoryRow, selected map[
 		}
 		id := row.identity(account.id)
 		account.worker.assigned.Store(&assignment{
-			identity: id, Expires: now.Add(20 * time.Second), Paused: row.Paused, Watermark: row.Watermark, HistoryExportRequested: row.HistoryExportRequested,
+			identity: id, Expires: now.Add(20 * time.Second), Paused: row.Paused,
+			HistoryFrom: row.HistoryFrom, Watermark: row.Watermark, HistoryExportRequested: row.HistoryExportRequested,
 			WSSAdmission: row.WSSAdmission,
 			Endpoints:    row.Endpoints,
 			Credential:   signPermit(p.cfg.key, p.cfg.Installation, "credential", id, "", now),
 		})
 	}
+	// Keep a gate until its last active or draining worker exits.
+	occupied := make(map[string]bool, len(accounts))
+	for _, account := range accounts {
+		occupied[account.server] = true
+	}
+	for server := range p.historyByServer {
+		if !occupied[server] {
+			delete(p.historyByServer, server)
+		}
+	}
 	return pending, len(blocked), waiting
 }
 
-func (p *Pool) startAccount(ctx context.Context) *poolAccount {
+func (p *Pool) startAccount(ctx context.Context, server string) *poolAccount {
 	ctx, cancel := context.WithCancel(ctx)
+	if p.historyByServer == nil {
+		p.historyByServer = make(map[string]*historyGate)
+	}
+	gate := p.historyByServer[server]
+	if gate == nil {
+		gate = &historyGate{active: make(chan struct{}, 1)}
+		p.historyByServer[server] = gate
+	}
 	worker := &Supervisor{
 		cfg: p.cfg, backend: p.backend, dial: p.dial, dials: p.dials, history: p.history, verifier: p.verifier,
-		source: p.source, spool: p.spool,
+		source: p.source, spool: p.spool, historyGate: gate,
 		status: Status{State: "IDLE"},
 	}
-	account := &poolAccount{worker: worker, id: newUUID(), stop: cancel, done: make(chan struct{})}
+	account := &poolAccount{worker: worker, id: newUUID(), server: server, stop: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(account.done)
 		worker.Run(ctx)

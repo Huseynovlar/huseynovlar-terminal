@@ -14,6 +14,8 @@ Legacy cleanup is an OS administrator procedure. Running python -m app.db.mainte
 
 Native Account Gateway uses the existing Stage 7 ingress and Ledger identity keyed by canonical account and ticket. A committed ACK advances the Gateway's durable page cursor. Replay preserves the original evidence and event identity across a reconnect in the same account epoch. DEMO and REAL have separate canonical account records and share the existing normalization and reconciliation rules. [Native transport and acceptance](MT5_NATIVE_ACCOUNT_GATEWAY_RUNBOOK.md#native-financial-transport-and-synthetic-acceptance)
 
+The Ledger scope for a monitor-only account follows its canonical server, admitted aliases, account mode and directory broker profile. An existing Bridge account still uses the installation allowlist. Account List and Account Details use the same scope as the Ledger readers. The selected financial source writes canonical equity snapshots. Migration 0020 preserves an undefined margin level as `NULL`. [Unified integration](MT5_NATIVE_ACCOUNT_UNIFIED_PRODUCTION_INTEGRATION.md)
+
 BALANCE_LEDGER_ENABLED and BALANCE_LEDGER_READS default to false. BALANCE_LEDGER_ACCOUNTS defaults to an empty comma-separated UUID list. Capture requires the first flag and a listed account. Reading additionally requires the reads flag. Configure these independently in each authorized process. Keep all gates closed in production.
 
 | Table | Contents |
@@ -103,4 +105,4 @@ Evidence arbitration compares the complete broker symbol case-insensitively, pre
 
 ## Stage 7 monitoring
 
-Registered MT5 Monitoring Only accounts are admitted after an attested canonical binding when both the gateway and Ledger capture are enabled. Bridge accounts retain their Stage 6 allowlist. A delivered time range alone cannot verify a broker balance.
+Registered MT5 accounts enter Ledger scope through an attested canonical binding when gateway and Ledger capture are enabled. Migration 0021 preserves this scope when an administrator issues a Bridge key. Bridge-only accounts use the Stage 6 allowlist. Both writers deduplicate by the same canonical UUID and MT5 deal ticket. Ledger reconciliation determines which delivered intervals establish a verified balance.

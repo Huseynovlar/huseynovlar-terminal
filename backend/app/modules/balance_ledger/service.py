@@ -134,7 +134,7 @@ def legacy_raw(row):
         "symbol": row.symbol if deal else None,
         "order_ticket": str(row.order_ticket) if deal else None,
         "position_id": str(row.position_id) if deal else None,
-        "magic_number": str(row.magic_number) if deal else None,
+        "magic_number": str(row.magic_number) if deal and row.magic_number is not None else None,
         "components": {
             k: format(Decimal(str(getattr(row, k))), "f")
             if deal

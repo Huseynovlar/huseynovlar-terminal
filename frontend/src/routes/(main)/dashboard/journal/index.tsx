@@ -23,6 +23,7 @@ import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useTerminalStore } from "@/framework/terminal-store";
 import { historyChanged, useLiveEvents } from "@/framework/use-live-socket";
+import { useTradingAccountOptions } from "@/framework/use-trading-account-options";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { formatAccountLabel } from "@/lib/account-label";
 import { formatTradesCountRu } from "@/lib/pluralize";
@@ -127,7 +128,6 @@ function JournalPage() {
   const [searchQ, setSearchQ] = useState(() => readUrl("q"));
 
   const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; ledger_enabled?: boolean; display_label?: string }>>([]);
   const [robots, setRobots] = useState<Array<{ id: string; name: string; magic_number: number }>>([]);
   const [data, setData] = useState<JournalResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -146,6 +146,7 @@ function JournalPage() {
   const [savingNote, setSavingNote] = useState(false);
 
   const envMode = useTerminalStore((s) => s.envMode);
+  const accounts = useTradingAccountOptions(envMode);
   const tradesReqIdRef = useRef(0);
 
   useEffect(() => {
@@ -156,9 +157,6 @@ function JournalPage() {
 
   useEffect(() => {
     const envQs = `?env=${encodeURIComponent(envMode)}`;
-    apiRequest<Array<{ id: string; name: string; ledger_enabled?: boolean; display_label?: string }>>(`/accounts${envQs}`)
-      .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
-      .catch(() => {});
     apiRequest<Array<{ id: string; name: string; magic_number: number }>>(`/robots${envQs}`)
       .then((rows) => setRobots(Array.isArray(rows) ? rows : []))
       .catch(() => {});

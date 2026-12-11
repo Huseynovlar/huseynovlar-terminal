@@ -1,7 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { notify } from "@/components/ui/toast";
-import { FormField, MISSING_VALUE, SegmentedControl, StatusIndicator, TerminalButton, TerminalInput } from "@/design-system";
+import { FormField, MISSING_VALUE, StatusIndicator, TerminalButton, TerminalInput } from "@/design-system";
 import { apiRequestRaw } from "@/framework/api-client";
 import { useI18n } from "@/framework/i18n";
 import { exportFile } from "@/lib/export-file";
@@ -15,7 +15,6 @@ import {
   type MonitorAction,
   type MonitorCatalog,
   type MonitorConnection,
-  type MonitorServer,
   monitoringPath,
   registeredConnection,
 } from "./monitor-directory";
@@ -98,63 +97,26 @@ export function MonitorRegistrationForm({
   const { run, busy, error, clearError } = useMonitorMutation();
   const brokers = catalog.brokers ?? [{ id: "EXNESS", name: "Exness" }];
   const [broker, setBroker] = useState(brokers[0]?.id ?? "EXNESS");
-  const [mode, setMode] = useState<AccountMode>("DEMO");
-  const [entered, setEntered] = useState("");
-  const [check, setCheck] = useState<{ query: string; status: number; entry?: MonitorServer }>();
-  const name = entered.trim();
-  const query = name ? JSON.stringify([broker, mode, name]) : "";
-  const result = check?.query === query ? check : undefined;
-  const selected = result?.entry;
-  const checking = Boolean(query && !result);
+  const [serverKey, setServerKey] = useState("");
   const servers = catalog.entries?.filter((entry) =>
-    entry.account_mode === mode && (entry.broker_id ?? "EXNESS") === broker && entry.admitted,
+    entry.account_mode && (entry.broker_id ?? "EXNESS") === broker && entry.admitted,
   ) ?? [];
-
-  useEffect(() => {
-    if (!query) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
-        const response = await apiRequestRaw(`${monitoringPath}/discover`, {
-          method: "POST",
-          body: JSON.stringify({ broker_id: broker, server: name, account_mode: mode }),
-          signal: controller.signal,
-        });
-        const entry: MonitorServer | undefined = response.ok ? await response.json() : undefined;
-        if (!controller.signal.aborted) setCheck({ query, status: response.status, entry });
-      } catch {
-        if (!controller.signal.aborted) setCheck({ query, status: 0 });
-      }
-    }, 300);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [query, broker, name, mode]);
+  const selected = servers.find((entry) => `${entry.account_mode}:${entry.server}` === serverKey);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !selected?.admitted) return;
+    if (busy || !selected?.account_mode) return;
     const form = event.currentTarget;
     const values = new FormData(form);
     const login = String(values.get("login") ?? "");
-    const label = String(values.get("name") ?? "").trim() || `MT5 ${login}`;
-    const fields = { name: label, login, server: selected.server };
+    const fields = { name: `MT5 ${login}`, login, server: selected.server };
+    const mode = selected.account_mode;
     const registered = await run(monitoringPath, { ...fields, broker_id: broker, account_mode: mode }, takePassword(form));
     if (registered) {
       onRegistered(registeredConnection(registered.connection_id, fields, selected.company, mode));
       notify.success(copy.registered);
     }
   }
-
-  const lookupError = result && !selected
-    ? ({
-        403: copy.forbidden,
-        404: copy.serverUnverified,
-        409: copy.serverUnavailable,
-        422: copy.serverMismatch,
-      } as Record<number, string>)[result.status] ?? copy.requestFailed
-    : null;
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
@@ -163,38 +125,32 @@ export function MonitorRegistrationForm({
         <FormField label={t.monitorBootstrap.broker} htmlFor={`${id}-broker`}>
           <select id={`${id}-broker`} value={broker}
             className="h-[var(--control-md)] w-full rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-control)] px-2 text-sm"
-            onChange={(event) => { setBroker(event.target.value); setEntered(""); setCheck(undefined); clearError(); }}>
+            onChange={(event) => { setBroker(event.target.value); setServerKey(""); clearError(); }}>
             {brokers.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
           </select>
         </FormField>
-        <FormField label={copy.environment}>
-          <SegmentedControl<AccountMode>
-            aria-label={copy.environment}
-            value={mode}
-            onChange={(value) => { setMode(value); setEntered(""); setCheck(undefined); clearError(); }}
-            items={[{ id: "DEMO", label: "DEMO" }, { id: "REAL", label: "REAL" }]}
-          />
-        </FormField>
         <FormField label={t.monitorBootstrap.server} htmlFor={`${id}-server`}>
-          <TerminalInput id={`${id}-server`} list={`${id}-servers`} value={entered} maxLength={128}
-            placeholder={copy.chooseServer} spellCheck={false} autoComplete="off" required
-            onChange={(event) => { setEntered(event.target.value); setCheck(undefined); clearError(); }} />
-          <datalist id={`${id}-servers`}>
-            {servers.flatMap((entry) => [entry.server, ...entry.aliases]).map((server) =>
-              <option key={server} value={server} />,
-            )}
-          </datalist>
+          <select id={`${id}-server`} value={serverKey} required
+            className="h-[var(--control-md)] w-full rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-control)] px-2 text-sm"
+            onChange={(event) => { setServerKey(event.target.value); clearError(); }}>
+            <option value="" disabled>{copy.chooseServer}</option>
+            {(["DEMO", "REAL"] as const).map((mode) => {
+              const entries = servers.filter((entry) => entry.account_mode === mode);
+              return entries.length > 0 && (
+                <optgroup key={mode} label={mode}>
+                  {entries.map((entry) => (
+                    <option key={entry.server} value={`${mode}:${entry.server}`}>{entry.server}</option>
+                  ))}
+                </optgroup>
+              );
+            })}
+          </select>
         </FormField>
-        {checking && <p role="status">{copy.checkingServer}</p>}
-        {selected && <p role="status">{selected.server} · {selected.company}</p>}
-        {lookupError && <p role="alert" className="text-sm text-[var(--color-loss)]">{lookupError}</p>}
+        {!servers.length && <p role="status">{copy.serverUnavailable}</p>}
         <FormField label={copy.login} htmlFor={`${id}-login`}>
           <TerminalInput id={`${id}-login`} name="login" inputMode="numeric" pattern="[1-9][0-9]{0,19}" required />
         </FormField>
         <InvestorPassword id={`${id}-password`} />
-        <FormField label={copy.accountName} htmlFor={`${id}-name`}>
-          <TerminalInput id={`${id}-name`} name="name" maxLength={120} />
-        </FormField>
         {error && <p role="alert" className="text-sm text-[var(--color-loss)]">{error}</p>}
         <TerminalButton type="submit" variant="primary" loading={busy} disabled={!selected?.admitted}>
           {copy.register}
@@ -300,9 +256,10 @@ type NativeReport = {
     captures: number;
     history: NativeHistorySample | null;
     nonempty_history?: NativeHistorySample | null;
-    verification_source?: "INDEPENDENT_SOURCE_UNCONFIGURED" | "INDEPENDENT_SOURCE_CONFIGURED" | "WSS_SESSION_TRUST" | null;
+    verification_source?: "INDEPENDENT_SOURCE_UNCONFIGURED" | "INDEPENDENT_SOURCE_CONFIGURED"
+      | "WSS_SESSION_TRUST" | "TRUSTED_DEMO" | null;
     financial_issue?: "MARGIN_RULES_UNVERIFIED" | "SYMBOL_UNVERIFIED" | "OPEN_COMMISSION_UNVERIFIED"
-      | "FINANCIAL_QUOTE_UNAVAILABLE" | "CURRENCY_CONVERSION_UNAVAILABLE" | null;
+      | "FINANCIAL_QUOTE_UNAVAILABLE" | "CURRENCY_CONVERSION_UNAVAILABLE" | "HISTORY_ANCHOR_UNAVAILABLE" | null;
     commands: [number, number, number, number, number, number][];
   } | null;
 };
@@ -552,6 +509,9 @@ export function MonitorConnectionInspector({
               <MonitorTime ms={connection.history_until * 1_000} />
             </dd>
           ) : !connection.history_paused && <dd>{copy.awaitingHistory}</dd>}
+          {connection.gateway_owner === "NATIVE" && connection.history_from != null && (
+            <dd className="text-[var(--text-secondary)]">{copy.archiveBoundaryUnknown}</dd>
+          )}
         </div>
         <div>
           <dt>Balance Ledger</dt>
@@ -567,7 +527,8 @@ export function MonitorConnectionInspector({
       )}
       {connection.history_error && (
         <p className="text-[var(--color-warning)]">
-          {connection.history_error === "SPOOL_FULL" ? copy.spoolFull : copy.historyUnavailable}
+          {connection.history_error === "SPOOL_FULL" ? copy.spoolFull :
+            connection.history_error === "HISTORY_GAP" ? copy.historyGap : copy.historyUnavailable}
         </p>
       )}
       {isAdmin && connection.gateway_owner === "NATIVE" && connection.desired === "RUNNING" && (

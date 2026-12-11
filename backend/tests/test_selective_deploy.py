@@ -118,6 +118,15 @@ if args[0] == "image" and len(args) >= 3 and args[1] == "inspect":
 if args[0] == "images":
     sys.exit(0)
 
+if args[0] == "run" and args[-3:] == ["-m", "alembic", "heads"]:
+    st = load_state()
+    assert args[-4] in st["images"].values()
+    assert "--network" in args and args[args.index("--network") + 1] == "none"
+    assert "--read-only" in args
+    log_cmd({{"cmd": "image_alembic_heads", "image": args[-4]}})
+    print(st.get("image_alembic_heads", "0019_monitor_native_wss (head)"))
+    sys.exit(0)
+
 if args[:2] == ["exec", "terminal-postgres"]:
     key = "alembic_version" if "SELECT version_num" in " ".join(args) else "native_ownership_columns"
     default = "0019_monitor_native_wss" if key == "alembic_version" else 4
@@ -853,17 +862,31 @@ def test_r4_workflow_requires_manual_exact_main_sha(tmp_path, event, ref, review
         assert not outputs.exists()
 
 
-@pytest.mark.parametrize("case", ["apply", "schema", "real", "financial", "feeder", "rollback"])
+@pytest.mark.parametrize("case", [
+    "apply", "stage7", "schema", "intermediate", "older_image", "newer_image", "multiple_heads",
+    "real", "financial", "trusted_demo", "trusted_real", "feeder", "backend_rollback", "frontend_rollback",
+])
 def test_r4_receiver_limits_rollout_and_rollback_to_ordered_app_services(tmp_path, case):
     h = _setup_vps_harness(tmp_path)
     tag = "bbbb22222222"
     state = json.loads(h["state_file"].read_text())
     if case == "schema":
         state["alembic_version"] = "0018_monitor_native_reports"
+    if case == "intermediate":
+        state["alembic_version"] = "0020_equity_snapshot_margin"
+    if case in ("stage7", "older_image", "backend_rollback", "frontend_rollback"):
+        state["alembic_version"] = "0021_native_ledger_enrollment"
+    if case in ("stage7", "newer_image", "backend_rollback", "frontend_rollback"):
+        state["image_alembic_heads"] = "0021_native_ledger_enrollment (head)"
+    if case == "multiple_heads":
+        state["image_alembic_heads"] = "0019_monitor_native_wss (head)\nunexpected (head)"
     if case in ("real", "financial"):
         state["backend_environment"] = {f"MT5_MONITOR_NATIVE_{case.upper()}_ENABLED": "true"}
-    if case == "rollback":
-        state["fail_r4_image"] = f"huseynovlar-terminal-frontend:{tag}"
+    if case in ("trusted_demo", "trusted_real"):
+        state["backend_environment"] = {f"MT5_MONITOR_{case.upper()}_ENABLED": "true"}
+    if case.endswith("_rollback"):
+        service = case.split("_")[0]
+        state["fail_r4_image"] = f"huseynovlar-terminal-{service}:{tag}"
     h["state_file"].write_text(json.dumps(state))
     tgz = _build_release_tgz(
         tag=tag, commit_sha=tag + "0" * 28, commit_epoch=1700000100,
@@ -871,28 +894,34 @@ def test_r4_receiver_limits_rollout_and_rollback_to_ordered_app_services(tmp_pat
         be_built=True, fe_built=True, r4_application=True, include_feeder=case == "feeder",
     )
     result = _run_deploy(h, f"apply-r4-application {tag}", tgz)
-    assert (result.returncode == 0) == (case == "apply"), result.stderr
+    success = case in ("apply", "stage7")
+    assert (result.returncode == 0) == success, result.stderr
     assert (h["base_dir"] / "docker-compose.yml").read_bytes() == h["compose_bytes"]
     events = _read_logs(h["log_file"])
     ups = [event for event in events if event["cmd"] == "compose_up"]
     assert all("--no-deps" in up["args"] and "--remove-orphans" not in up["args"] for up in ups)
-    if case == "apply":
+    if success:
         assert [up["args"][-1] for up in ups] == ["backend", "frontend"]
         assert b"scope=backend,frontend native=untouched" in result.stdout
-    elif case == "rollback":
+    elif case == "frontend_rollback":
         assert [up["args"][-1] for up in ups] == ["backend", "frontend", "backend", "frontend"]
+        assert all(up["env"]["BACKEND_IMAGE_TAG"] == h["prev_tag"] for up in ups[-2:])
+    elif case == "backend_rollback":
+        assert [up["args"][-1] for up in ups] == ["backend", "backend", "frontend"]
         assert all(up["env"]["BACKEND_IMAGE_TAG"] == h["prev_tag"] for up in ups[-2:])
     else:
         assert not ups
-    if case in ("schema", "feeder"):
+    if case in ("schema", "intermediate", "feeder"):
         assert not events
-    expected = tag if case == "apply" else h["prev_tag"]
+    if case in ("stage7", "older_image", "newer_image", "multiple_heads"):
+        assert any(event["cmd"] == "image_alembic_heads" for event in events)
+    expected = tag if success else h["prev_tag"]
     assert (h["base_dir"] / "backend_tag").read_text().strip() == expected
     assert (h["base_dir"] / "frontend_tag").read_text().strip() == expected
     assert (h["base_dir"] / "market_ingest_tag").read_text().strip() == h["prev_tag"]
     updated = json.loads(h["state_file"].read_text())["containers"]
     for name, container in state["containers"].items():
-        if name not in ("terminal-backend", "terminal-frontend") or case != "apply":
+        if name not in ("terminal-backend", "terminal-frontend") or not success:
             assert updated[name] == container
 
 

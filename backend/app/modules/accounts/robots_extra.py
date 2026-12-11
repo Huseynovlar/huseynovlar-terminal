@@ -38,6 +38,7 @@ from app.modules.accounts.bridge_tools import (
     serialize_broker_badge,
     verify_action_2fa,
 )
+from app.modules.accounts.identity import resolve_account
 
 extra_router = APIRouter(tags=["brokers-and-robots"])
 
@@ -314,11 +315,7 @@ class TwoFactorConfirmBody(BaseModel):
 
 
 async def _resolve_account_or_404(db: AsyncSession, id_or_login: str) -> TradingAccount:
-    acc = await db.get(TradingAccount, id_or_login)
-    if not acc:
-        acc = (
-            await db.execute(select(TradingAccount).where(TradingAccount.mt5_login == id_or_login.strip()))
-        ).scalar_one_or_none()
+    acc = await resolve_account(db, id_or_login)
     if not acc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Счёт не найден")
     return acc

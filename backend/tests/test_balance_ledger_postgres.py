@@ -345,6 +345,7 @@ async def test_monitor_receipt_replay_and_bridge_dedup(pg_engine, monkeypatch):
 @pytest.mark.asyncio
 async def test_bridge_tick_waits_for_atomic_source_transfer(pg_engine, monkeypatch):
     import asyncio
+    import time
     from types import SimpleNamespace
 
     from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -385,7 +386,9 @@ async def test_bridge_tick_waits_for_atomic_source_transfer(pg_engine, monkeypat
         )
         assert reply["last_synced_deal_ticket"] == 42
         assert (bootstrap_account.last_balance, bootstrap_account.last_equity) == (100, 101)
-    full = ingest.SnapshotPayload(balance=100, equity=99, open_positions=[])
+    full = ingest.SnapshotPayload(
+        balance=100, equity=99, open_positions=[], terminal_connected=True, sent_at_msc=time.time_ns() // 1_000_000,
+    )
     partial = ingest.SnapshotPayload(balance=100, equity=99)
     async with factory.begin() as publisher, factory.begin() as tick:
         assert not await ingest.bridge_can_project(publisher, "account", partial)
@@ -405,12 +408,19 @@ async def test_bridge_tick_waits_for_atomic_source_transfer(pg_engine, monkeypat
 async def test_financial_projection_cursor_survives_reconnect_and_rollback(pg_engine):
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
+    from app.db.models import ExnessProfile, TradingAccount
     from app.modules.mt5_monitor.router import financial_snapshot
     from app.modules.mt5_monitor.schema_v1 import connections, metadata, store_projection
 
     factory = async_sessionmaker(pg_engine)
+    await reconcile_schema(pg_engine)
     async with pg_engine.begin() as db:
         await db.run_sync(metadata.create_all)
+        await db.execute(ExnessProfile.__table__.insert().values(id="profile", name="Demo profile"))
+        await db.execute(TradingAccount.__table__.insert().values(
+            id="account", profile_id="profile", name="Demo", mt5_login="123", mt5_server="demo",
+            api_key_prefix="monitor-only", api_key_hash="fixture",
+        ))
         await db.execute(
             connections.insert().values(
                 id=str(uuid4()),
@@ -439,6 +449,10 @@ async def test_financial_projection_cursor_survives_reconnect_and_rollback(pg_en
         assert delta["financial_cursor"] == 2
     async with factory.begin() as new_window:
         assert (await financial_snapshot(db=new_window))["accounts"] == [delta]
+        account = await new_window.get(TradingAccount, "account")
+        account.is_archived = True
+        await new_window.flush()
+        assert (await financial_snapshot(db=new_window))["accounts"] == []
 
 
 async def test_automatic_fallback_and_retriable_publication(pg_engine, monkeypatch):

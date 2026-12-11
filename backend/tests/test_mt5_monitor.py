@@ -535,7 +535,8 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
     from fastapi import HTTPException
     from sqlalchemy import func, insert
 
-    from app.db.models import ExnessProfile, OpenPositionLive, TradingAccount
+    from app.db.models import EquitySnapshot, ExnessProfile, OpenPositionLive, PendingCommand, TradingAccount
+    from app.modules.ingest import router as bridge
     from app.modules.mt5_monitor import ingress
 
     cid = uuid4()
@@ -554,6 +555,7 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
     )
     test_settings.mt5_monitor_profile_id = "profile"
     test_settings.mt5_monitor_enabled = True
+    monkeypatch.setattr(bridge, "get_settings", lambda: test_settings)
     operator = await client.post(
         "/api/v1/auth/bootstrap",
         json={"username": "owner", "email": "monitor@example.org", "password": "FixtureOnly12345!"},
@@ -622,6 +624,8 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
         account = (await db.scalars(select(TradingAccount))).one()
         assert account.last_balance == 100 and account.currency_divisor == 100
         assert await db.scalar(select(func.count()).select_from(OpenPositionLive)) == 1
+        equity = (await db.scalars(select(EquitySnapshot).where(EquitySnapshot.account_id == account.id))).one()
+        assert (equity.balance_usd, equity.equity_usd, equity.open_positions_count) == (1, 1.1, 1)
         with pytest.raises(HTTPException, match="Stale"):
             await ingress.accept_snapshot(db, permit, snapshot, test_settings)
         account.api_key_prefix = "bridge-key"
@@ -636,6 +640,25 @@ async def test_snapshot_reuses_canonical_account_and_preserves_bridge(client, te
         assert account.last_balance == 100
         assert await db.scalar(select(func.count()).select_from(TradingAccount)) == 1
         assert await db.scalar(select(func.count()).select_from(OpenPositionLive)) == 1
+        await db.execute(update(connections).where(connections.c.id == str(cid)).values(
+            source_override="MT5_MONITORING",
+        ))
+        command = PendingCommand(account_id=account.id, command="CLOSE_ALL")
+        db.add(command)
+        await db.commit()
+        secondary = bridge.SnapshotPayload(
+            balance=999, equity=999, terminal_connected=True, sent_at_msc=time.time_ns() // 1_000_000,
+            open_positions=[],
+        )
+        result = await bridge.ingest_snapshot(secondary, account, db)
+        assert [item["id"] for item in result["pending_commands"]] == [command.id]
+        assert (await bridge.ingest_snapshot(secondary, account, db))["pending_commands"] == []
+        await db.refresh(account)
+        assert account.last_balance == 100
+        assert await db.scalar(select(func.count()).select_from(OpenPositionLive)) == 1
+        assert await db.scalar(select(func.count()).select_from(EquitySnapshot)) == 1
+        await db.execute(update(connections).where(connections.c.id == str(cid)).values(source_override=None))
+        await db.commit()
 
     async def get(path):
         response = await client.get("/api/v1/" + path, headers=headers)
@@ -1013,7 +1036,7 @@ def test_history_proof_authenticates_contents_epoch_and_completion():
     settings = SimpleNamespace(mt5_monitor_verifier_key=key.public_key(), mt5_monitor_installation="fixture")
     grant = SimpleNamespace(
         connection_id=uuid4(), sub=uuid4(), epoch=2, login="123", server="demo", company="Demo", gateway_owner="LEGACY",
-        trust_id=None,
+        trust_id=None, trusted_demo=False, trusted_real=False,
     )
     stamp = int(time.time()) - 300
     manifest, pages = history_manifest(

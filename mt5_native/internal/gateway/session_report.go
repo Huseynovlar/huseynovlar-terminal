@@ -161,7 +161,11 @@ func (w *Supervisor) publishSessionReport(ctx context.Context, target assignment
 	}
 	state := w.Status()
 	verification := "INDEPENDENT_SOURCE_UNCONFIGURED"
-	if len(w.cfg.wssKey) > 0 {
+	if target.WSSAdmission != nil && target.WSSAdmission.Method == trustedDemo {
+		verification = trustedDemo
+	} else if target.WSSAdmission != nil && target.WSSAdmission.Method == trustedReal {
+		verification = trustedReal
+	} else if len(w.cfg.wssKey) > 0 {
 		verification = "WSS_SESSION_TRUST"
 	} else if w.source != nil {
 		verification = "INDEPENDENT_SOURCE_CONFIGURED"

@@ -14,6 +14,8 @@ import {
   monitoringFinancials,
   registeredConnection,
 } from "../routes/(main)/dashboard/accounts/-components/monitor-directory.ts";
+import { completedHistoryRange, historyExportBounds } from
+  "../routes/(main)/dashboard/accounts/-components/monitor-history-dates.ts";
 
 type Scenario = {
   first: string;
@@ -27,6 +29,18 @@ type Scenario = {
 };
 
 const fixture = process.env.NATIVE_STAGE7_UI_FIXTURE;
+
+test("diagnostic export uses completed UTC days with an inclusive 31-day limit", () => {
+  const now = new Date("2026-12-11T22:00:00Z");
+  assert.deepEqual(completedHistoryRange(1, now), { day: "2026-12-10", through: "2026-12-10" });
+  assert.deepEqual(completedHistoryRange(7, now), { day: "2026-12-04", through: "2026-12-10" });
+  assert.deepEqual(completedHistoryRange(30, now), { day: "2026-11-11", through: "2026-12-10" });
+  assert.equal(historyExportBounds("2026-01-15", "2026-02-14", now).valid, true);
+  assert.equal(historyExportBounds("2026-01-15", "2026-02-15", now).valid, false);
+  assert.equal(historyExportBounds("2026-12-11", "", now).valid, false);
+  assert.equal(historyExportBounds("2026-12-10", "2026-12-09", now).valid, false);
+  assert.equal(historyExportBounds("1999-12-31", "", now).valid, false);
+});
 
 test("pending orders accept only fresh-cursor account projections and retain exact ticket identity", () => {
   const order = { ticket: 9007199254740992, ticket_key: "9007199254740993", symbol: "XAUUSDm",
@@ -124,14 +138,19 @@ test("Accounts & Brokers consumes the native Mock Gateway lifecycle and financia
   const form = renderToStaticMarkup(createElement(MonitorRegistrationForm, {
     catalog: {
       servers: [server], real_admission: false,
-      entries: [{ server, company: broker, account_mode: "DEMO", aliases: [], admitted: true }],
+      entries: [
+        { server, company: broker, account_mode: "DEMO", aliases: [], admitted: true },
+        { server: "Verified-Real", company: broker, account_mode: "REAL", aliases: [], admitted: true },
+        { server: "Unknown-Real", company: broker, account_mode: "REAL", aliases: [], admitted: false },
+      ],
     },
     onRegistered: () => {},
   }));
   assert.match(form, /name="login"/);
   assert.match(form, /name="investor_password"/);
-  assert.match(form, />DEMO</);
-  assert.match(form, />REAL</);
+  assert.match(form, /optgroup label="DEMO"/);
+  assert.match(form, /optgroup label="REAL"/);
+  assert.doesNotMatch(form, /Unknown-Real|name="name"/);
   assert.ok(form.includes(server));
   assert.ok(!form.includes("test-only-investor"));
 

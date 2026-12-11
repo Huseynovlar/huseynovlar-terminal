@@ -22,6 +22,7 @@ const (
 	openCommissionUnknown valuationIssue = "OPEN_COMMISSION_UNVERIFIED"
 	quoteUnavailable      valuationIssue = "FINANCIAL_QUOTE_UNAVAILABLE"
 	conversionUnavailable valuationIssue = "CURRENCY_CONVERSION_UNAVAILABLE"
+	historyAnchorMissing  valuationIssue = "HISTORY_ANCHOR_UNAVAILABLE"
 )
 
 func (issue valuationIssue) Error() string { return string(issue) }

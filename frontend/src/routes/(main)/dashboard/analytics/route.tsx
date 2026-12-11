@@ -37,6 +37,7 @@ import { notify } from "@/components/ui/toast";
 import { apiDownload, apiRequest } from "@/framework/api-client";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
+import { useTradingAccountOptions } from "@/framework/use-trading-account-options";
 import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
 import { historyChanged, useLiveEvents } from "@/framework/use-live-socket";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
@@ -176,9 +177,7 @@ function AnalyticsLabPage() {
   const [side, setSide] = useState(() => readParam("side"));
 
   const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; mt5_login: string; display_label?: string }>>(
-    [],
-  );
+  const accounts = useTradingAccountOptions(env);
   const [robots, setRobots] = useState<Array<{ id: string; name: string; magic_number: number }>>([]);
   const [assetSymbols, setAssetSymbols] = useState<string[]>([]);
 
@@ -242,9 +241,6 @@ function AnalyticsLabPage() {
 
   useEffect(() => {
     const envQs = `?env=${encodeURIComponent(env)}`;
-    apiRequest<Array<{ id: string; name: string; mt5_login: string; display_label?: string }>>(`/accounts${envQs}`)
-      .then((rows) => setAccounts(Array.isArray(rows) ? rows : []))
-      .catch(() => {});
     apiRequest<
       | { items?: Array<{ id: string; name: string; magic_number: number }> }
       | Array<{ id: string; name: string; magic_number: number }>

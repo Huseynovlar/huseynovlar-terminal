@@ -96,6 +96,8 @@ AccountBalanceLedger is reused in account details, Accounts & Brokers, Treasury 
 
 ## Stage 7 monitoring
 
+`MonitorRegistrationForm` uses the existing form controls for Broker, Server, Login and Investor Password. `MonitorConnectionInspector` shows the admitted history interval, any earlier gap, and the unverified archive boundary. `MonitorHistoryExport` displays the active admission method and keeps the operator reference submission in the independent flow. [Terms and acceptance](MT5_NATIVE_ACCOUNT_UNIFIED_PRODUCTION_INTEGRATION.md)
+
 MonitorRegistrationForm registers a read-only connection in Add Account. MonitorConnectionInspector shows the backend phase, diagnostics, status receipt time, financial update time, investor access, source selection and history coverage. Lifecycle controls require administrator access. LedgerSyncPanel displays delivery and financial reconciliation when the canonical account is available. DataTable adds new default-visible columns to existing preferences and keeps the visibility of previously configured columns.
 
 Journal, Treasury, chart markers and financial KPI formatters display a dash for an unavailable historical USD amount. Journal round trips and treasury operations retain the native currency for inspection.
@@ -111,6 +113,8 @@ The Native report shows when the independent source is unconfigured and identifi
 
 The monitoring directory hook uses the Terminal view of the existing collection. It merges a verified DEMO or REAL account by canonical UUID. A registration awaiting verified identity has a nullable account type and no financial projection. [Monitoring API](DATA_INTEGRATION.md)
 
+`useTradingAccountOptions` serves the Journal, Treasury and Analytics account filters from the canonical account list. It refreshes on `entity.changed` for accounts and on `welcome`, scopes each request to the selected environment and cancels obsolete requests. [Monitoring API](DATA_INTEGRATION.md)
+
 ### Native history and financial admission
 
-`MonitorHistoryExport` compares original MT5 history HTML or textual SpreadsheetML with an account-scoped UTC range. It preserves deal tickets as strings and flags missing amounts. The administrator can submit separate financial admission evidence. Journal shows unavailable strategy attribution as a missing value. [Operator acceptance](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md#единая-приёмка-в-terminal)
+`MonitorHistoryExport` compares original MT5 history HTML or textual SpreadsheetML with an account-scoped UTC range. Yesterday, the last 7 days and the last 30 days end before the current UTC day. Custom ranges follow the same 31-day limit as the API. Comparison keeps deal tickets as strings and flags missing amounts. The administrator can submit separate financial admission evidence. Journal shows unavailable strategy attribution as a missing value. [Operator acceptance](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md#единая-приёмка-в-terminal)

@@ -12,23 +12,26 @@ func (w *Supervisor) observeFinancial(parent context.Context, target assignment,
 	return w.publishFinancial(parent, target, client, w.financialVerifier())
 }
 
-func (w *Supervisor) publishFinancial(parent context.Context, target assignment, client financialSession, v *verifier) error {
-	ctx, cancel := context.WithCancel(parent)
+func (w *Supervisor) publishFinancial(parent context.Context, target assignment, client financialSession, v *verifier) (result error) {
+	ctx, cancel := context.WithCancelCause(parent)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
 		select {
 		case <-client.Done():
-			cancel()
+			cancel(nil)
 		case <-ctx.Done():
 		}
 	}()
 	var lane <-chan struct{}
 	defer func() {
-		cancel()
+		cancel(nil)
 		<-stopped
 		if lane != nil {
 			<-lane
+		}
+		if errors.Is(context.Cause(ctx), errWSSIntegrity) {
+			result = errWSSIntegrity
 		}
 	}()
 
@@ -110,6 +113,12 @@ func (w *Supervisor) publishFinancial(parent context.Context, target assignment,
 			return err
 		}
 		body, err := livePayload(capture, totals, target.AccountMode)
+		if err == nil && target.WSSAdmission != nil && target.WSSAdmission.Method == trustedReal {
+			if len(capture.Positions) != 0 || len(capture.Orders) != 0 || body["margin"] != "0.00" {
+				return errFinancial
+			}
+			body["margin_level"] = nil
+		}
 		if err != nil {
 			if waitForEvidence(err) {
 				continue
@@ -156,7 +165,8 @@ func (w *Supervisor) publishFinancial(parent context.Context, target assignment,
 					s.LastSuccess = s.LastCapture
 					s.Published++
 				})
-				if lane == nil {
+				if lane == nil && (target.WSSAdmission == nil || target.WSSAdmission.Method != trustedReal ||
+					target.WSSAdmission.HistoryReady) {
 					if stopObservation != nil {
 						stopObservation()
 					}
@@ -164,7 +174,7 @@ func (w *Supervisor) publishFinancial(parent context.Context, target assignment,
 					lane = done
 					go func() {
 						defer close(done)
-						w.deliverHistory(ctx, target, client, v, current, &latest)
+						w.deliverHistory(ctx, target, client, v, current, &latest, cancel)
 					}()
 				}
 			} else if errors.Is(err, errFinancial) {
@@ -182,13 +192,23 @@ func (w *Supervisor) publishFinancial(parent context.Context, target assignment,
 
 func (w *Supervisor) deliverHistory(
 	ctx context.Context, target assignment, client session, v *verifier,
-	current func() (assignment, bool), latest *atomic.Pointer[evidenceRequest],
+	current func() (assignment, bool), latest *atomic.Pointer[evidenceRequest], cancel context.CancelCauseFunc,
 ) {
-	begin := w.historyStart(time.Now())
+	floor := w.historyStart(time.Now())
+	begin := floor
 	completed := begin
+	var earliest time.Time
 	if target.WSSAdmission != nil {
+		if w.cfg.HistoryStart == nil {
+			floor = time.Unix(0, 0).UTC()
+		}
 		begin = time.Unix(target.WSSAdmission.Anchor.From, 0).UTC()
 		completed = begin
+		if target.HistoryFrom != nil {
+			earliest = time.Unix(*target.HistoryFrom, 0).UTC()
+			begin = earliest
+			completed = earliest
+		}
 	}
 	if target.Watermark != nil {
 		completed = maxTime(completed, time.Unix(*target.Watermark, 0).UTC())
@@ -205,7 +225,10 @@ func (w *Supervisor) deliverHistory(
 		return
 	}
 	var retry time.Time
-	window := 24 * time.Hour
+	const maxWindow = 24 * time.Hour
+	forwardWindow, olderWindow := maxWindow, maxWindow
+	preferOlder := false
+	var olderRetry time.Time
 	interval := time.Minute
 	if target.WSSAdmission != nil {
 		interval = 5 * time.Second
@@ -223,16 +246,14 @@ func (w *Supervisor) deliverHistory(
 		if allowed() && !now.Before(retry) && live != nil &&
 			now.UnixMilli()-live.CapturedAt <= int64(heartbeatStale/time.Millisecond) {
 			if pending == nil {
-				start := maxTime(begin, completed.Add(-2*time.Minute))
 				horizon := now.Truncate(time.Second)
 				if target.WSSAdmission != nil {
 					horizon = horizon.Add(-5 * time.Second)
 				}
-				end := start.Add(window).Truncate(time.Second)
-				if horizon.Before(end) {
-					end = horizon
-				}
-				if end.Sub(completed) >= interval && w.stageHistoryAllowed(ctx, allowed) {
+				allowOlder := target.WSSAdmission != nil && !now.Before(olderRetry)
+				start, end, older := nextHistoryWindow(begin, floor, completed, earliest, horizon,
+					forwardWindow, olderWindow, interval, allowOlder, preferOlder)
+				if (older || end.Sub(completed) >= interval) && w.stageHistoryAllowed(ctx, allowed) {
 					requested := time.Now()
 					page, err := CaptureHistory(ctx, client, start, end)
 					if wss, ok := client.(*wssSession); ok && err == nil {
@@ -257,9 +278,23 @@ func (w *Supervisor) deliverHistory(
 					}
 					<-w.history
 					if err != nil {
-						if errors.Is(err, errHistoryCapacity) && end.Sub(completed) >= 2*time.Minute {
+						if errors.Is(err, errHistoryUnverified) || errors.Is(err, errWSSIntegrity) {
+							cancel(errWSSIntegrity)
+							return
+						}
+						if older {
+							if errors.Is(err, errHistoryCapacity) && end.Sub(start) >= 2*time.Second {
+								olderWindow = end.Sub(start) / 2
+							} else {
+								olderRetry = now.Add(time.Minute)
+								if allowed() {
+									w.modifyStatus(func(s *Status) { s.HistoryErrors++ })
+									w.report(ctx, target, "HISTORY_GAP", false)
+								}
+							}
+						} else if errors.Is(err, errHistoryCapacity) && end.Sub(completed) >= 2*interval {
 							// Split before obtaining a signature or sending any page.
-							window = completed.Sub(start) + end.Sub(completed)/2
+							forwardWindow = end.Sub(completed) / 2
 						} else {
 							retry = now.Add(time.Minute)
 							if allowed() {
@@ -276,10 +311,23 @@ func (w *Supervisor) deliverHistory(
 				if err == nil && allowed() {
 					err = pending.replay(ctx, w.backend, target.identity, proof, allowed, w.spool)
 					if err == nil {
+						var page struct {
+							From int64 `json:"window_start"`
+						}
+						if json.Unmarshal(pending.Pages[len(pending.Pages)-1], &page) == nil {
+							start := time.Unix(page.From, 0).UTC()
+							preferOlder = earliest.IsZero() || !start.Before(earliest)
+							if earliest.IsZero() || start.Before(earliest) {
+								earliest = start
+								begin = minTime(begin, start)
+								olderWindow = min(maxWindow, 2*olderWindow)
+							} else {
+								forwardWindow = min(maxWindow, 2*forwardWindow)
+							}
+						}
 						completed = maxTime(completed, time.Unix(pending.WindowEnd, 0).UTC())
 						pending = nil
 						w.modifyStatus(func(s *Status) { s.AcceptedWindows++ })
-						window = 24 * time.Hour
 					}
 				}
 				if err != nil {
@@ -298,6 +346,21 @@ func (w *Supervisor) deliverHistory(
 			return
 		}
 	}
+}
+
+func nextHistoryWindow(begin, floor, completed, earliest, horizon time.Time,
+	forwardLimit, olderLimit, interval time.Duration, allowOlder, preferOlder bool,
+) (from, until time.Time, older bool) {
+	from = completed
+	if forwardLimit >= 2*time.Minute {
+		from = maxTime(begin, completed.Add(-2*time.Minute))
+	}
+	until = minTime(horizon, from.Add(forwardLimit)).Truncate(time.Second)
+	if allowOlder && earliest.After(floor) && horizon.Sub(completed) <= time.Minute &&
+		(preferOlder || until.Sub(completed) < interval) {
+		return maxTime(floor, earliest.Add(-olderLimit)).Truncate(time.Second), earliest, true
+	}
+	return from, until, false
 }
 
 func (w *Supervisor) reportHistoryError(ctx context.Context, target assignment, err error) {
@@ -351,6 +414,13 @@ func (w *Supervisor) proveHistory(ctx context.Context, v *verifier, page History
 
 func maxTime(left, right time.Time) time.Time {
 	if right.After(left) {
+		return right
+	}
+	return left
+}
+
+func minTime(left, right time.Time) time.Time {
+	if right.Before(left) {
 		return right
 	}
 	return left

@@ -23,16 +23,18 @@ import (
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type identity struct {
-	Connection  string
-	Epoch       int64
-	Login       string
-	Server      string
-	Worker      string
-	AccountMode string
-	Company     string
-	EndpointsID [32]byte
-	TrustID     string
-	Approved    bool
+	Connection    string
+	Epoch         int64
+	Login         string
+	Server        string
+	Worker        string
+	AccountMode   string
+	Company       string
+	EndpointsID   [32]byte
+	TrustID       string
+	Approved      bool
+	CanonicalID   string
+	PilotRevision int64
 }
 
 type assignment struct {
@@ -42,6 +44,7 @@ type assignment struct {
 	CredentialClaim        string
 	Paused                 bool
 	HistoryExportRequested bool
+	HistoryFrom            *int64
 	Watermark              *int64
 	Endpoints              []mtapi.Endpoint
 	WSSAdmission           *wssAdmission
@@ -57,6 +60,7 @@ type directoryRow struct {
 	PasswordConfigured     bool             `json:"password_configured"`
 	Paused                 bool             `json:"history_paused"`
 	HistoryExportRequested bool             `json:"history_export_requested"`
+	HistoryFrom            *int64           `json:"history_from"`
 	Watermark              *int64           `json:"history_until"`
 	GatewayOwner           string           `json:"gateway_owner"`
 	AccountMode            string           `json:"native_account_mode"`
@@ -82,12 +86,21 @@ func (r directoryRow) identity(worker string) identity {
 	}
 	if r.WSSAdmission != nil {
 		target.TrustID = r.WSSAdmission.ID
-		target.Approved = r.WSSAdmission.Approved
+		if r.WSSAdmission.Method == trustedReal {
+			target.CanonicalID = r.WSSAdmission.CanonicalID
+			target.PilotRevision = r.WSSAdmission.Revision
+		} else {
+			target.Approved = r.WSSAdmission.Approved
+		}
 	}
 	return target
 }
 
 func (r directoryRow) allowedEndpoints(cfg Configuration) bool {
+	if r.WSSAdmission != nil && r.WSSAdmission.Method == trustedReal &&
+		!r.WSSAdmission.validPilot(r.AccountMode, r.Endpoints, cfg) {
+		return false
+	}
 	if r.Endpoints == nil {
 		return true // R3 static assignment.
 	}

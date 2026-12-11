@@ -64,6 +64,7 @@ connections = Table(
     Column("live_session", String(36)),
     Column("stream_session", String(36)),
     Column("account_id", String(36)),
+    Column("native_ledger_enrolled", Boolean, nullable=False, server_default=false()),
     Column("history_paused", Boolean, nullable=False, server_default=false()),
     Column("history_error", String(32)),
     Column("history_from", BigInteger),
@@ -204,7 +205,7 @@ async def dispatch_projections(factory, hub):
             )
 
 
-async def store_projection(db, account_id, payload):
+async def store_projection(db, account_id, payload, *, dispatch=True):
     """Assign a per-account cursor atomically with the canonical balance and positions."""
     target = connections.c.account_id == account_id
     epoch = await db.scalar(select(connections.c.source_epoch).where(target).with_for_update())
@@ -219,3 +220,5 @@ async def store_projection(db, account_id, payload):
     )
     if revision is not None:
         payload["financial_cursor"] = revision
+        if not dispatch:
+            await db.execute(connections.update().where(target).values(published_cursor=revision))

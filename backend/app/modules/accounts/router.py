@@ -30,12 +30,15 @@ from app.db.models import (
     User,
 )
 from app.modules.accounts.bridge_tools import serialize_broker_badge
+from app.modules.accounts.identity import find_mt5_account, mt5_server_identity
+from app.modules.accounts.identity import resolve_account as _resolve_account
 from app.modules.accounts.robots_extra import extra_router
 from app.modules.balance_ledger import schema_v1 as ledger_schema
 from app.modules.balance_ledger.domain import deal_usd, report_usd, total_usd
-from app.modules.balance_ledger.flags import visible
+from app.modules.balance_ledger.flags import effective_accounts, visible
 from app.modules.balance_ledger.router import attach_statement_quotes, enrich
 from app.modules.brokers import ExnessApiAdapter
+from app.modules.mt5_monitor.broker_directory import serialize_updates
 from app.modules.mt5_monitor.ingress import router as monitor_ingress
 from app.modules.mt5_monitor.router import catalog_router
 from app.modules.mt5_monitor.router import router as monitor_router
@@ -216,15 +219,6 @@ def _as_utc(dt: datetime | None) -> datetime | None:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
     return dt.astimezone(UTC)
-
-
-async def _resolve_account(db: AsyncSession, id_or_login: str) -> TradingAccount | None:
-    account = await db.get(TradingAccount, id_or_login)
-    if account:
-        return account
-    return (
-        await db.execute(select(TradingAccount).where(TradingAccount.mt5_login == id_or_login.strip()))
-    ).scalar_one_or_none()
 
 
 def _is_bridge_robot(r: Robot) -> bool:
@@ -955,17 +949,14 @@ async def list_accounts(
         ]
     )
     if settings.mt5_monitor_enabled and cards:
-        from app.modules.mt5_monitor.schema_v1 import connections
+        from app.modules.mt5_monitor.router import account_monitor_projections
 
-        linked = dict((await db.execute(select(connections.c.account_id, connections.c.projection)
-                      .where(connections.c.account_id.in_([card["id"] for card in cards])))).all())
+        linked = await account_monitor_projections(db, settings, [card["id"] for card in cards])
+        ledger_accounts = await effective_accounts(db) if visible() else set()
         for card in cards:
-            projection = linked.get(card["id"]) or {}
-            if card["monitoring_only"] and card["id"] in linked and visible():
+            if card["id"] in ledger_accounts:
                 card["ledger_enabled"] = True
-            if projection.get("source") == "MT5_MONITORING":
-                card.update(status_source="mt5_monitor", margin_usd=projection.get("margin_usd"),
-                            free_margin_usd=projection.get("free_margin_usd"))
+            card.update(linked.get(card["id"], {}))
     return cards
 
 
@@ -1083,6 +1074,9 @@ async def create_account(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    check_identity = settings.mt5_monitor_enabled or db.bind.dialect.name == "postgresql"
+    if check_identity:
+        await serialize_updates(db)
     profile: ExnessProfile | None = None
     if body.profile_id:
         profile = await db.get(ExnessProfile, body.profile_id)
@@ -1103,6 +1097,13 @@ async def create_account(
             )
         )
     ).scalar_one_or_none()
+    if not dup and check_identity and body.platform.strip().upper() in {"", "MT5"}:
+        names, expected_profile = await mt5_server_identity(
+            db, settings, body.mt5_server.strip(), "DEMO" if body.is_demo else "REAL",
+        )
+        if expected_profile and profile.id != expected_profile:
+            raise HTTPException(409, "MT5 server belongs to a different broker profile")
+        dup = await find_mt5_account(db, body.mt5_login.strip(), names, lock=False)
     if dup:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="MT5 login + server already registered")
 
@@ -1843,19 +1844,11 @@ async def get_account(
 
     monitor_fields = {}
     if settings.mt5_monitor_enabled:
-        from app.modules.mt5_monitor.schema_v1 import connections
+        from app.modules.mt5_monitor.router import account_monitor_projections
 
-        projection = await db.scalar(select(connections.c.projection).where(connections.c.account_id == account.id))
-        if projection and projection.get("source") == "MT5_MONITORING":
-            monitor_fields = {key: projection[key] for key in ("pending_orders", "margin_usd", "free_margin_usd")
-                              if key in projection}
-            if "margin_level" in projection:
-                monitor_fields["native_margin_level"] = projection["margin_level"]
-            if projection.get("financial_state") == "INTEGRITY_FAILURE":
-                monitor_fields["has_balance"] = False
-            monitor_fields["status_source"] = "mt5_monitor"
-            if account.api_key_prefix == "monitor-only" and visible():
-                monitor_fields["ledger_enabled"] = True
+        if visible() and account.id in await effective_accounts(db):
+            monitor_fields["ledger_enabled"] = True
+        monitor_fields.update((await account_monitor_projections(db, settings, [account.id])).get(account.id, {}))
 
     return {
         **_serialize_account(
@@ -1903,26 +1896,26 @@ async def update_account(
     request: Request,
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     account = await _resolve_account(db, id_or_login)
     if not account:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
 
-    if body.profile_id is not None:
-        profile = await db.get(ExnessProfile, body.profile_id)
-        if not profile:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Брокер не найден")
-        account.profile_id = body.profile_id
-    if body.primary_asset_id is not None:
-        account.primary_asset_id = body.primary_asset_id or None
-    if body.container_id is not None:
-        account.container_id = body.container_id or None
-    if body.name is not None:
-        account.name = body.name.strip()
-    if body.platform is not None:
-        account.platform = body.platform.strip().upper() or "MT5"
-    if body.mt5_server is not None:
-        account.mt5_server = body.mt5_server.strip()
+    identity_fields = {"profile_id", "mt5_server", "platform", "account_type", "currency", "is_demo"}
+    check_identity = bool(identity_fields & body.model_fields_set) and (
+        settings.mt5_monitor_enabled or db.bind.dialect.name == "postgresql"
+    )
+    connection = None
+    if check_identity:
+        from app.modules.mt5_monitor.schema_v1 import connections
+
+        await serialize_updates(db)
+        connection = (await db.execute(select(connections.c.server, connections.c.native_account_mode).where(
+            connections.c.account_id == account.id,
+        ).with_for_update())).mappings().one_or_none()
+        await db.refresh(account, with_for_update=True)
+
     next_account_type = (body.account_type.strip().upper() if body.account_type is not None else account.account_type)
     next_currency = (body.currency.strip().upper() if body.currency is not None else account.currency)
     if body.currency is not None and body.account_type is None:
@@ -1935,11 +1928,37 @@ async def update_account(
             next_currency = "USC"
         elif next_account_type not in _CENT_ACCOUNT_TYPES and next_currency in _CENT_CURRENCIES:
             next_currency = "USD"
-    if body.currency is not None or body.account_type is not None:
-        _validate_account_type_currency(next_account_type, next_currency)
-
     changing_currency = next_currency != account.currency
     changing_demo = body.is_demo is not None and bool(body.is_demo) != bool(account.is_demo)
+    next_server = body.mt5_server.strip() if body.mt5_server is not None else account.mt5_server
+    next_profile = body.profile_id if body.profile_id is not None else account.profile_id
+    next_platform = (body.platform.strip().upper() or "MT5") if body.platform is not None else account.platform
+    next_mode = "DEMO" if (body.is_demo if body.is_demo is not None else account.is_demo) else "REAL"
+    identity_changed = (next_server, next_profile, next_platform) != (
+        account.mt5_server, account.profile_id, account.platform,
+    ) or changing_currency or changing_demo
+    if check_identity and identity_changed:
+        if connection:
+            names, _ = await mt5_server_identity(
+                db, settings, connection["server"], connection["native_account_mode"] or next_mode,
+            )
+            if (next_server.lower() not in names or next_profile != account.profile_id
+                    or next_platform != account.platform or changing_currency or changing_demo):
+                raise HTTPException(409, "Cannot change a bound MT5 account's identity")
+        elif next_platform == "MT5":
+            names, expected_profile = await mt5_server_identity(db, settings, next_server, next_mode)
+            if expected_profile and next_profile != expected_profile:
+                raise HTTPException(409, "MT5 server belongs to a different broker profile")
+        else:
+            names = {next_server.lower()}
+        match = await find_mt5_account(db, account.mt5_login, names, lock=False)
+        if match and match.id != account.id:
+            raise HTTPException(409, "MT5 login + server already registered")
+        if connection:
+            # Keep the server spelling used by existing Ledger identity and evidence.
+            next_server = account.mt5_server
+    if body.currency is not None or body.account_type is not None:
+        _validate_account_type_currency(next_account_type, next_currency)
     if (changing_currency or changing_demo) and not body.force_reclassify:
         has_deals = (
             await db.execute(select(func.count(Deal.id)).where(Deal.account_id == account.id))
@@ -1953,6 +1972,18 @@ async def update_account(
                 ),
             )
 
+    if body.profile_id is not None:
+        if not await db.get(ExnessProfile, body.profile_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Брокер не найден")
+        account.profile_id = body.profile_id
+    if body.primary_asset_id is not None:
+        account.primary_asset_id = body.primary_asset_id or None
+    if body.container_id is not None:
+        account.container_id = body.container_id or None
+    if body.name is not None:
+        account.name = body.name.strip()
+    account.platform = next_platform
+    account.mt5_server = next_server
     if body.account_type is not None or next_account_type != account.account_type:
         account.account_type = next_account_type
     if body.currency is not None or next_currency != account.currency:
@@ -2087,6 +2118,21 @@ async def rotate_account_key(
     account = await _resolve_account(db, id_or_login)
     if not account:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
+
+    if settings.mt5_monitor_enabled and account.api_key_prefix == "monitor-only":
+        from app.modules.mt5_monitor.schema_v1 import connections
+
+        connection = (await db.execute(select(
+            connections.c.id, connections.c.source_override,
+        ).where(connections.c.account_id == account.id).with_for_update())).one_or_none()
+        await db.refresh(account, with_for_update=True)
+        if connection is None or not account.is_active or account.is_archived:
+            raise HTTPException(409, "A canonical active monitoring account is required")
+        if account.api_key_prefix == "monitor-only":
+            await db.execute(update(connections).where(connections.c.id == connection.id).values(
+                native_ledger_enrolled=True, source_override=connection.source_override or "MT5_MONITORING",
+                pending_source="TRADING_BRIDGE",
+            ))
 
     plaintext_key, prefix, digest = generate_account_api_key()
     account.api_key_prefix = prefix

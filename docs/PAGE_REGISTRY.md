@@ -98,6 +98,8 @@ Accounts & Brokers includes one MT5 read-only form in Add Account. Select Exness
 
 Accounts & Brokers exposes Monitoring Only lifecycle and history coverage in the existing inspector. Account Details uses the same account ID for ledger status and orders.
 
+Add Account takes Broker, Server, Login and Investor Password. The server selector groups admitted entries by DEMO and REAL. Registration revalidates the selected catalog entry on the Backend. Journal, Treasury and Analytics refresh their existing account filters on account changes or session recovery. [Canonical account integration](MT5_NATIVE_ACCOUNT_UNIFIED_PRODUCTION_INTEGRATION.md)
+
 Asset Terminal refreshes historical chart markers on committed account history. Analytics Overview and Execution Quality refresh their existing data sources when committed history changes or the account socket reconnects.
 
 Asset Terminal draws current pending order levels in portfolio mode when Positions and Orders is enabled. The order overlay respects account selection and requires a current canonical Monitoring Only projection with a healthy account stream.
@@ -112,4 +114,4 @@ Accounts & Brokers uses the Terminal directory view for both assignment owners. 
 
 ### Accounts & Brokers Native admission
 
-The Native Inspector supports a completed UTC date range, direct MT5 HTML reconciliation and full financial admission with the one-time MT5 script export. The screen distinguishes a connected broker session, investor permissions, protected observation, history progress, approved financial LIVE data, staleness and integrity failure. [Operator acceptance](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md#единая-приёмка-в-terminal)
+The Native Inspector accepts 1–31 completed UTC days for diagnostic export, with Yesterday, Last 7 days, Last 30 days and custom ranges. Independent admission uses MT5 HTML reconciliation and the one-time MT5 script export. The Inspector displays the separate Trusted DEMO admission when a pilot profile applies. It distinguishes delivered history, an earlier gap awaiting retry and unverified archive depth. [Operator acceptance](MT5_NATIVE_ACCOUNT_UNIFIED_PRODUCTION_INTEGRATION.md)

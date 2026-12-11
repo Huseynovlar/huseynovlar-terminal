@@ -183,6 +183,14 @@ class Settings(BaseSettings):
     mt5_monitor_native_real_enabled: bool = Field(default=False, alias="MT5_MONITOR_NATIVE_REAL_ENABLED")
     mt5_monitor_native_financial_enabled: bool = Field(default=False, alias="MT5_MONITOR_NATIVE_FINANCIAL_ENABLED")
     mt5_monitor_native_wss_key: str = Field(default="", alias="MT5_MONITOR_NATIVE_WSS_PUBLIC_KEY")
+    mt5_monitor_trusted_demo_enabled: bool = Field(default=False, alias="MT5_MONITOR_TRUSTED_DEMO_ENABLED")
+    mt5_monitor_trusted_demo_key: str = Field(default="", alias="MT5_MONITOR_TRUSTED_DEMO_PUBLIC_KEY")
+    mt5_monitor_trusted_real_enabled: bool = Field(default=False, alias="MT5_MONITOR_TRUSTED_REAL_ENABLED")
+    mt5_monitor_trusted_real_key: str = Field(default="", alias="MT5_MONITOR_TRUSTED_REAL_PUBLIC_KEY")
+    mt5_monitor_trusted_real_profile: dict = Field(default_factory=dict, alias="MT5_MONITOR_TRUSTED_REAL_PROFILE")
+    mt5_monitor_trusted_demo_profiles: dict[str, dict] = Field(
+        default_factory=dict, alias="MT5_MONITOR_TRUSTED_DEMO_PROFILES"
+    )
     mt5_monitor_directory_tls_names: list[str] = Field(
         default_factory=list, alias="MT5_MONITOR_DIRECTORY_TLS_NAMES"
     )

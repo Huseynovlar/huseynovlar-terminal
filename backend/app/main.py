@@ -116,6 +116,7 @@ async def _lifespan(_app: FastAPI):
     settings.validate_production_secrets()
     ext_sync_stop = asyncio.Event()
     ext_sync_task: asyncio.Task[None] | None = None
+    pilot_task: asyncio.Task[None] | None = None
     if settings.environment != "test":
         engine = build_engine(settings.database_url)
         try:
@@ -137,6 +138,10 @@ async def _lifespan(_app: FastAPI):
         await equity_ws_bridge.start(settings)
         await mt5_watchdog.start(settings)
         ext_sync_task = asyncio.create_task(run_hourly_external_sync_loop(ext_sync_stop))
+        if settings.mt5_monitor_enabled:
+            from app.modules.mt5_monitor.ingress import watch_trusted_real
+
+            pilot_task = asyncio.create_task(watch_trusted_real(settings))
     try:
         yield
     finally:
@@ -145,6 +150,10 @@ async def _lifespan(_app: FastAPI):
         from app.modules.intelligence.free_news_feeds import stop_news_live_streams
 
         ext_sync_stop.set()
+        if pilot_task is not None:
+            pilot_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await pilot_task
         if ext_sync_task is not None:
             ext_sync_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

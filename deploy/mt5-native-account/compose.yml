@@ -55,6 +55,18 @@ services:
         bind:
           create_host_path: false
       - type: bind
+        source: ${NATIVE_MT5_TRUSTED_DEMO_SIGNER_FILE:-/dev/null}
+        target: /run/secrets/monitor_trusted_demo_signer
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${NATIVE_MT5_TRUSTED_REAL_SIGNER_FILE:-/dev/null}
+        target: /run/secrets/monitor_trusted_real_signer
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
         source: ${NATIVE_MT5_BACKEND_CA_FILE:-/dev/null}
         target: /run/native/backend-ca.pem
         read_only: true

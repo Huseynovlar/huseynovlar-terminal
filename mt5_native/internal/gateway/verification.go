@@ -41,11 +41,12 @@ type verifier struct {
 
 type signedEvidence struct {
 	claims
-	Company   string `json:"company"`
-	Challenge string `json:"challenge"`
-	Digest    string `json:"capture_digest"`
-	Investor  bool   `json:"investor_verified"`
-	TrustID   string `json:"trust_id,omitempty"`
+	Company     string `json:"company"`
+	Challenge   string `json:"challenge"`
+	Digest      string `json:"capture_digest"`
+	Investor    bool   `json:"investor_verified"`
+	TrustID     string `json:"trust_id,omitempty"`
+	CanonicalID string `json:"canonical_account_id,omitempty"`
 }
 
 func (v *verifier) permit(ctx context.Context, installation string, input evidenceRequest) (string, error) {
@@ -84,7 +85,7 @@ func (v *verifier) permit(ctx context.Context, installation string, input eviden
 	if err != nil || json.Unmarshal(raw, &grant) != nil ||
 		grant.Issuer != installation || grant.Audience != "mt5-monitor-worker" ||
 		grant.GatewayOwner != "NATIVE" || grant.AccountMode != input.AccountMode ||
-		grant.TrustID != input.TrustID ||
+		grant.TrustID != input.TrustID || grant.CanonicalID != input.CanonicalID ||
 		!uuidPattern.MatchString(input.CredentialClaim) || grant.CredentialClaim != input.CredentialClaim ||
 		grant.Scope != input.Scope || !grant.Investor || grant.Challenge != input.Binding ||
 		grant.Connection != input.Connection || grant.Login != input.Login || grant.Server != input.Server ||

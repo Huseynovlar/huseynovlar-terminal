@@ -186,8 +186,13 @@ async def public_catalog(db, settings):
 
 def static_policy(settings, server, mode):
     if mode is not None and native_server_modes(settings).get(server) == mode:
-        return {"company": settings.mt5_monitor_companies[server], "endpoints": None, "profile_id": None}
+        return {"company": settings.mt5_monitor_companies[server], "endpoints": None, "profile_id": None,
+                "aliases": [alias for alias, target in settings.mt5_monitor_server_aliases.items() if target == server]}
     return None
+
+
+def server_names(server, aliases):
+    return {server.lower(), *(alias.lower() for alias in aliases)}
 
 
 async def assignment_policies(db, settings):
@@ -252,6 +257,18 @@ async def fence_connections(db, server, mode):
 
 
 async def revoke_server_admissions(db, server, mode):
+    from app.modules.mt5_monitor.ingress import invalidate_wss_admission
+    from app.modules.mt5_monitor.wss_admission import TRUSTED_REAL
+
+    pilots = (await db.execute(select(connections).join(
+        native_wss_admissions, connections.c.id == native_wss_admissions.c.connection_id,
+    ).where(
+        connections.c.server == server, connections.c.native_account_mode == mode,
+        native_wss_admissions.c.profile["method"].as_string() == TRUSTED_REAL,
+        native_wss_admissions.c.revoked_reason.is_(None),
+    ).with_for_update(of=connections))).mappings().all()
+    for row in pilots:
+        await invalidate_wss_admission(db, row, "SERVER_POLICY_CHANGED")
     await db.execute(update(native_wss_admissions).where(
         native_wss_admissions.c.connection_id.in_(select(connections.c.id).where(
             connections.c.server == server, connections.c.native_account_mode == mode,

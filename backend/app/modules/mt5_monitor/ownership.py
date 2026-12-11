@@ -8,6 +8,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 NATIVE_KEY_ID = "native-account-gateway"
 WSS_KEY_ID = "native-account-wss"
+TRUSTED_DEMO_KEY_ID = "native-account-trusted-demo"
+TRUSTED_REAL_KEY_ID = "native-account-trusted-real"
 
 
 @lru_cache(maxsize=8)
@@ -50,8 +52,38 @@ def wss_key(settings):
     )
 
 
+def trusted_demo_key(settings):
+    if not settings.mt5_monitor_trusted_demo_enabled or not settings.mt5_monitor_trusted_demo_key:
+        return None
+    if native_key(settings) is None:
+        return None
+    return _native_key(
+        settings.mt5_monitor_trusted_demo_key,
+        settings.mt5_monitor_native_assignment_key,
+        settings.mt5_monitor_assignment_key,
+        settings.mt5_monitor_verifier_key,
+        settings.mt5_monitor_native_wss_key,
+    )
+
+
 def allows_real_observation(settings):
-    return settings.mt5_monitor_native_real_enabled or wss_key(settings) is not None
+    return (settings.mt5_monitor_native_real_enabled or wss_key(settings) is not None
+            or trusted_real_key(settings) is not None)
+
+
+def trusted_real_key(settings):
+    if not settings.mt5_monitor_trusted_real_enabled or not settings.mt5_monitor_trusted_real_key:
+        return None
+    if native_key(settings) is None:
+        return None
+    return _native_key(
+        settings.mt5_monitor_trusted_real_key,
+        settings.mt5_monitor_native_assignment_key,
+        settings.mt5_monitor_assignment_key,
+        settings.mt5_monitor_verifier_key,
+        settings.mt5_monitor_native_wss_key,
+        settings.mt5_monitor_trusted_demo_key,
+    )
 
 
 def native_server_modes(settings):
