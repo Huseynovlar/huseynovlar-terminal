@@ -686,8 +686,8 @@ if [ "$R4_APPLICATION" = true ]; then
     export PGCONNECT_TIMEOUT=5 PGOPTIONS="-c statement_timeout=5000" PGPASSWORD="$POSTGRES_PASSWORD"
     exec psql -XAtw --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --command "SELECT version_num FROM alembic_version"
   ')"
-  if [ "$schema" != 0018_monitor_native_reports ]; then
-    echo "ERROR: Apply and verify Alembic revision 0018_monitor_native_reports before applying R4." >&2
+  if [ "$schema" != 0019_monitor_native_wss ]; then
+    echo "ERROR: Apply and verify Alembic revision 0019_monitor_native_wss before applying this R4 application release." >&2
     exit 1
   fi
 fi

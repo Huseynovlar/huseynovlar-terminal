@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
@@ -30,6 +30,7 @@ import { buildAnalyticsWidgetContextMenu, buildAssetContextMenu } from "@/compon
 import { EChartBox } from "@/components/pro/EChartBox";
 import { notify } from "@/components/ui/toast";
 import { apiRequest } from "@/framework/api-client";
+import { historyChanged, useLiveEvents } from "@/framework/use-live-socket";
 import { formatUsd } from "@/lib/format-currency";
 
 type QuantTab =
@@ -162,8 +163,42 @@ function ProQuantHubPage() {
     void navigate({ to: "/seasonality", search: { ...search, tab: next }, replace: true });
   };
 
+  const liveRisk = useRef<{ timer?: number; request?: AbortController }>({});
+  const loadRisk = useCallback(async (signal: AbortSignal) => {
+    const [budget, playbook, multiEa, portRisk] = await Promise.allSettled([
+      apiRequest<Record<string, any>>("/pro-analytics/risk-budget?env=live", { signal }),
+      apiRequest<Record<string, any>>("/pro-analytics/playbook?env=live", { signal }),
+      apiRequest<Record<string, any>>("/pro-analytics/multi-ea-drawdown?env=live", { signal }),
+      apiRequest<Record<string, any>>("/pro-analytics/port-risk?env=live", { signal }),
+    ]);
+    if (!signal.aborted) {
+      setRiskBundle((previous) => ({
+        budget: budget.status === "fulfilled" ? budget.value : previous?.budget ?? null,
+        playbook: playbook.status === "fulfilled" ? playbook.value : previous?.playbook ?? null,
+        multiEa: multiEa.status === "fulfilled" ? multiEa.value : previous?.multiEa ?? null,
+        portRisk: portRisk.status === "fulfilled" ? portRisk.value : previous?.portRisk ?? null,
+      }));
+    }
+  }, []);
+  useLiveEvents(["account_update", "entity.changed", "ledger.updated", "welcome"], (event) => {
+    if (tab !== "risk" || (event.type === "entity.changed" && !historyChanged(event))) return;
+    if (event.type === "account_update" && event.data?.is_demo === true) return;
+    const refresh = liveRisk.current;
+    if (refresh.timer !== undefined || refresh.request) return;
+    refresh.timer = window.setTimeout(() => {
+      refresh.timer = undefined;
+      const request = new AbortController();
+      refresh.request = request;
+      void loadRisk(request.signal).finally(() => {
+        if (refresh.request === request) refresh.request = undefined;
+      });
+    }, 3500);
+  });
+
   useEffect(() => {
     let cancelled = false;
+    const riskRequest = new AbortController();
+    const refresh = liveRisk.current;
     setLoading(true);
 
     const run = async () => {
@@ -216,20 +251,7 @@ function ProQuantHubPage() {
           const res = await apiRequest<Record<string, any>>(`/pro-analytics/screener?${qs.toString()}`);
           if (!cancelled) setTabData((prev) => ({ ...prev, screener: res }));
         } else if (tab === "risk") {
-          const [budgetR, playbookR, multiEaR, portRiskR] = await Promise.allSettled([
-            apiRequest<Record<string, any>>("/pro-analytics/risk-budget?env=live"),
-            apiRequest<Record<string, any>>("/pro-analytics/playbook?env=live"),
-            apiRequest<Record<string, any>>("/pro-analytics/multi-ea-drawdown?env=live"),
-            apiRequest<Record<string, any>>("/pro-analytics/port-risk?env=live"),
-          ]);
-          if (!cancelled) {
-            setRiskBundle({
-              budget: budgetR.status === "fulfilled" ? budgetR.value : null,
-              playbook: playbookR.status === "fulfilled" ? playbookR.value : null,
-              multiEa: multiEaR.status === "fulfilled" ? multiEaR.value : null,
-              portRisk: portRiskR.status === "fulfilled" ? portRiskR.value : null,
-            });
-          }
+          await loadRisk(riskRequest.signal);
         }
       } catch {
         // handled gracefully
@@ -240,8 +262,13 @@ function ProQuantHubPage() {
     void run();
     return () => {
       cancelled = true;
+      riskRequest.abort();
+      window.clearTimeout(refresh.timer);
+      refresh.timer = undefined;
+      refresh.request?.abort();
+      refresh.request = undefined;
     };
-  }, [tab, appliedSymbol, appliedComp, appliedFormula, fxcTf, rrgUniverse, gexAsset, appliedRsiMin, scrAboveEma, scrSqueeze]);
+  }, [loadRisk, tab, appliedSymbol, appliedComp, appliedFormula, fxcTf, rrgUniverse, gexAsset, appliedRsiMin, scrAboveEma, scrSqueeze]);
 
   const d = tabData[tab] ?? null;
 

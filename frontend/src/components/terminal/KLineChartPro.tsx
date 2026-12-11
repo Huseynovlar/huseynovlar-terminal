@@ -49,7 +49,7 @@ import { formatHotkeyLabel } from "@/framework/hotkeys";
 import { canonicalMarketSymbol, marketWsHub } from "@/framework/open-market-ws";
 import { soundEngine } from "@/framework/sound-engine";
 import { TerminalDropdown } from "@/framework/templates";
-import { useLiveEvents } from "@/framework/use-live-socket";
+import { historyChanged, useLiveEvents } from "@/framework/use-live-socket";
 import { observeResizeRaf } from "@/lib/motion";
 import {
   formatProviderLabel,
@@ -439,7 +439,7 @@ export interface FocusedTradeTarget {
   net_pnl_usd: number;
   currency?: string;
   volume_lots?: number;
-  magic_number?: number;
+  magic_number?: number | null;
   robot_name?: string;
 }
 
@@ -730,11 +730,13 @@ export function KLineChartPro({
     };
   }, [accountId, magicNumber, mode, symbol]);
 
-  useLiveEvents(["positions_update", "position_tick", "snapshot", "trade_event", "ledger.updated"], useCallback((evt) => {
+  useLiveEvents(["positions_update", "position_tick", "snapshot", "trade_event", "ledger.updated", "entity.changed"], useCallback((evt) => {
     if (mode !== "portfolio") return;
     const d = evt.data ?? {};
-    if (evt.type === "trade_event" || evt.type === "ledger.updated") {
-      const changedAccount = typeof d.account_id === "string" ? d.account_id : "";
+    if (evt.type === "entity.changed" && !historyChanged(evt, accountId)) return;
+    if (evt.type === "trade_event" || evt.type === "ledger.updated" || evt.type === "entity.changed") {
+      const rawAccount = evt.payload?.account_id ?? (d.payload as { account_id?: unknown } | undefined)?.account_id ?? d.account_id;
+      const changedAccount = typeof rawAccount === "string" ? rawAccount : "";
       const scopedAccount = accountId && accountId !== "ALL" ? accountId : undefined;
       if (changedAccount && scopedAccount && changedAccount !== scopedAccount) return;
       if (evt.type === "trade_event" &&

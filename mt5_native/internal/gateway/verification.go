@@ -12,9 +12,8 @@ import (
 
 var errVerification = errors.New("independent native investor verification unavailable")
 
-// The live source must supply data reconciled for the authenticated WSS
-// session. mtapi.Client cannot implement this contract until the native
-// protocol provides the missing identity and account totals.
+// The financial source supplies reconciled data for one authenticated WSS
+// session and its binding.
 type financialSession interface {
 	session
 	Binding() string
@@ -33,8 +32,8 @@ type evidenceRequest struct {
 	WindowUntil     int64
 }
 
-// The signer lives outside the gateway and checks the broker session
-// independently. Only the verifier public key is available to this code.
+// The verifier binds a financial permit to the exact capture. Its signer is
+// either the independent verifier or the separately scoped WSS admission key.
 type verifier struct {
 	key     ed25519.PublicKey
 	request func(context.Context, evidenceRequest) (string, error)
@@ -46,6 +45,7 @@ type signedEvidence struct {
 	Challenge string `json:"challenge"`
 	Digest    string `json:"capture_digest"`
 	Investor  bool   `json:"investor_verified"`
+	TrustID   string `json:"trust_id,omitempty"`
 }
 
 func (v *verifier) permit(ctx context.Context, installation string, input evidenceRequest) (string, error) {
@@ -84,6 +84,7 @@ func (v *verifier) permit(ctx context.Context, installation string, input eviden
 	if err != nil || json.Unmarshal(raw, &grant) != nil ||
 		grant.Issuer != installation || grant.Audience != "mt5-monitor-worker" ||
 		grant.GatewayOwner != "NATIVE" || grant.AccountMode != input.AccountMode ||
+		grant.TrustID != input.TrustID ||
 		!uuidPattern.MatchString(input.CredentialClaim) || grant.CredentialClaim != input.CredentialClaim ||
 		grant.Scope != input.Scope || !grant.Investor || grant.Challenge != input.Binding ||
 		grant.Connection != input.Connection || grant.Login != input.Login || grant.Server != input.Server ||

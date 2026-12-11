@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toast";
+import { MISSING_VALUE } from "@/design-system";
 import { apiDownload, apiRequest } from "@/framework/api-client";
 import { useI18n } from "@/framework/i18n";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
@@ -25,12 +26,18 @@ export const Route = createFileRoute("/(main)/dashboard/accounts/$accountId/")({
 
 interface PendingOrder {
   ticket: number;
+  ticket_key?: string;
   symbol: string;
   volume_current: number;
   price_open: number;
+  sl?: number | null;
+  tp?: number | null;
 }
 
-type AccountDetail = TradingAccountItem & { pending_orders?: PendingOrder[] };
+type AccountDetail = TradingAccountItem & {
+  pending_orders?: PendingOrder[];
+  native_margin_level?: number | null;
+};
 
 function AccountDetailPage() {
   const { accountId } = Route.useParams();
@@ -67,13 +74,25 @@ function AccountDetailPage() {
       return;
     }
     const data = event.data;
-    if (!data || data.terminal_connected === false) return;
+    if (!data) return;
     setAccount(previous => {
       if (!previous || previous.id !== data.account_id) return previous;
+      if (data.terminal_connected === false) {
+        return data.financial_state === "INTEGRITY_FAILURE" && data.source === "MT5_MONITORING"
+          ? { ...previous, terminal_connected: false, has_balance: false, pending_orders: undefined }
+          : previous;
+      }
       return {
         ...previous,
-        pending_orders: Array.isArray(data.pending_orders) ? data.pending_orders : undefined,
+        terminal_connected: data.terminal_connected === true ? true : previous.terminal_connected,
+        pending_orders: Array.isArray(data.pending_orders) ? data.pending_orders : previous.pending_orders,
+        native_margin_level: data.source === "MT5_MONITORING"
+          && (typeof data.margin_level === "number" || data.margin_level === null)
+          ? data.margin_level
+          : previous.native_margin_level,
         last_margin_level: typeof data.margin_level === "number" ? data.margin_level : previous.last_margin_level,
+        margin_usd: typeof data.margin_usd === "number" ? data.margin_usd : previous.margin_usd,
+        free_margin_usd: typeof data.free_margin_usd === "number" ? data.free_margin_usd : previous.free_margin_usd,
         has_balance: previous.has_balance || typeof data.balance_usd === "number",
         last_balance_usd: typeof data.balance_usd === "number" ? data.balance_usd : previous.last_balance_usd,
         last_equity_usd: typeof data.equity_usd === "number" ? data.equity_usd : previous.last_equity_usd,
@@ -199,7 +218,13 @@ function AccountDetailPage() {
         <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Balance</div><div className="mt-1 font-mono text-lg font-bold">{account.has_balance ? formatUsd(account.last_balance_usd, privacyMode) : "—"}</div></CardContent></Card>
         <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Equity</div><div className="mt-1 font-mono text-lg font-bold">{account.has_balance ? formatUsd(account.last_equity_usd, privacyMode) : "—"}</div></CardContent></Card>
         <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Floating PnL</div><div className={`mt-1 font-mono text-lg font-bold ${account.last_floating_pnl_usd >= 0 ? "text-emerald-500" : "text-rose-500"}`}>{account.has_balance ? formatSignedUsd(account.last_floating_pnl_usd, privacyMode) : "—"}</div></CardContent></Card>
-        <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Margin Level</div><div className="mt-1 font-mono text-lg font-bold">{account.has_balance ? `${account.last_margin_level.toFixed(1)}%` : "—"}</div></CardContent></Card>
+        <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Margin Level</div><div className="mt-1 font-mono text-lg font-bold">{account.has_balance && account.native_margin_level !== null ? `${(account.native_margin_level ?? account.last_margin_level).toFixed(1)}%` : MISSING_VALUE}</div></CardContent></Card>
+        {account.native_margin_level !== undefined && (
+          <>
+            <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Margin</div><div className="mt-1 font-mono text-lg font-bold">{account.has_balance ? formatUsd(account.margin_usd, privacyMode) : MISSING_VALUE}</div></CardContent></Card>
+            <Card><CardContent className="p-3"><div className="text-[11px] text-muted-foreground">Free Margin</div><div className="mt-1 font-mono text-lg font-bold">{account.has_balance ? formatUsd(account.free_margin_usd, privacyMode) : MISSING_VALUE}</div></CardContent></Card>
+          </>
+        )}
       </div>
 
       {account.pending_orders && (
@@ -208,10 +233,12 @@ function AccountDetailPage() {
           <CardContent>
             {account.pending_orders.length ? (
               <table className="w-full text-left text-sm">
-                <thead><tr><th>Тикет</th><th>Инструмент</th><th>Объём</th><th>Цена</th></tr></thead>
+                <thead><tr><th>Тикет</th><th>Инструмент</th><th>Объём</th><th>Цена</th><th>SL</th><th>TP</th></tr></thead>
                 <tbody>{account.pending_orders.map(order => (
-                  <tr key={order.ticket}><td>{order.ticket}</td><td>{order.symbol}</td>
-                    <td>{privacyMode ? "•••" : order.volume_current}</td><td>{order.price_open}</td></tr>
+                  <tr key={order.ticket_key ?? order.ticket}><td>{order.ticket_key ?? order.ticket}</td><td>{order.symbol}</td>
+                    <td>{privacyMode ? "•••" : order.volume_current}</td><td>{order.price_open}</td>
+                    <td>{order.sl || MISSING_VALUE}</td><td>{order.tp || MISSING_VALUE}</td>
+                  </tr>
                 ))}</tbody>
               </table>
             ) : <p>Открытых ордеров нет</p>}

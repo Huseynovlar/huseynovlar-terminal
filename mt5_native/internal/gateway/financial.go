@@ -95,6 +95,7 @@ func textField(value string, minLength, maxLength int) bool {
 
 type accountTotals struct {
 	Equity, Margin, FreeMargin, FloatingPnL, MarginLevel *float64
+	wssOnly                                              bool
 	calculated                                           *calculatedTotals
 }
 
@@ -134,14 +135,14 @@ func livePayload(capture Capture, totals accountTotals, mode string) (object, er
 	positions := make([]object, 0, len(capture.Positions))
 	seen := make(map[int64]bool, len(capture.Positions))
 	for _, p := range capture.Positions {
-		if p.Ticket <= 0 || seen[p.Ticket] || p.Magic == nil || !textField(p.Symbol, 1, 32) ||
+		if p.Ticket <= 0 || seen[p.Ticket] || p.Magic == nil && !totals.wssOnly || !textField(p.Symbol, 1, 32) ||
 			!textField(p.Comment, 0, 255) || p.Type < 0 || p.Type > 1 || p.Volume <= 0 ||
 			p.Price <= 0 || p.PriceCurrent < 0 || p.SL < 0 || p.TP < 0 || p.Time.Unix() <= 0 ||
 			p.Time.After(capture.ObservedAt.Add(5*time.Minute)) {
 			return nil, errFinancial
 		}
 		seen[p.Ticket] = true
-		row := object{"ticket": p.Ticket, "magic": *p.Magic, "type": p.Type, "symbol": p.Symbol,
+		row := object{"ticket": p.Ticket, "magic": p.Magic, "type": p.Type, "symbol": p.Symbol,
 			"time": p.Time.Unix(), "comment": p.Comment}
 		if err := fields(row, 12, map[string]float64{
 			"volume": p.Volume, "price_open": p.Price, "price_current": p.PriceCurrent,
@@ -169,6 +170,14 @@ func livePayload(capture Capture, totals accountTotals, mode string) (object, er
 		if err := fields(row, 12, map[string]float64{"price_open": o.Price, "volume_current": o.VolumeCurrent}); err != nil {
 			return nil, err
 		}
+		if totals.wssOnly {
+			if o.SL == nil || o.TP == nil || *o.SL < 0 || *o.TP < 0 {
+				return nil, errFinancial
+			}
+			if err := fields(row, 12, map[string]float64{"sl": *o.SL, "tp": *o.TP}); err != nil {
+				return nil, err
+			}
+		}
 		orders = append(orders, row)
 	}
 	payload["positions"], payload["orders"] = positions, orders
@@ -178,6 +187,10 @@ func livePayload(capture Capture, totals accountTotals, mode string) (object, er
 // A full window is the attester's statement about completeness. A successful
 // WebTerminal response by itself does not prove complete deal or order history.
 func historyPayloads(page HistoryPage, observed time.Time) ([][]byte, object, error) {
+	return buildHistoryPayloads(page, observed, false)
+}
+
+func buildHistoryPayloads(page HistoryPage, observed time.Time, wssOnly bool) ([][]byte, object, error) {
 	from, until := page.From.Unix(), page.Until.Unix()
 	if len(page.Deals) > 16000 || len(page.Orders) > 16000 {
 		return nil, nil, errHistoryCapacity
@@ -190,7 +203,7 @@ func historyPayloads(page HistoryPage, observed time.Time) ([][]byte, object, er
 	deals := make([]object, 0, len(page.Deals))
 	seen := make(map[int64]bool, len(page.Deals))
 	for _, d := range page.Deals {
-		if seen[d.Ticket] || d.Ticket <= 0 || d.Order < 0 || d.Position < 0 || d.Magic == nil ||
+		if seen[d.Ticket] || d.Ticket <= 0 || d.Order < 0 || d.Position < 0 || d.Magic == nil && !wssOnly ||
 			d.Type < 0 || d.Entry < 0 || d.Reason < 0 || !textField(d.Symbol, 0, 64) || !textField(d.Comment, 0, 255) ||
 			d.Volume < 0 || d.Price < 0 || !inWindow(d.Time, page) ||
 			(d.Type <= 1 && (d.Entry > 3 || d.Symbol == "" || d.Volume <= 0 || d.Price <= 0)) {
@@ -204,7 +217,7 @@ func historyPayloads(page HistoryPage, observed time.Time) ([][]byte, object, er
 			return nil, nil, err
 		}
 		row := object{"mt5_deal_ticket": d.Ticket, "order_ticket": d.Order, "position_id": d.Position,
-			"magic_number": *d.Magic, "symbol": d.Symbol, "comment": d.Comment, "reason": d.Reason,
+			"magic_number": d.Magic, "symbol": d.Symbol, "comment": d.Comment, "reason": d.Reason,
 			"deal_type": d.Type, "entry_type": d.Entry, "time_msc": d.Time.UnixMilli(), "ledger_components": components}
 		if err := fields(row, 12, map[string]float64{"volume": d.Volume, "price": d.Price}); err != nil {
 			return nil, nil, err

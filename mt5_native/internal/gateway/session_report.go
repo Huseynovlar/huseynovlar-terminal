@@ -31,6 +31,7 @@ type sessionObservation struct {
 	AccountRTTMS       int64                       `json:"account_rtt_ms"`
 	Positions          *int                        `json:"positions"`
 	Orders             *int                        `json:"orders"`
+	FinancialIssue     valuationIssue              `json:"financial_issue,omitempty"`
 	Commands           [][6]uint64                 `json:"commands"`
 }
 
@@ -50,6 +51,7 @@ type historyStatistics struct {
 
 func (w *Supervisor) recordSessionObservation(
 	client session, capture Capture, consistent, marker bool, accountRTT time.Duration, positionsAvailable bool,
+	issue valuationIssue,
 ) {
 	observation := sessionObservation{
 		ObservedAtMS: capture.ObservedAt.UnixMilli(), ServerBuild: capture.ServerBuild,
@@ -60,11 +62,14 @@ func (w *Supervisor) recordSessionObservation(
 		LoginTailClass: capture.LoginReply.TrailingU64,
 		AccountRTTMS:   accountRTT.Milliseconds(), Commands: make([][6]uint64, 0),
 		ExtensionShape: capture.Observation.ExtensionShape, Startup: make([]mtapi.FrameObservation, 0),
+		FinancialIssue: issue,
 	}
 	if observation.LoginTailClass == "" {
 		observation.LoginTailClass = "unavailable"
 	}
-	if capture.Access.Kind == mtapi.AccountKindDemo {
+	if consistent && capture.Access.Kind == mtapi.AccountKindReal {
+		observation.BrokerMode = "REAL"
+	} else if consistent && capture.Access.Kind == mtapi.AccountKindDemo {
 		observation.BrokerMode = "DEMO"
 	}
 	if positionsAvailable {
@@ -156,7 +161,9 @@ func (w *Supervisor) publishSessionReport(ctx context.Context, target assignment
 	}
 	state := w.Status()
 	verification := "INDEPENDENT_SOURCE_UNCONFIGURED"
-	if w.source != nil {
+	if len(w.cfg.wssKey) > 0 {
+		verification = "WSS_SESSION_TRUST"
+	} else if w.source != nil {
 		verification = "INDEPENDENT_SOURCE_CONFIGURED"
 	}
 	payload, err := json.Marshal(struct {

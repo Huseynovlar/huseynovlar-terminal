@@ -24,7 +24,7 @@ import { PageTabs, SegmentedControl } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
-import { useLiveEvents } from "@/framework/use-live-socket";
+import { historyChanged, useLiveEvents } from "@/framework/use-live-socket";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { formatSignedUsd, formatUsd } from "@/lib/format-currency";
 
@@ -191,8 +191,9 @@ function TreasuryListPage() {
     };
   }, []);
   useLiveEvents(
-    ["treasury_update", "trade_event", "ledger.updated", "welcome"],
-    useCallback(() => {
+    ["treasury_update", "trade_event", "ledger.updated", "welcome", "entity.changed"],
+    useCallback((event) => {
+      if (event.type === "entity.changed" && !historyChanged(event)) return;
       if (liveRefreshTimerRef.current !== null) return;
       liveRefreshTimerRef.current = window.setTimeout(() => {
         liveRefreshTimerRef.current = null;

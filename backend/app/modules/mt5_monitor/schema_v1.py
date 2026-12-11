@@ -89,6 +89,27 @@ native_reports = Table(
     Column("observed_at_ms", BigInteger, nullable=False),
     Column("summary", JSON, nullable=False),
 )
+native_wss_admissions = Table(
+    "mt5_monitor_wss_admissions",
+    metadata,
+    Column("connection_id", String(36), ForeignKey(connections.c.id, ondelete="CASCADE"), primary_key=True),
+    Column("admission_id", String(36), nullable=False, unique=True),
+    Column("profile", JSON, nullable=False),
+    Column("revoked_reason", String(48)),
+)
+native_wss_observations = Table(
+    "mt5_monitor_wss_observations",
+    metadata,
+    Column("connection_id", String(36), ForeignKey(connections.c.id, ondelete="CASCADE"), primary_key=True),
+    Column("epoch", BigInteger, nullable=False),
+    Column("credential_claim", String(36), nullable=False),
+    Column("lease_owner", String(36), nullable=False),
+    Column("observed_at_ms", BigInteger, nullable=False),
+    Column("build", Integer, nullable=False),
+    Column("currency_digits", Integer, nullable=False),
+    Column("binding", String(64), nullable=False),
+    Column("snapshot", JSON, nullable=False),
+)
 directory_candidates = Table(
     "mt5_monitor_directory_candidates",
     metadata,

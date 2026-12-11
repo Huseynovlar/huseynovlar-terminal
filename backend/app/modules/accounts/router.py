@@ -1262,7 +1262,9 @@ async def list_robots(
             )
         ).all()
         for p_acc, p_magic, p_cnt, p_vol, p_flt in pos_rows:
-            pos_stats_by_key[(str(p_acc), int(p_magic or 0))] = (
+            if p_magic is None:
+                continue
+            pos_stats_by_key[(str(p_acc), int(p_magic))] = (
                 int(p_cnt or 0),
                 round(float(p_vol or 0.0), 2),
                 round(float(p_flt or 0.0), 2),
@@ -1279,7 +1281,9 @@ async def list_robots(
         ))).all()
         await attach_statement_quotes(db, postings, accounts)
         for deal in postings:
-            key = (deal.account_id, int(deal.magic_number or 0))
+            if deal.magic_number is None:
+                continue
+            key = (deal.account_id, deal.magic_number)
             deal_stats_by_key.setdefault(key, []).append((deal.time_msc, deal_usd(deal, accounts)))
 
     serialized: list[dict[str, Any]] = []
@@ -1845,6 +1849,10 @@ async def get_account(
         if projection and projection.get("source") == "MT5_MONITORING":
             monitor_fields = {key: projection[key] for key in ("pending_orders", "margin_usd", "free_margin_usd")
                               if key in projection}
+            if "margin_level" in projection:
+                monitor_fields["native_margin_level"] = projection["margin_level"]
+            if projection.get("financial_state") == "INTEGRITY_FAILURE":
+                monitor_fields["has_balance"] = False
             monitor_fields["status_source"] = "mt5_monitor"
             if account.api_key_prefix == "monitor-only" and visible():
                 monitor_fields["ledger_enabled"] = True

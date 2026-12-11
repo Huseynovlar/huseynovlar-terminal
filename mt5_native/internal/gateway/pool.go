@@ -265,8 +265,9 @@ func (p *Pool) reconcile(ctx context.Context, rows []directoryRow, selected map[
 		id := row.identity(account.id)
 		account.worker.assigned.Store(&assignment{
 			identity: id, Expires: now.Add(20 * time.Second), Paused: row.Paused, Watermark: row.Watermark, HistoryExportRequested: row.HistoryExportRequested,
-			Endpoints:  row.Endpoints,
-			Credential: signPermit(p.cfg.key, p.cfg.Installation, "credential", id, "", now),
+			WSSAdmission: row.WSSAdmission,
+			Endpoints:    row.Endpoints,
+			Credential:   signPermit(p.cfg.key, p.cfg.Installation, "credential", id, "", now),
 		})
 	}
 	return pending, len(blocked), waiting

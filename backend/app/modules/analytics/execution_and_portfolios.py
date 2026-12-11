@@ -253,12 +253,13 @@ async def get_execution_quality(
             by_broker_deals[acc.profile_id].append(d)
             by_account_deals[acc.id].append(d)
         by_symbol_deals[canonical_asset_code(d.symbol) or d.symbol.upper()].append(d)
-        r_label = (
-            robot_name_map.get((d.account_id, int(d.magic_number or 0))) or f"Magic #{d.magic_number}"
-            if d.magic_number > 0
-            else "Ручная торговля"
-        )
-        by_robot_deals[r_label].append(d)
+        if d.magic_number is not None:
+            label = (
+                robot_name_map.get((d.account_id, d.magic_number)) or f"Magic #{d.magic_number}"
+                if d.magic_number > 0
+                else "Ручная торговля"
+            )
+            by_robot_deals[label].append(d)
         by_session_deals[_trading_session_ru(d.time_msc)].append(d)
 
     broker_rows = []

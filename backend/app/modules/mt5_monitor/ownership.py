@@ -7,16 +7,17 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 NATIVE_KEY_ID = "native-account-gateway"
+WSS_KEY_ID = "native-account-wss"
 
 
 @lru_cache(maxsize=8)
-def _native_key(native, legacy, verifier):
+def _native_key(native, *other_keys):
     algorithm = jwt.get_algorithm_by_name("EdDSA")
     try:
         key = algorithm.prepare_key(native)
         if not isinstance(key, Ed25519PublicKey):
             return None
-        for configured in (legacy, verifier):
+        for configured in other_keys:
             if configured:
                 other = algorithm.prepare_key(configured)
                 if isinstance(other, Ed25519PrivateKey):
@@ -38,6 +39,21 @@ def native_key(settings):
     )
 
 
+def wss_key(settings):
+    if not settings.mt5_monitor_native_wss_key or native_key(settings) is None:
+        return None
+    return _native_key(
+        settings.mt5_monitor_native_wss_key,
+        settings.mt5_monitor_native_assignment_key,
+        settings.mt5_monitor_assignment_key,
+        settings.mt5_monitor_verifier_key,
+    )
+
+
+def allows_real_observation(settings):
+    return settings.mt5_monitor_native_real_enabled or wss_key(settings) is not None
+
+
 def native_server_modes(settings):
     if native_key(settings) is None:
         return {}
@@ -45,5 +61,5 @@ def native_server_modes(settings):
     return {
         server: mode for server, mode in settings.mt5_monitor_native_server_modes.items()
         if server in catalog and settings.mt5_monitor_companies.get(server)
-        and (mode == "DEMO" or settings.mt5_monitor_native_real_enabled)
+        and (mode == "DEMO" or allows_real_observation(settings))
     }

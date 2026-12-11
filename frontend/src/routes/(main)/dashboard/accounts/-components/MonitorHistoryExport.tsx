@@ -6,74 +6,55 @@ import { useI18n } from "@/framework/i18n";
 import { exportFile } from "@/lib/export-file";
 
 import { monitoringPath } from "./monitor-directory";
+import type { Comparison, readStatementEvidence } from "./mt5-statement";
 
 const maxBytes = 2 * 1024 * 1024;
-const moneyFields = ["profit", "commission", "swap", "fee"] as const;
-type Amounts = Record<(typeof moneyFields)[number], string>;
-type Comparison = { matched: number; missing: number; extra: number; mismatches: number };
-
-function normalizeDecimal(text: string) {
-  const [whole = "", fraction = ""] = text.split(".");
-  const integer = BigInt(whole);
-  const trimmed = fraction.replace(/0+$/, "");
-  if (!trimmed) return integer.toString();
-  return `${integer === 0n && text.startsWith("-") ? "-" : ""}${integer}.${trimmed}`;
-}
-
-function indexedDeals(value: unknown) {
-  if (!Array.isArray(value) || value.length > 16000) throw new Error("Invalid deal list");
-  const indexed = new Map<string, Amounts>();
-  for (const row of value) {
-    if (typeof row?.ticket !== "string" || !/^[1-9][0-9]{0,18}$/.test(row.ticket) ||
-        indexed.has(row.ticket)) {
-      throw new Error("Invalid deal ticket");
-    }
-    for (const field of moneyFields) {
-      if (typeof row[field] !== "string" || !/^-?[0-9]{1,26}(\.[0-9]{1,324})?$/.test(row[field])) {
-        throw new Error("Invalid deal amount");
-      }
-    }
-    indexed.set(row.ticket, row);
-  }
-  return indexed;
-}
-
-function compareStatement(exportText: string, statementText: string): Comparison {
-  const observed = JSON.parse(exportText);
-  const official = JSON.parse(statementText);
-  for (const key of ["login", "server", "day_utc", "from", "until", "currency"]) {
-    if (observed[key] !== official?.[key]) throw new Error("Statement identity or interval differs");
-  }
-  const captured = indexedDeals(observed.deals);
-  const expected = indexedDeals(official.deals);
-  const result = { matched: 0, missing: 0, extra: 0, mismatches: 0 };
-  for (const [ticket, entry] of expected) {
-    const actual = captured.get(ticket);
-    if (!actual) result.missing++;
-    else if (moneyFields.some((field) => normalizeDecimal(actual[field]) !== normalizeDecimal(entry[field]))) {
-      result.mismatches++;
-    } else result.matched++;
-  }
-  for (const ticket of captured.keys()) {
-    if (!expected.has(ticket)) result.extra++;
-  }
-  return result;
-}
+const maxStatementBytes = 16 * 1024 * 1024;
 
 export function MonitorHistoryExport({ id }: { id: string }) {
   const { t } = useI18n();
   const copy = t.monitorHistoryExport;
   const field = useId();
   const statement = useId();
+  const throughField = useId();
+  const referenceField = useId();
   const controller = useRef<AbortController | null>(null);
   const comparisonVersion = useRef(0);
   const [day, setDay] = useState("");
+  const [through, setThrough] = useState("");
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState("");
   const [result, setResult] = useState<string>();
   const [comparison, setComparison] = useState<Comparison>();
+  const [resultJob, setResultJob] = useState("");
+  const [evidence, setEvidence] = useState<Awaited<ReturnType<typeof readStatementEvidence>>>();
+  const [reference, setReference] = useState<File>();
+  const [admission, setAdmission] = useState<{ state: string; reason?: string }>();
+  const [submitting, setSubmitting] = useState(false);
   const path = `${monitoringPath}/${id}/history-export`;
+  const admissionPath = `${monitoringPath}/${id}/wss-admission`;
+  const watching = admission?.state === "PENDING";
+  useEffect(() => {
+    const active = new AbortController();
+    async function refresh() {
+      const response = await apiRequestRaw(admissionPath, { signal: active.signal, cache: "no-store" });
+      if (response.ok && !active.signal.aborted) setAdmission(await response.json());
+    }
+    void refresh().catch(() => {});
+    const timer = watching ? setInterval(() => { void refresh().catch(() => {}); }, 3500) : undefined;
+    return () => { active.abort(); clearInterval(timer); };
+  }, [admissionPath, watching]);
   useEffect(() => () => controller.current?.abort(), []);
+
+  function clearComparison() {
+    comparisonVersion.current++;
+    setResult(undefined);
+    setResultJob("");
+    setEvidence(undefined);
+    setReference(undefined);
+    setComparison(undefined);
+    setFailure("");
+  }
 
   async function request(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -81,13 +62,12 @@ export function MonitorHistoryExport({ id }: { id: string }) {
     const active = new AbortController();
     controller.current = active;
     const signal = AbortSignal.any([active.signal, AbortSignal.timeout(160_000)]);
-    comparisonVersion.current++;
     setPending(true);
-    setResult(undefined);
-    setComparison(undefined);
-    setFailure("");
+    clearComparison();
     try {
-      const response = await apiRequestRaw(path, { method: "POST", body: JSON.stringify({ day }), signal });
+      const response = await apiRequestRaw(path, {
+        method: "POST", body: JSON.stringify({ day, through: through || undefined }), signal,
+      });
       if (response.status === 409) {
         setFailure(copy.sessionRequired);
         return;
@@ -100,6 +80,7 @@ export function MonitorHistoryExport({ id }: { id: string }) {
           const raw = await ready.text();
           if (raw.length > maxBytes || signal.aborted) throw new Error("Invalid export");
           setResult(raw);
+          setResultJob(job);
           return;
         }
         if (ready.status !== 202) throw new Error("History result expired");
@@ -126,15 +107,55 @@ export function MonitorHistoryExport({ id }: { id: string }) {
     if (!result || !file) return;
     const version = ++comparisonVersion.current;
     setComparison(undefined);
+    setEvidence(undefined);
     setFailure("");
     try {
-      if (file.size > maxBytes) throw new Error("Statement too large");
-      const next = compareStatement(result, await file.text());
-      if (version === comparisonVersion.current) setComparison(next);
+      if (file.size > maxStatementBytes) throw new Error("Statement too large");
+      const { compareStatement, readStatementEvidence } = await import("./mt5-statement");
+      if (/\.json$/i.test(file.name)) {
+        const next = await compareStatement(result, file);
+        if (version === comparisonVersion.current) setComparison(next);
+      } else {
+        const next = await readStatementEvidence(JSON.parse(result), file);
+        if (version === comparisonVersion.current) {
+          setComparison(next.comparison);
+          setEvidence(next);
+        }
+      }
     } catch {
       if (version === comparisonVersion.current) setFailure(copy.invalidStatement);
     }
   }
+
+  async function requestAdmission() {
+    if (!evidence || !reference || !resultJob || submitting) return;
+    setSubmitting(true);
+    setFailure("");
+    try {
+      const response = await apiRequestRaw(admissionPath, {
+        method: "POST",
+        body: JSON.stringify({
+          job: resultJob, ...evidence.identity, deals: evidence.deals, reference: JSON.parse(await reference.text()),
+        }),
+      });
+      if (response.status === 202) {
+        setAdmission({ state: "PENDING" });
+        setReference(undefined);
+        return;
+      }
+      const detail = (await response.json()).detail;
+      setFailure(typeof detail === "string" ? detail : copy.admissionFailed);
+    } catch {
+      setFailure(copy.admissionFailed);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const candidate = evidence && evidence.deals.length > 0 && !(
+    evidence.comparison.missing || evidence.comparison.extra || evidence.comparison.mismatches
+  );
+  const canSubmit = admission && !["DISABLED", "PENDING"].includes(admission.state);
 
   return (
     <section aria-label={copy.title} className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-2">
@@ -142,12 +163,14 @@ export function MonitorHistoryExport({ id }: { id: string }) {
         <FormField label={copy.day} htmlFor={field}>
           <TerminalInput id={field} type="date" value={day} required disabled={pending}
             onChange={(event) => {
-              comparisonVersion.current++;
               setDay(event.target.value);
-              setResult(undefined);
-              setComparison(undefined);
-              setFailure("");
+              clearComparison();
             }}
+          />
+        </FormField>
+        <FormField label={copy.through} htmlFor={throughField}>
+          <TerminalInput id={throughField} type="date" min={day || undefined} value={through} disabled={pending}
+            onChange={(event) => { setThrough(event.target.value); clearComparison(); }}
           />
         </FormField>
         <TerminalButton type="submit" size="sm" variant="secondary" disabled={!day || pending}>{copy.request}</TerminalButton>
@@ -159,7 +182,7 @@ export function MonitorHistoryExport({ id }: { id: string }) {
             {copy.download}
           </TerminalButton>
           <FormField label={copy.statement} htmlFor={statement}>
-            <TerminalInput id={statement} type="file" accept="application/json,.json"
+            <TerminalInput id={statement} type="file" accept=".html,.htm,.xml,.xls,.xlsx,.json"
               onChange={(event) => {
                 void reconcile(event.target.files?.[0]);
                 event.target.value = "";
@@ -170,10 +193,32 @@ export function MonitorHistoryExport({ id }: { id: string }) {
       )}
       {comparison && (
         <dl className="grid grid-cols-2 gap-2 text-xs" aria-live="polite">
-          {(["matched", "missing", "extra", "mismatches"] as const).map((key) => (
+          {(["matched", "missing", "extra", "mismatches", "incomplete"] as const).map((key) => (
             <div key={key}><dt>{copy[key]}</dt><dd className="financial-number">{comparison[key]}</dd></div>
           ))}
         </dl>
+      )}
+      {admission && admission.state !== "DISABLED" && (
+        <p role="status" className="text-xs text-[var(--text-secondary)]">
+          {copy.admission} · {copy.admissionStates[admission.state as keyof typeof copy.admissionStates] ?? admission.state}
+          {admission.reason && <> · {admission.reason}</>}
+        </p>
+      )}
+      {canSubmit && candidate && (
+        <>
+          <FormField label={copy.reference} htmlFor={referenceField}>
+            <TerminalInput id={referenceField} type="file" accept=".json" disabled={submitting}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                setReference(file && file.size <= maxBytes ? file : undefined);
+              }}
+            />
+          </FormField>
+          <TerminalButton type="button" size="sm" variant="secondary" className="self-start"
+            disabled={!reference || submitting} onClick={() => { void requestAdmission(); }}>
+            {admission.state === "APPROVED" ? copy.renewAdmission : copy.requestAdmission}
+          </TerminalButton>
+        </>
       )}
       {failure && <p role="alert" className="text-xs text-[var(--color-loss)]">{failure}</p>}
     </section>

@@ -27,6 +27,7 @@ import {
 
 import {
   IconButton,
+  MISSING_VALUE,
   PageTabs,
   PanelHeader,
   TerminalButton,
@@ -109,7 +110,7 @@ interface OpenPositionRow {
   position_ticket: number;
   account_id: string;
   account_name: string;
-  magic_number: number;
+  magic_number: number | null;
   symbol: string;
   side: string;
   volume: number;
@@ -2390,7 +2391,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         <div className="pt-0.5">
                           <div className="font-sans text-[10px] text-[var(--text-secondary)]">Счёт / Magic</div>
                           <div className="mt-0.5 break-words text-[var(--text-secondary)]">
-                            {p.account_name} · {p.magic_number > 0 ? `#${p.magic_number}` : "Ручная"}
+                            {p.account_name} · {p.magic_number === null ? MISSING_VALUE : p.magic_number > 0 ? `#${p.magic_number}` : "Ручная"}
                           </div>
                         </div>
                       </div>
@@ -3078,10 +3079,10 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
                         id: "robot_name",
                         header: "Робот / Magic",
                         sortable: true,
-                        accessor: (d) => d.robot_name || "Ручная",
+                        accessor: (d) => d.magic_number === null ? MISSING_VALUE : d.robot_name || "Ручная",
                         render: (d) => (
                           <span className="font-sans text-[11px] text-[var(--text-secondary)]">
-                            {d.magic_number > 0 ? `${d.robot_name} (#${d.magic_number})` : "Ручная"}
+                            {d.magic_number === null ? MISSING_VALUE : d.magic_number > 0 ? `${d.robot_name} (#${d.magic_number})` : "Ручная"}
                           </span>
                         ),
                       },

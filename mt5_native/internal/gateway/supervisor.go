@@ -289,13 +289,17 @@ func (w *Supervisor) attempt(ctx context.Context, target assignment, cursor int)
 	token := signPermit(w.cfg.key, w.cfg.Installation, "progress", target.identity, target.CredentialClaim, time.Now())
 	err := w.backend.verifyProgress(sessionCtx, token)
 	if err == nil {
-		if w.source != nil {
-			client = w.source.bind(client, w, target)
-		}
-		if source, ok := client.(financialSession); ok && w.financialVerifier() != nil {
-			err = w.observeFinancial(sessionCtx, target, source)
-		} else {
-			err = w.observe(sessionCtx, target, client)
+		switch {
+		case len(w.cfg.wssKey) != 0:
+			err = w.observeWSS(sessionCtx, target, client)
+		case w.source != nil:
+			err = w.observeFinancial(sessionCtx, target, w.source.bind(client, w, target))
+		default:
+			if source, ok := client.(financialSession); ok && w.financialVerifier() != nil {
+				err = w.observeFinancial(sessionCtx, target, source)
+			} else {
+				err = w.observe(sessionCtx, target, client)
+			}
 		}
 	}
 	cancel()
@@ -314,11 +318,19 @@ func (w *Supervisor) attempt(ctx context.Context, target assignment, cursor int)
 	if errors.As(err, &response) || errors.Is(err, errBackend) {
 		return result{state: backendFailure(err, false)}
 	}
+	if errors.Is(err, errWSSIntegrity) {
+		w.report(ctx, target, "INTEGRITY_FAILURE", false)
+		return result{state: "INTEGRITY_FAILURE"}
+	}
 	if errors.Is(err, errIdentity) {
 		w.report(ctx, target, "IDENTITY_MISMATCH", false)
 		return result{state: "IDENTITY_MISMATCH", permanent: true}
 	}
 	if errors.Is(err, errInvestorMarker) {
+		if target.Approved {
+			w.report(ctx, target, "INTEGRITY_FAILURE", false)
+			return result{state: "INTEGRITY_FAILURE"}
+		}
 		revoked := w.report(ctx, target, investorUnverified, true)
 		return result{state: investorUnverified, permanent: revoked}
 	}
@@ -428,6 +440,10 @@ func (w *Supervisor) observe(ctx context.Context, target assignment, client sess
 	firstCapture := true
 	var balance, credit float64
 	var lastDiagnostic time.Time
+	state := investorUnverified
+	if len(w.cfg.wssKey) != 0 {
+		state = "DIAGNOSTIC_OBSERVATION"
+	}
 	for {
 		capture, _, err := readAccount(ctx, client)
 		if err != nil {
@@ -437,7 +453,7 @@ func (w *Supervisor) observe(ctx context.Context, target assignment, client sess
 		consistent := capture.matchesAssignment(target)
 		marker := requireInvestorMarker(capture.Access) == nil
 		if !consistent || !marker {
-			w.recordSessionObservation(client, capture, consistent, marker, accountRTT, false)
+			w.recordSessionObservation(client, capture, consistent, marker, accountRTT, false, "")
 			if !consistent {
 				return errIdentity
 			}
@@ -451,10 +467,10 @@ func (w *Supervisor) observe(ctx context.Context, target assignment, client sess
 			s.Captures++
 			s.LastCapture = &capture.ObservedAt
 			s.LastSuccess = s.LastCapture
-			s.State = investorUnverified
+			s.State = state
 		})
 		if firstCapture {
-			if err := w.sendDiagnostic(ctx, target, investorUnverified, false); err != nil {
+			if err := w.sendDiagnostic(ctx, target, state, false); err != nil {
 				return err
 			}
 			history.Add(1)
@@ -466,7 +482,7 @@ func (w *Supervisor) observe(ctx context.Context, target assignment, client sess
 		capture.Positions, capture.Orders, err = client.PositionSnapshot(ctx)
 		if firstCapture || time.Since(lastDiagnostic) >= diagnosticInterval {
 			lastDiagnostic = time.Now()
-			w.recordSessionObservation(client, capture, true, true, accountRTT, err == nil)
+			w.recordSessionObservation(client, capture, true, true, accountRTT, err == nil, "")
 			if source, ok := client.(diagnosticWire); ok && w.cfg.DiagnosticsDir != "" && err == nil {
 				trace := source.AccountTrace()
 				w.sample.Store(&diagnosticSample{

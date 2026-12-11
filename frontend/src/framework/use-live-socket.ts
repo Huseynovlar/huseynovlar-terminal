@@ -71,6 +71,13 @@ export interface LiveWsEvent {
   [key: string]: unknown;
 }
 
+export function historyChanged(event: LiveWsEvent, accountId?: string | null): boolean {
+  if (event.type !== "entity.changed" || (event.domain ?? event.data?.domain) !== "trade") return false;
+  const payload = event.payload ?? event.data?.payload;
+  if (!payload || typeof payload !== "object" || !("history_until" in payload)) return false;
+  return !accountId || accountId === "ALL" || ("account_id" in payload && payload.account_id === accountId);
+}
+
 export type LiveSocketStatus = "connecting" | "live" | "reconnecting" | "offline";
 
 type EventListener = (evt: LiveWsEvent) => void;

@@ -31,6 +31,8 @@ type identity struct {
 	AccountMode string
 	Company     string
 	EndpointsID [32]byte
+	TrustID     string
+	Approved    bool
 }
 
 type assignment struct {
@@ -42,6 +44,7 @@ type assignment struct {
 	HistoryExportRequested bool
 	Watermark              *int64
 	Endpoints              []mtapi.Endpoint
+	WSSAdmission           *wssAdmission
 }
 
 type directoryRow struct {
@@ -59,6 +62,7 @@ type directoryRow struct {
 	AccountMode            string           `json:"native_account_mode"`
 	Company                string           `json:"broker_company"`
 	Endpoints              []mtapi.Endpoint `json:"endpoints"`
+	WSSAdmission           *wssAdmission    `json:"wss_admission"`
 }
 
 func (r directoryRow) configured() bool {
@@ -72,10 +76,15 @@ func (r directoryRow) configured() bool {
 
 func (r directoryRow) identity(worker string) identity {
 	endpoints, _ := json.Marshal(r.Endpoints)
-	return identity{
+	target := identity{
 		Connection: r.Connection, Epoch: r.Epoch, Login: r.Login, Server: r.Server, Worker: worker,
 		AccountMode: r.AccountMode, Company: r.Company, EndpointsID: sha256.Sum256(endpoints),
 	}
+	if r.WSSAdmission != nil {
+		target.TrustID = r.WSSAdmission.ID
+		target.Approved = r.WSSAdmission.Approved
+	}
+	return target
 }
 
 func (r directoryRow) allowedEndpoints(cfg Configuration) bool {

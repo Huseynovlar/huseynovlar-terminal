@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { DropSelect, KpiGridSkeleton, SplitViewInspector, TableSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
-import { useLiveEvents } from "@/framework/use-live-socket";
+import { historyChanged, useLiveEvents } from "@/framework/use-live-socket";
 import { formatAccountLabel } from "@/lib/account-label";
 
 interface ExecutionMetrics {
@@ -104,7 +104,8 @@ export function ExecutionQualityPanel({ brokerId, accountId }: ExecutionQualityP
     };
   }, [load]);
 
-  useLiveEvents(["trade_event", "ledger.updated", "welcome"], (event) => {
+  useLiveEvents(["trade_event", "ledger.updated", "welcome", "entity.changed"], (event) => {
+    if (event.type === "entity.changed" && !historyChanged(event, accountId)) return;
     const changedAccount = event.data?.account_id;
     if (accountId && accountId !== "ALL" && typeof changedAccount === "string" && changedAccount !== accountId) return;
     if (refresh.current.timer !== undefined) return;

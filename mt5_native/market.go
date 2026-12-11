@@ -279,6 +279,7 @@ func (c *Client) handleQuote(body []byte) {
 		cb := c.onQuote
 		c.stateMu.Unlock()
 
+		c.signalAccountChange()
 		if cb != nil {
 			callSafely(func() { cb(q) })
 		}

@@ -44,10 +44,11 @@ import {
   formatSignedUsd,
   formatUsd,
 } from "@/components/m5/chart-indicators";
+import { isLiveDataFresh } from "@/design-system";
 import { apiRequest } from "@/framework/api-client";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { useTerminalStore } from "@/framework/terminal-store";
-import { useLiveEvents } from "@/framework/use-live-socket";
+import { useLiveEvents, useLiveSocket } from "@/framework/use-live-socket";
 import { useMarketListStream } from "@/framework/use-market-list-stream";
 import {
   type LiveNewsItem,
@@ -169,6 +170,12 @@ function HomeCommandCenterPage() {
   const nowMs = now.getTime();
 
   const livePortfolio = useTerminalStore((s) => s.livePortfolio);
+  const { status: terminalSocketStatus } = useLiveSocket();
+  const freshEquity = isLiveDataFresh({
+    connected: terminalSocketStatus === "live",
+    lastUpdatedAt: livePortfolio?.observed_at_ms,
+    nowMs,
+  });
   const privacyMode = useTerminalStore((s) => s.privacyMode);
   const envMode = useTerminalStore((s) => s.envMode);
   const setWsTelemetry = useTerminalStore((s) => s.setWsTelemetry);
@@ -493,7 +500,7 @@ function HomeCommandCenterPage() {
                       {/* 2. Эквити (Live) */}
                       <div className="flex h-[56px] flex-col justify-center bg-[var(--bg-surface)] px-3">
                         <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
-                          Эквити (Live)
+                          {freshEquity && envMode === "live" ? "Эквити (Live)" : "Эквити"}
                         </span>
                         <div className="flex items-baseline justify-between gap-2 tabular-nums">
                           <span className="font-mono text-[16px] font-semibold leading-tight text-[var(--text-primary)]">

@@ -38,7 +38,7 @@ import { apiDownload, apiRequest } from "@/framework/api-client";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { type EnvMode, useTerminalStore } from "@/framework/terminal-store";
-import { useLiveEvents } from "@/framework/use-live-socket";
+import { historyChanged, useLiveEvents } from "@/framework/use-live-socket";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { PageTabs } from "@/design-system";
 import { formatAccountLabel } from "@/lib/account-label";
@@ -302,14 +302,15 @@ function AnalyticsLabPage() {
   }, []);
 
   useLiveEvents(
-    ["trade_event", "snapshot", "ledger.updated", "welcome"],
-    useCallback(() => {
+    ["trade_event", "snapshot", "ledger.updated", "welcome", "entity.changed"],
+    useCallback((event) => {
+      if (event.type === "entity.changed" && !historyChanged(event, accountId)) return;
       if (liveRefreshTimerRef.current !== null) return;
       liveRefreshTimerRef.current = window.setTimeout(() => {
         liveRefreshTimerRef.current = null;
         void loadAnalytics(true);
       }, 450);
-    }, [loadAnalytics]),
+    }, [accountId, loadAnalytics]),
   );
 
   async function handleRunAiReview() {

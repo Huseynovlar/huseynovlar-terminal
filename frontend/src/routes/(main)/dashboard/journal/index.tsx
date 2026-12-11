@@ -22,7 +22,7 @@ import { apiDownload, apiRequest } from "@/framework/api-client";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { TerminalPageShell } from "@/framework/templates/TerminalPageShell";
 import { useTerminalStore } from "@/framework/terminal-store";
-import { useLiveEvents } from "@/framework/use-live-socket";
+import { historyChanged, useLiveEvents } from "@/framework/use-live-socket";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { formatAccountLabel } from "@/lib/account-label";
 import { formatTradesCountRu } from "@/lib/pluralize";
@@ -38,7 +38,7 @@ export interface JournalDeal {
   currency: string;
   mt5_deal_ticket: number;
   position_id: number;
-  magic_number: number;
+  magic_number: number | null;
   robot_name: string;
   symbol: string;
   side: string;
@@ -242,14 +242,15 @@ function JournalPage() {
     };
   }, []);
   useLiveEvents(
-    ["trade_event", "ledger.updated", "welcome"],
-    useCallback(() => {
+    ["trade_event", "ledger.updated", "welcome", "entity.changed"],
+    useCallback((event) => {
+      if (event.type === "entity.changed" && !historyChanged(event, accountId)) return;
       if (liveRefreshTimerRef.current !== null) return;
       liveRefreshTimerRef.current = window.setTimeout(() => {
         liveRefreshTimerRef.current = null;
         void loadTrades(true);
       }, 450);
-    }, [loadTrades]),
+    }, [accountId, loadTrades]),
   );
 
   const sortedTrades = useMemo(() => data?.trades ?? [], [data?.trades]);
@@ -709,7 +710,7 @@ function JournalPage() {
                 render: (tr) => (
                   <div className="font-sans text-[11px]">
                     <div className="text-[var(--text-primary)]">
-                      {tr.magic_number > 0 ? `${tr.robot_name} (#${tr.magic_number})` : "Ручная"}
+                      {tr.magic_number === null ? "—" : tr.magic_number > 0 ? `${tr.robot_name} (#${tr.magic_number})` : "Ручная"}
                     </div>
                     {tr.tags.length > 0 ? (
                       <div className="text-[9px] text-[var(--color-primary)]">{tr.tags.slice(0, 2).join(" ")}</div>

@@ -120,7 +120,7 @@ if args[0] == "images":
 
 if args[:2] == ["exec", "terminal-postgres"]:
     key = "alembic_version" if "SELECT version_num" in " ".join(args) else "native_ownership_columns"
-    default = "0018_monitor_native_reports" if key == "alembic_version" else 4
+    default = "0019_monitor_native_wss" if key == "alembic_version" else 4
     print(load_state().get(key, default))
     sys.exit(0)
 
@@ -859,7 +859,7 @@ def test_r4_receiver_limits_rollout_and_rollback_to_ordered_app_services(tmp_pat
     tag = "bbbb22222222"
     state = json.loads(h["state_file"].read_text())
     if case == "schema":
-        state["alembic_version"] = "0017_monitor_broker_directory"
+        state["alembic_version"] = "0018_monitor_native_reports"
     if case in ("real", "financial"):
         state["backend_environment"] = {f"MT5_MONITOR_NATIVE_{case.upper()}_ENABLED": "true"}
     if case == "rollback":

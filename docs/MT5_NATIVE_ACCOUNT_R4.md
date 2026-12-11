@@ -62,9 +62,9 @@ Gateway каждые 15 минут ищет точные имена Exness у Me
 
 Опциональный HTTPS-адаптер реализует `financialSession` на действующей брокерской WSS-сессии и подключается к независимому источнику. По умолчанию настройки отсутствуют. Финансовая публикация требует независимую подпись этой сессии, credential claim, режима, epoch и digest. Источник Exness, способный дать такое доказательство для реального протокола, пока отсутствует. `/readyz` отвечает 200, когда все назначенные счета имеют свежую подтверждённую публикацию и актуальный watermark истории, каталог доступен, а свободных к назначению, заблокированных и завершающихся сессий нет.
 
-### Контракт независимого источника
+### Опциональный независимый источник
 
-В репозитории реализован HTTPS-клиент в Gateway. Независимый Financial Verifier и авторитетный источник брокерских наблюдений для него отсутствуют. Для LIVE нужен отдельный проверенный сервис, связывающий наблюдения с той же read-only сессией Exness и владеющий изолированным ключом подписи. Настраивайте адаптер только после проверки этого компонента. В private JSON укажите `verifier_origin`, `verifier_ca_file=/run/native/verifier-ca.pem` и `verifier_public_key_file=/run/native/verifier-public.pem`. Используйте отдельный ключ Ed25519, доверенный также Backend через `MT5_MONITOR_VERIFIER_PUBLIC_KEY`. Параметры Compose для монтирования файлов называются `NATIVE_MT5_VERIFIER_CA_FILE` и `NATIVE_MT5_VERIFIER_PUBLIC_KEY_FILE`. Все ответы ограничены по размеру. TLS обязателен, redirects отклоняются.
+Репозиторий сохраняет HTTPS-клиент для установок с проверенным Financial Verifier. Этот режим требует отдельный авторитетный источник, который связывает данные с той же read-only сессией и владеет своим ключом подписи. Режим WSS-only использует индивидуальный финансовый допуск и отдельный ключ Gateway. Для установки с верификатором укажите в private JSON `verifier_origin`, `verifier_ca_file=/run/native/verifier-ca.pem` и `verifier_public_key_file=/run/native/verifier-public.pem`. Отдельный ключ Ed25519 настраивается в Backend через `MT5_MONITOR_VERIFIER_PUBLIC_KEY`. Параметры Compose для монтирования файлов называются `NATIVE_MT5_VERIFIER_CA_FILE` и `NATIVE_MT5_VERIFIER_PUBLIC_KEY_FILE`. Все ответы ограничены по размеру. TLS обязателен, redirects отклоняются.
 
 | Запрос POST | Данные |
 | --- | --- |
@@ -78,11 +78,90 @@ Gateway подписывает запросы к верификатору с о�
 
 ## Обновление существующего Terminal
 
+### Поставка WSS-only на установленный R4
+
+Поставка использует существующий Terminal Compose, GitHub Actions и Receiver v4. На сервере требуется ревизия `0019_monitor_native_wss`. Сначала выполните приведённую ниже серверную подготовку. Затем применяйте эту последовательность для единственного утверждённого SHA из `main`. На время работ согласуйте окно без других релизов.
+
+1. Оператор фиксирует текущий релиз Gateway, его project, файлы Compose и образ, а также `backend_tag`, `frontend_tag`, `market_ingest_tag`, `current_tag`, `previous_tag` и `current_commit_epoch` в закрытом каталоге отката. Для защищённых сервисов сохраните идентификаторы контейнеров, образов и время запуска. В действующей конфигурации проверьте отключение финансовой публикации Native и допуска REAL. Проверку возможностей Receiver и точной версии схемы также выполняет сам workflow.
+2. После одобрения отправки с машины сборки проверить fast-forward и отправить точный коммит. Обычный production run и `force_full_build` не используются.
+
+   ```bash
+   set -euo pipefail
+   r4_sha='<полный утверждённый SHA релиза WSS-only>'
+   test "$(git branch --show-current)" = main
+   git fetch origin main
+   git merge-base --is-ancestor origin/main "$r4_sha"
+   git merge-base --is-ancestor "$r4_sha" HEAD
+   case "$(git show -s --format=%s "$r4_sha")" in release\(native-account\):*) ;; *) exit 1 ;; esac
+   git push origin "$r4_sha:refs/heads/main"
+   gh run list --workflow deploy-production.yml --branch main --commit "$r4_sha" --event push
+   ```
+
+3. Из списка взять `native_run`, проверить run name **Native Account candidate only** и дождаться `gh run watch "$native_run" --exit-status`. Получить `gh run view "$native_run" --log` и точную строку **Native-only receipt** с `enabled=false terminal_services=untouched`, digest и каталогом. Перед ручным применением сверить указатель `main`. Шаг application ограничен Backend и Frontend и проверяет состояние Market Ingest по текущему тегу.
+
+   ```bash
+   test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$r4_sha"
+   gh workflow run deploy-production.yml --ref main \
+     --raw-field "r4_application_sha=$r4_sha" --raw-field force_full_build=false
+   gh run list --workflow deploy-production.yml --branch main --commit "$r4_sha" --event workflow_dispatch
+   ```
+
+4. Из списка взять `application_run`, проверить run name **R4 Backend and Frontend only**, дождаться `gh run watch "$application_run" --exit-status` и строки **R4 application receipt** с `scope=backend,frontend native=untouched` в `gh run view "$application_run" --log`. Убедиться, что Terminal доступен и что идентификаторы защищённых контейнеров, образы и время запуска прежние.
+5. В согласованное окно на сервере подставить точный тег из Native-only receipt и существующие пути `old_release`, `native_env`, `native_project`. Выполнить команды в пределах действующего deployment lock. Проверка нового Compose выполняется перед остановкой старого Gateway. Точка переключения — один `gateway` в прежнем project.
+
+   ```bash
+   set -euo pipefail
+   base=/opt/huseynovlar-terminal
+   r4_sha='<полный утверждённый SHA релиза WSS-only>'
+   tag='<тег из Native-only receipt>'
+   receipt_digest='<digest из Native-only receipt>'
+   candidate="$base/native-account-releases/$tag"
+   old_release='<каталог действующего Gateway>'
+   native_env='<приватный Compose env кандидата>'
+   native_project='<действующее имя Compose project>'
+   old_native_env='<сохранённый Compose env прежнего Gateway>'
+   native_compose() {
+     local release="$1"; shift
+     local env_file="$native_env"
+     if [ "$release" = "$old_release" ]; then env_file="$old_native_env"; fi
+     docker compose -p "$native_project" --env-file "$env_file" \
+       -f "$release/compose.yml" -f "$release/compose.existing-terminal.yml" \
+       --profile native-account "$@"
+   }
+   (
+     flock -n 9
+     (cd "$candidate" && sha256sum -c SHA256SUMS)
+     test "$(jq -er '.commit_sha' "$candidate/release-manifest.json")" = "$r4_sha"
+     test "$(jq -er '.components.native_account.digest' "$candidate/release-manifest.json")" = "$receipt_digest"
+     new_image="$(jq -er '.components.native_account.image' "$candidate/release-manifest.json")"
+     old_image="$(jq -er '.components.native_account.image' "$old_release/release-manifest.json")"
+     test "$(docker image inspect --format '{{.Id}}' "$new_image")" = "$(cat "$candidate/installed-image-id")"
+     old_container="$(NATIVE_MT5_IMAGE="$old_image" native_compose "$old_release" ps -q gateway)"
+     test "$(docker inspect --format '{{.Image}} {{.State.Running}}' "$old_container")" = \
+       "$(docker image inspect --format '{{.Id}}' "$old_image") true"
+     NATIVE_MT5_IMAGE="$new_image" NATIVE_MT5_ACCOUNT_ENABLED=false native_compose "$candidate" config --quiet
+     NATIVE_MT5_IMAGE="$new_image" NATIVE_MT5_ACCOUNT_ENABLED=false native_compose "$candidate" \
+       run --rm --no-deps gateway validate-config /run/native/config.json
+     NATIVE_MT5_IMAGE="$old_image" NATIVE_MT5_ACCOUNT_ENABLED=true native_compose "$old_release" stop gateway
+     if ! (NATIVE_MT5_IMAGE="$new_image" NATIVE_MT5_ACCOUNT_ENABLED=true native_compose "$candidate" \
+       up -d --no-deps --no-build --wait --wait-timeout 45 gateway && \
+       NATIVE_MT5_IMAGE="$new_image" NATIVE_MT5_ACCOUNT_ENABLED=true native_compose "$candidate" \
+       exec -T gateway /native-account-gateway healthcheck); then
+       NATIVE_MT5_IMAGE="$new_image" NATIVE_MT5_ACCOUNT_ENABLED=true native_compose "$candidate" stop gateway
+       NATIVE_MT5_IMAGE="$old_image" NATIVE_MT5_ACCOUNT_ENABLED=true native_compose "$old_release" \
+         up -d --no-deps --no-build --wait --wait-timeout 45 gateway
+       exit 1
+     fi
+   ) 9<>"$base/.deploy.lock"
+   ```
+
+6. Перейдите к приёмке Standard Cent USC в Accounts & Brokers. Для REAL USD повторите процедуру с отдельным допуском. При проблеме после переключения остановите новый `gateway` и запустите сохранённый образ с прежними файлами и тем же project. Для отката приложения используйте указатели, сохранённые на шаге 1, по процедуре ниже. [Единая финансовая приёмка](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md#единая-приёмка-в-terminal) · [Откат приложения](#откат)
+
 ### Подготовка проверенных файлов
 
 Push коммита с префиксом `release(native-account):` запускает **Native Account candidate only**. Этот запуск только собирает AMD64-образ и сохраняет выключенный кандидат через receiver v4. Для обновления приложения предусмотрен отдельный ручной режим того же `deploy-production.yml`. Обычный запуск workflow и `force_full_build` могут задействовать Market Feeder. На время выкладки согласуйте окно без других production-релизов.
 
-На машине с проверенным коммитом получите SHA исходника приёмника и подготовьте два возможных диапазона миграции. Передайте оператору эти три файла через утверждённый канал. Сверьте SHA-256 на сервере со значениями, отдельно полученными с машины сборки.
+На машине с проверенным коммитом получите SHA исходника приёмника и подготовьте SQL перехода с рабочей ревизии 0018. Передайте оператору оба файла через утверждённый канал. Сверьте SHA-256 на сервере со значениями, отдельно полученными с машины сборки.
 
 ```bash
 set -euo pipefail
@@ -93,15 +172,14 @@ transfer="$(mktemp -d)"
 git show "$r4_sha:deploy/scripts/deploy.sh" > "$transfer/deploy.sh"
 cd backend
 export DATABASE_URL=postgresql+asyncpg://127.0.0.1/unused PYTHONPATH=.
-alembic upgrade 0016_monitor_gateway_ownership:0018_monitor_native_reports --sql > "$transfer/from-0016.sql"
-alembic upgrade 0017_monitor_broker_directory:0018_monitor_native_reports --sql > "$transfer/from-0017.sql"
+alembic upgrade 0018_monitor_native_reports:0019_monitor_native_wss --sql > "$transfer/from-0018.sql"
 printf 'R4 commit %s\n' "$r4_sha"
-(cd "$transfer" && shasum -a 256 deploy.sh from-0016.sql from-0017.sql)
+(cd "$transfer" && shasum -a 256 deploy.sh from-0018.sql)
 ```
 
 ### Серверная подготовка оператором
 
-После одобрения окна работ выполните этот блок на huseynovlar-main. Перед запуском подтвердите, что оператору доступно отдельное закрытое хранилище текущего ключа Credential Vault, конфигурации R3 Gateway и его ключей. Для восстановления нужны прежние значения установки, KEK, key ID, разрешённых точек доступа и spool. Сверьте все три SHA-256 и подставьте их в блок. Команды проверяют наличие прежних образов, сохраняют указатели отката, создают резервную копию PostgreSQL и устанавливают receiver через штатный root-инсталлятор. Миграции применяются до обновления Backend. Схемы 0017/0018 добавляют каталог и таблицы отчётов. Данные счетов, Vault и Ledger сохраняются.
+После одобрения окна работ выполните этот блок на huseynovlar-main. Перед запуском подтвердите, что оператору доступно отдельное закрытое хранилище текущего ключа Credential Vault, конфигурации R3 Gateway и его ключей. Для восстановления нужны прежние значения установки, KEK, key ID, разрешённых точек доступа и spool. Сверьте оба SHA-256 и подставьте их в блок. Команды проверяют наличие прежних образов, сохраняют указатели отката, создают резервную копию PostgreSQL и устанавливают receiver через штатный root-инсталлятор. Миграции применяются до обновления Backend. Миграция 0019 добавляет таблицы допуска Stage 7 и разрешает SQL NULL для неизвестного Magic.
 
 ```bash
 set -euo pipefail
@@ -109,11 +187,10 @@ umask 077
 base=/opt/huseynovlar-terminal
 transfer=/absolute/private/path/to/reviewed-r4-files
 receiver_sha='<SHA-256 deploy.sh с машины сборки>'
-sql_0016_sha='<SHA-256 from-0016.sql с машины сборки>'
-sql_0017_sha='<SHA-256 from-0017.sql с машины сборки>'
+sql_0018_sha='<SHA-256 from-0018.sql с машины сборки>'
 (
   cd "$transfer"
-  printf '%s  %s\n' "$receiver_sha" deploy.sh "$sql_0016_sha" from-0016.sql "$sql_0017_sha" from-0017.sql |
+  printf '%s  %s\n' "$receiver_sha" deploy.sh "$sql_0018_sha" from-0018.sql |
     sha256sum -c --strict
 )
 backup="$(mktemp -d /var/tmp/terminal-r4-backup.XXXXXXXX)"
@@ -144,9 +221,8 @@ revision() {
   flock -n 9
   before="$(revision)"
   case "$before" in
-    0016_monitor_gateway_ownership) migration=from-0016.sql ;;
-    0017_monitor_broker_directory) migration=from-0017.sql ;;
-    0018_monitor_native_reports) migration= ;;
+    0018_monitor_native_reports) migration=from-0018.sql ;;
+    0019_monitor_native_wss) migration= ;;
     *) printf 'Unexpected Alembic revision: %s\n' "$before" >&2; exit 1 ;;
   esac
   if [ -n "$migration" ]; then
@@ -154,32 +230,31 @@ revision() {
       'PGPASSWORD="$POSTGRES_PASSWORD" psql -Xw -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' \
       < "$transfer/$migration"
   fi
-  test "$(revision)" = 0018_monitor_native_reports
+  test "$(revision)" = 0019_monitor_native_wss
 ) 9<>"$base/.deploy.lock"
 ```
 
 Если старые указатели образов отсутствуют или отличаются от запущенных контейнеров, остановите подготовку и сверяйте фактические теги до обновления. Сохраните `MT5_MONITOR_NATIVE_FINANCIAL_ENABLED=false` и `MT5_MONITOR_NATIVE_REAL_ENABLED=false` в эффективной конфигурации Backend. Существующий ключ верификации Stage 7 сохраните для LEGACY. Настройки `verifier_origin` в private JSON Native на этом этапе отсутствуют.
 
-### GitHub Actions и запуск существующего Gateway
+### Ключ WSS Gateway
 
-1. После отдельного разрешения отправьте проверенный коммит в `main`. Дождитесь квитанции **Native-only receipt** c `enabled=false terminal_services=untouched`, тегом и digest. Проверенный каталог кандидата находится в `/opt/huseynovlar-terminal/native-account-releases/<12 hex SHA>-<run ID>-<run attempt>`. Повтор доставки использует тот же тег и digest. Повторная сборка получает отдельный тег.
-2. Убедитесь, что `main` указывает на утверждённый SHA. В **Actions → Deploy production → Run workflow** выберите `main`, введите полный SHA в `r4_application_sha`, оставьте `force_full_build` выключенным. Этот режим использует уже установленный Terminal Compose, проверяет ревизию 0018 и поднимает Backend до прохождения healthcheck, затем Frontend. Квитанция **R4 application receipt** подтверждает область `backend,frontend` и `native=untouched`. Worker, Redis, PostgreSQL и Market Ingest не входят в область применения. Обычный production workflow продолжает брать базу сравнения от последнего полного релиза Terminal.
-3. После одобрения запуска используйте Compose из каталога кандидата, подтвердите SHA-256 и `installed-image-id` по инструкции R3. Сохраните существующие имя Compose project и файлы R3 `native_env`, config, токен, ключи и spool. Переключите Compose **в том же проекте** с R3 на R4. Сначала выполните `native_compose stop gateway` с файлами R3 и дождитесь остановки. Затем с файлами кандидата допишите `-p "$native_project"` к вызову Compose в функции `native_compose` и выполните:
+Сохраните действующие значения Credential Vault, установки и ключей assignment. Сгенерируйте отдельный Ed25519 в закрытом каталоге с режимом 0700.
 
-   ```bash
-   NATIVE_MT5_ACCOUNT_ENABLED=false native_compose config --quiet
-   NATIVE_MT5_ACCOUNT_ENABLED=false native_compose run --rm --no-deps gateway validate-config /run/native/config.json
-   NATIVE_MT5_ACCOUNT_ENABLED=true native_compose up -d --no-deps --no-build --wait gateway
-   native_compose exec -T gateway /native-account-gateway healthcheck
-   ```
+```bash
+umask 077
+openssl genpkey -algorithm ED25519 -out monitor-wss-key.pem
+openssl pkey -in monitor-wss-key.pem -pubout -out monitor-wss-public.pem
+```
 
-   Храните значение `NATIVE_MT5_ACCOUNT_ENABLED=false` в файле окружения. Передайте `true` только согласованному запуску. Сохраните режим диагностики. Встроенный healthcheck подтверждает работу процесса. Финансовый `/readyz` возвращает 503 до появления подтверждённых данных. Существующее NATIVE-назначение восстанавливается через Registry и прежний Credential Vault. Если у R3 был явный список `connection_ids`, при первом запуске сохраните его. Для автоматического назначения других одобренных счетов после проверки освободите этот фильтр установки. Счёт LEGACY сохраняет владельца при обновлении. [Проверка образа и параметры существующего Compose](MT5_NATIVE_ACCOUNT_DEPLOYMENT_R3.md#4-настройка-и-первый-запуск)
+Загрузите открытый PEM как многострочное значение `MT5_MONITOR_NATIVE_WSS_PUBLIC_KEY` в существующее эффективное окружение Backend перед ручным запуском R4 application. Оставьте `MT5_MONITOR_NATIVE_FINANCIAL_ENABLED=false` и `MT5_MONITOR_NATIVE_REAL_ENABLED=false`. Эти два флага относятся к прежнему внешнему пути. Для WSS ключ разрешает защищённое наблюдение REAL и проверку индивидуальных допусков. Секрет Gateway монтируется только для чтения из `NATIVE_MT5_WSS_SIGNER_FILE`. Файл должен быть доступен контейнерному UID 10001 и закрыт для остальных пользователей.
 
-### Откат
+В приватной конфигурации кандидата установите `"wss_signer_file": "/run/secrets/monitor_wss_signer"`, `"history_spool_dir": "/var/lib/native-account/history"` и `"connection_ids": []`. Сохраните проверенные TLS-имена и явные ограничения вместимости. Реестр выдаёт назначения по свободным слотам. Сохраните прежний env и конфигурацию для отката. Порядок обновления образов и проверки квитанций приведён выше.
+
+## Откат
 
 Если healthcheck при выкладке падает, R4 receiver возвращает прежние образы Backend и Frontend. При откате после приёмки остановите только R4 Gateway и используйте прежние файлы R3, тег образа, проект, spool и конфигурацию. Оставьте R4 выключенным. Остановите счета, для которых используются только записи нового каталога. Для существующих R3 точек доступа действует статическая конфигурация. Прежний Gateway запускайте только после подтверждения остановки R4. Для отдельной смены владельца действуют требования Stage 7 к дренированию и epoch. [Процедура передачи владельца](MT5_NATIVE_ACCOUNT_DEPLOYMENT_R3.md#6-передача-существующего-назначения-и-rollback)
 
-Если после успешной выкладки нужно вручную вернуть Backend и Frontend, используйте сохранённые указатели из той же резервной копии. Откройте согласованное окно без параллельного релиза. Миграции 0017 и 0018, Credential Vault и Balance Ledger при откате образов сохраняются.
+Используйте следующий откат Backend и Frontend до первой публикации WSS-only. Миграции 0017, 0018 и 0019, Credential Vault и Balance Ledger сохраняются. После публикации прежние образы могут обрабатывать отсутствующий Magic как число и возвращать ошибку. В этом случае приостановите Native Gateway и исправьте проблему выпуском, совместимым с 0019. Сохраняйте значения NULL и принятую историю. Откат схемы 0019 запрещён после записи строк с неизвестным Magic.
 
 ```bash
 set -euo pipefail
@@ -209,10 +284,10 @@ backup=/var/tmp/terminal-r4-backup.REPLACE
 
 ### Единая приёмка в Accounts & Brokers
 
-1. Откройте существующий зарегистрированный DEMO-счёт. Сверьте UUID, режим, точное имя сервера и возобновление WSS. Investor Password остаётся в Credential Vault. Повторный ввод требуется только при отдельной подтверждённой необходимости сменить пароль. Проверьте выбор DEMO / REAL, каталог и ручной ввод точного имени. Неизвестный endpoint ожидает подтверждения, а REAL остаётся закрытым. Для второго одобренного DEMO после регистрации проверьте автоматическое назначение в том же Gateway.
+1. Начните с REAL Standard Cent USC. Сверьте UUID, режим и точное имя сервера. При настроенном WSS-ключе каталог может разрешить запуск REAL в режиме наблюдения. Investor Password хранится в Credential Vault. Для второго счёта проверьте автоматическое назначение в том же Gateway.
 2. Откройте **Connection diagnostics → Gateway report**. Проверьте broker build, среду, совпадение записи, наблюдаемый маркер Investor, команды WSS, структуру расширения, аренду и счётчики переподключений. Проверьте попытки синхронизации истории и состояние подтверждённого покрытия. Из интерфейса можно выгрузить защищённый JSON с метаданными, счётчиками, валютой и временем. Исходные кадры, идентификаторы счёта, суммы и credentials в экспорт не входят.
-3. После подключения независимого источника и отдельного согласования откройте Native-публикацию для контролируемого DEMO через `MT5_MONITOR_NATIVE_FINANCIAL_ENABLED`. Сверьте Investor Mode и привязку сессии в официальном WebTerminal, два разнесённых снимка с изменившимся floating P&L и два пересекающихся окна истории с реальными исполнениями и балансными операциями. Сверьте суммы, валюту, tickets, комиссии, swaps, fees и временные метки. Проверьте переход `SYNCING_HISTORY` → `LIVE` только после свежей аттестации и подтверждённого покрытия, затем переподключение без дублей. Сверьте результат в Balance Ledger и финансовых модулях текущего Terminal. [Матрица протокольных доказательств](MT5_NATIVE_ACCOUNT_R4_RUNTIME.md)
-4. Оставьте REAL admission выключенным до отдельных проверок REAL USD и REAL USC. Сверьте режим, валюту, комиссии и однократное приведение USC к USD. Для неподтверждённых данных ожидайте блокировку финансового допуска, даже если WSS соединён.
+3. Для WSS-only используйте индивидуальную сверку с официальным MT5, допуск и проверку автономного восстановления через Accounts & Brokers. [Единая финансовая приёмка](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md#единая-приёмка-в-terminal)
+4. Допустите REAL USD и DEMO отдельно после сверки каждого счёта. Сверьте валюту, комиссии и однократное приведение USC к USD. При неподтверждённых данных Inspector показывает причину блокировки финансового допуска.
 
 ## Локальные измерения
 
@@ -227,7 +302,7 @@ go test -race ./...
 go test ./internal/gateway -run '^$' -bench 'Benchmark(PoolStatus|SignAssignmentPermit)$' -benchmem -count 3
 ```
 
-## Состояние приёмки
+## Результаты предыдущих локальных проверок R4
 
 - Go unit, race, vet и fuzz финансовых записей, каталога символов и свечей прошли. Собран статический бинарник Linux/AMD64.
 - Backend с локальным PostgreSQL прошёл 470 тестов. Тест цепочки Caddy/Nginx пропущен из-за отсутствия исполняемых файлов. Миграции проверены с чистой схемы и с 0016, включая откат 0018 и повторное применение. Сквозной Stage 7 fixture подтвердил TLS/WSS, ротацию credentials, fencing, изоляцию DEMO/REAL, денежное преобразование USC, повтор окна после потерянного ACK и дедупликацию Ledger. Этот прогон также проверил отображение состояний по данным Backend в Accounts & Brokers.

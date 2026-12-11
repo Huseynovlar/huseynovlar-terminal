@@ -6,6 +6,7 @@ import { ArrowRight, ArrowUpRight, Clock, TrendingDown, TrendingUp } from "lucid
 
 import { SplitViewInspector } from "@/components/core";
 import { formatSignedUsd } from "@/components/m5/chart-indicators";
+import { MISSING_VALUE } from "@/design-system";
 import { canonicalMarketSymbol } from "@/framework/open-market-ws";
 import { formatTerminalDateTime } from "@/framework/use-utc-clock";
 import { formatAccountLabel } from "@/lib/account-label";
@@ -39,7 +40,7 @@ export interface RoundTripTrade {
   commission_swap_usd?: number;
   net_pnl_usd: number;
   native_net_by_currency?: Record<string, number>;
-  magic_number: number;
+  magic_number: number | null;
   robot_name: string;
   notes: string;
   tags: string[];
@@ -320,7 +321,7 @@ export function TradeExecutionInspector({
             <div className="flex items-center justify-between gap-2">
               <span className="text-[var(--text-secondary)]">Робот / Magic</span>
               <span className="font-sans text-[var(--text-primary)]">
-                {trade.magic_number > 0 ? (
+                {trade.magic_number === null ? MISSING_VALUE : trade.magic_number > 0 ? (
                   <>
                     {trade.robot_name}{" "}
                     <span className="font-mono text-[10px] text-[var(--text-secondary)]">

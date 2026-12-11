@@ -100,14 +100,14 @@ func (s *verifiedSession) FinancialAccount(ctx context.Context) (Capture, accoun
 	consistent := capture.matchesAssignment(s.target)
 	marker := requireInvestorMarker(capture.Access) == nil
 	if !consistent || !marker {
-		s.worker.recordSessionObservation(s.session, capture, consistent, marker, rtt, false)
+		s.worker.recordSessionObservation(s.session, capture, consistent, marker, rtt, false, "")
 		if !consistent {
 			return Capture{}, accountTotals{}, errIdentity
 		}
 		return Capture{}, accountTotals{}, errInvestorMarker
 	}
 	capture.Positions, capture.Orders, err = s.session.PositionSnapshot(ctx)
-	s.worker.recordSessionObservation(s.session, capture, true, true, rtt, err == nil)
+	s.worker.recordSessionObservation(s.session, capture, true, true, rtt, err == nil, "")
 	s.worker.modifyStatus(func(state *Status) { state.Captures++ })
 	if err != nil {
 		if ctx.Err() != nil {

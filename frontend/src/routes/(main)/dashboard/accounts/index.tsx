@@ -50,7 +50,7 @@ import { apiRequest, apiRequestRaw } from "@/framework/api-client";
 import { useI18n } from "@/framework/i18n";
 import { formatAccountWithBroker } from "@/lib/account-label";
 import { useTerminalStore } from "@/framework/terminal-store";
-import { useLiveEvents } from "@/framework/use-live-socket";
+import { historyChanged, useLiveEvents } from "@/framework/use-live-socket";
 import { exportFile } from "@/lib/export-file";
 import { localizeRobotStatus } from "@/lib/status-labels";
 
@@ -119,7 +119,7 @@ interface AccountDetailResponse extends AccountRow {
   }>;
   open_positions: Array<{
     position_ticket: number;
-    magic_number: number;
+    magic_number: number | null;
     symbol: string;
     side: string;
     volume: number;
@@ -138,7 +138,7 @@ interface AccountDetailResponse extends AccountRow {
     id: string;
     mt5_deal_ticket: number;
     symbol: string;
-    magic_number: number;
+    magic_number: number | null;
     side: string;
     volume: number;
     price: number;
@@ -374,6 +374,7 @@ function AccountsAndBrokersPage() {
       const accId = String(d.account_id ?? "");
       if (accId) {
         const nextConnected = typeof d.terminal_connected === "boolean" ? d.terminal_connected : undefined;
+        const integrityFailure = d.source === "MT5_MONITORING" && d.financial_state === "INTEGRITY_FAILURE";
         const incomingBal = typeof d.balance_usd === "number" ? d.balance_usd : undefined;
         const incomingEq = typeof d.equity_usd === "number" ? d.equity_usd : undefined;
         const nowIso = new Date().toISOString();
@@ -381,7 +382,7 @@ function AccountsAndBrokersPage() {
           prev.map((a) => {
             if (a.id !== accId) return a;
             const online = nextConnected ?? a.terminal_connected;
-            const keepPrevBal = !online || (incomingBal === 0 && a.last_balance_usd > 0);
+            const keepPrevBal = !online || (d.source !== "MT5_MONITORING" && incomingBal === 0 && a.last_balance_usd > 0);
             const nextBal = !keepPrevBal && incomingBal !== undefined ? incomingBal : a.last_balance_usd;
             const nextEq = !keepPrevBal && incomingEq !== undefined ? incomingEq : a.last_equity_usd;
             const rawPing = typeof d.ping_ms === "number" ? d.ping_ms : a.last_ping_ms;
@@ -400,7 +401,7 @@ function AccountsAndBrokersPage() {
               last_heartbeat_at: nowIso,
               heartbeat_age_sec: 0,
               balance_updated_at: !keepPrevBal ? nowIso : a.balance_updated_at,
-              has_balance: a.has_balance || nextBal > 0 || nextEq > 0,
+              has_balance: !integrityFailure && (a.has_balance || (!keepPrevBal && incomingBal !== undefined)),
               open_positions_count: Number(d.open_count ?? a.open_positions_count),
             };
           }),
@@ -408,9 +409,11 @@ function AccountsAndBrokersPage() {
         setDetail((prev) => {
           if (prev?.id !== accId) return prev;
           const online = nextConnected ?? prev.terminal_connected;
-          const keepPrevBal = !online || (incomingBal === 0 && prev.last_balance_usd > 0);
+          const keepPrevBal = !online || (d.source !== "MT5_MONITORING" && incomingBal === 0 && prev.last_balance_usd > 0);
           return {
             ...prev,
+            terminal_connected: online,
+            has_balance: !integrityFailure && (prev.has_balance || (!keepPrevBal && incomingBal !== undefined)),
             last_balance_usd: !keepPrevBal && incomingBal !== undefined ? incomingBal : prev.last_balance_usd,
             last_equity_usd: !keepPrevBal && incomingEq !== undefined ? incomingEq : prev.last_equity_usd,
             last_floating_pnl_usd: Number(d.floating_pnl_usd ?? prev.last_floating_pnl_usd),
@@ -423,10 +426,12 @@ function AccountsAndBrokersPage() {
         });
       }
     } else if (evt.type === "entity.changed") {
-      const ent = String((evt.data as Record<string, unknown>)?.entity ?? "");
+      const ent = String(evt.domain ?? evt.data?.domain ?? evt.data?.entity ?? "");
       if (ent === "broker") {
         void loadBrokers();
         void loadAccounts();
+      } else if (selectedId && historyChanged(evt, selectedId)) {
+        void loadDetail(selectedId);
       } else if (ent === "account" || ent === "robot") {
         void loadAccounts();
         if (selectedId) void loadDetail(selectedId);
@@ -1152,8 +1157,8 @@ function AccountsAndBrokersPage() {
                   </span>
                   {detail ? (
                     <span className="text-xs text-[var(--text-secondary)]">
-                      {detail.name} · {detail.mt5_server} · Маржа: {fmtUsd(detail.margin_usd)} · Свободно:{" "}
-                      {fmtUsd(detail.free_margin_usd)}
+                      {detail.name} · {detail.mt5_server} · Маржа: {detail.has_balance ? fmtUsd(detail.margin_usd) : MISSING_VALUE} · Свободно:{" "}
+                      {detail.has_balance ? fmtUsd(detail.free_margin_usd) : MISSING_VALUE}
                     </span>
                   ) : null}
                 </div>
@@ -1370,7 +1375,7 @@ function AccountsAndBrokersPage() {
                               magic_number: d.magic_number,
                               robot_name:
                                 detail.robots.find((r) => r.magic_number === d.magic_number)?.name ||
-                                (d.magic_number > 0 ? `EA #${d.magic_number}` : "Ручная"),
+                                (d.magic_number === null ? MISSING_VALUE : d.magic_number > 0 ? `EA #${d.magic_number}` : "Ручная"),
                               notes: "",
                               tags: [],
                               rating: null,
@@ -1403,7 +1408,7 @@ function AccountsAndBrokersPage() {
                                   {d.net_profit_usd == null ? "—" : fmtSignedUsd(d.net_profit_usd)}
                                 </td>
                                 <td className="px-2.5 py-1.5 text-right text-[var(--text-secondary)]">
-                                  {d.magic_number > 0 ? `#${d.magic_number}` : "Ручная"}
+                                  {d.magic_number === null ? MISSING_VALUE : d.magic_number > 0 ? `#${d.magic_number}` : "Ручная"}
                                 </td>
                               </tr>
                             );

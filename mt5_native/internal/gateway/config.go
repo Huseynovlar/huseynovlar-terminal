@@ -29,8 +29,10 @@ type Configuration struct {
 	VerifierOrigin  string                      `json:"verifier_origin,omitempty"`
 	VerifierCAFile  string                      `json:"verifier_ca_file,omitempty"`
 	VerifierKeyFile string                      `json:"verifier_public_key_file,omitempty"`
+	WSSSignerPath   string                      `json:"wss_signer_file,omitempty"`
 
-	key ed25519.PrivateKey
+	key    ed25519.PrivateKey
+	wssKey ed25519.PrivateKey
 }
 
 func LoadConfiguration(path string) (Configuration, error) {
@@ -84,6 +86,12 @@ func LoadConfiguration(path string) (Configuration, error) {
 		return cfg, err
 	}
 	cfg.key, err = readSigner(cfg.SignerPath)
+	if err == nil && cfg.WSSSignerPath != "" {
+		cfg.wssKey, err = readSigner(cfg.WSSSignerPath)
+		if err == nil && (cfg.key.Equal(cfg.wssKey) || cfg.HistorySpoolDir == "") {
+			err = errors.New("WSS financial evidence requires a separate signing key and history spool")
+		}
+	}
 	return cfg, err
 }
 

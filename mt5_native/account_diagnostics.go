@@ -135,3 +135,13 @@ func (c *Client) AccountTrace() AccountWireTrace {
 // AccountChanges signals an account or position notification. The signal
 // requests reconciliation; it carries no financial data or sequence claim.
 func (c *Client) AccountChanges() <-chan struct{} { return c.accountChanges }
+
+func (c *Client) signalAccountChange() {
+	if c.accountChanges == nil {
+		return
+	}
+	select {
+	case c.accountChanges <- struct{}{}:
+	default:
+	}
+}

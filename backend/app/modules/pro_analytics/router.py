@@ -134,7 +134,7 @@ async def _load_normalized_deals(
         if not acc:
             continue
         div = _usd_divisor(acc.currency)
-        net_usd = (float(d.profit or 0.0) + float(d.commission or 0.0) + float(d.swap or 0.0)) / div
+        net_usd = sum(float(value or 0.0) for value in (d.profit, d.commission, d.swap, d.fee)) / div
         deal_dt = datetime.fromtimestamp(d.time_msc / 1000.0, tz=UTC) if d.time_msc else None
         normalized.append(
             {
@@ -145,7 +145,7 @@ async def _load_normalized_deals(
                 "symbol": d.symbol,
                 "side": "BUY" if int(d.deal_type or 0) == 0 else "SELL",
                 "volume": float(d.volume or 0.0),
-                "magic": int(d.magic_number or 0),
+                "magic": d.magic_number,
                 "net_pnl_usd": round(net_usd, 4),
                 "commission_swap_usd": round((float(d.commission or 0.0) + float(d.swap or 0.0)) / div, 4),
                 "slippage_pts": float(getattr(d, "slippage_pts", 0.0) or 0.0),
@@ -403,6 +403,8 @@ async def generate_brief(
         by_broker[bname] = round(by_broker.get(bname, 0.0) + d["net_pnl_usd"], 2)
         by_account[d["account_id"]] = round(by_account.get(d["account_id"], 0.0) + d["net_pnl_usd"], 2)
         m = d["magic"]
+        if m is None:
+            continue
         entry = by_robot.setdefault(
             m, {"magic": m, "name": robot_names.get(m, f"EA #{m}"), "pnl_usd": 0.0, "deals": 0, "drift_flag": False}
         )

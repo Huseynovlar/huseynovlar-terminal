@@ -552,7 +552,11 @@ export function invalidateApiCacheByEvent(eventType: string, data?: Record<strin
       } else if (entity.includes("asset") || entity.includes("market") || entity.includes("ticker")) {
         invalidateApiCache("/assets");
         invalidateApiCache("/markets");
-      } else if (entity.includes("account") || entity.includes("robot") || entity.includes("trade")) {
+      } else if (entity === "trade") {
+        for (const path of ["/assets", "/journal", "/treasury", "/accounts", "/analytics", "/pro-analytics", "/dashboard", "/portfolio"]) {
+          invalidateApiCache(path);
+        }
+      } else if (entity.includes("account") || entity.includes("robot")) {
         invalidateApiCache("/analytics");
         invalidateApiCache("/dashboard");
         invalidateApiCache("/portfolio");

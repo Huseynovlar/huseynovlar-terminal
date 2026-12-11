@@ -106,6 +106,10 @@ Add Account registers Monitoring Only connections by broker and server. A regist
 
 After Disconnect, submitting Add Account for the same server, login, owner and mode restores the stopped registration and retains its existing history. The Native Inspector shows the most recent nonempty history observation alongside the latest observation when they differ.
 
-An administrator can request deals for a completed UTC day from the selected active Native connection. The Inspector downloads the private JSON and compares it with the operator's statement JSON locally. [History export and statement format](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md#одна-операторская-сверка-за-8-декабря)
+An administrator can request deals for a completed UTC day from the selected active Native connection. The Inspector downloads the private JSON and compares it locally with the original MetaTrader 5 history report. [History export and statement format](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md#одна-операторская-сверка-за-8-декабря)
 
 Accounts & Brokers uses the Terminal directory view for both assignment owners. Exness DEMO and REAL use the same read-only form. The account's verified type comes from the canonical account after the initial financial commit. [Native account integration](MT5_NATIVE_ACCOUNT_GATEWAY_RUNBOOK.md)
+
+### Accounts & Brokers Native admission
+
+The Native Inspector supports a completed UTC date range, direct MT5 HTML reconciliation and full financial admission with the one-time MT5 script export. The screen distinguishes a connected broker session, investor permissions, protected observation, history progress, approved financial LIVE data, staleness and integrity failure. [Operator acceptance](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md#единая-приёмка-в-terminal)

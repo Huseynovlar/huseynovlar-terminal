@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import case, insert, select, text, update
 
 from app.db.models import ExnessProfile
-from app.modules.mt5_monitor.ownership import native_key, native_server_modes
+from app.modules.mt5_monitor.ownership import allows_real_observation, native_key, native_server_modes
 from app.modules.mt5_monitor.schema_v1 import broker_directory, connections
 
 AccountMode = Literal["DEMO", "REAL"]
@@ -139,7 +139,7 @@ def verified(row, settings):
 def admitted(row, settings):
     return (
         verified(row, settings) and native_key(settings) is not None
-        and (row["account_mode"] == "DEMO" or settings.mt5_monitor_native_real_enabled)
+        and (row["account_mode"] == "DEMO" or allows_real_observation(settings))
     )
 
 
@@ -172,7 +172,7 @@ async def public_catalog(db, settings):
 async def native_policy(db, settings, server, mode):
     if native_server_modes(settings).get(server) == mode and mode is not None:
         return {"company": settings.mt5_monitor_companies[server], "endpoints": None, "profile_id": None}
-    if mode is None or native_key(settings) is None or mode == "REAL" and not settings.mt5_monitor_native_real_enabled:
+    if mode is None or native_key(settings) is None or mode == "REAL" and not allows_real_observation(settings):
         return None
     row = (await db.execute(select(broker_directory).where(
         broker_directory.c.server_key == server.lower(), broker_directory.c.account_mode == mode,

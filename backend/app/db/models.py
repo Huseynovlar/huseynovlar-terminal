@@ -322,7 +322,9 @@ class Deal(Base):
     mt5_deal_ticket: Mapped[int] = mapped_column(BigInteger, nullable=False)
     order_ticket: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     position_id: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, index=True)
-    magic_number: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, index=True)
+    magic_number: Mapped[int | None] = mapped_column(
+        BigInteger().evaluates_none(), nullable=True, default=0, index=True,
+    )
     symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     deal_type: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 0=BUY, 1=SELL
     entry_type: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 0=IN, 1=OUT, 2=INOUT, 3=OUT_BY
@@ -383,7 +385,7 @@ class OpenPositionLive(Base):
         ForeignKey("trading_accounts.id", ondelete="CASCADE"), nullable=False, index=True
     )
     position_ticket: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    magic_number: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    magic_number: Mapped[int | None] = mapped_column(BigInteger().evaluates_none(), nullable=True, default=0)
     symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     side: Mapped[str] = mapped_column(String(8), nullable=False)  # BUY | SELL
     volume: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)

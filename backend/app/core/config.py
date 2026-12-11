@@ -182,6 +182,7 @@ class Settings(BaseSettings):
     )
     mt5_monitor_native_real_enabled: bool = Field(default=False, alias="MT5_MONITOR_NATIVE_REAL_ENABLED")
     mt5_monitor_native_financial_enabled: bool = Field(default=False, alias="MT5_MONITOR_NATIVE_FINANCIAL_ENABLED")
+    mt5_monitor_native_wss_key: str = Field(default="", alias="MT5_MONITOR_NATIVE_WSS_PUBLIC_KEY")
     mt5_monitor_directory_tls_names: list[str] = Field(
         default_factory=list, alias="MT5_MONITOR_DIRECTORY_TLS_NAMES"
     )

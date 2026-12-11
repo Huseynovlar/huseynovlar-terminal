@@ -19,7 +19,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
 from app.db.models import TradingAccount, User
 from app.modules.brokers.mt5_monitor import Mt5MonitoringAdapter
-from app.modules.mt5_monitor import history_export
+from app.modules.mt5_monitor import history_export, wss_admission
 from app.modules.mt5_monitor.broker_directory import (
     AccountMode,
     Approval,
@@ -32,13 +32,16 @@ from app.modules.mt5_monitor.broker_directory import (
     native_policy,
     public_catalog,
     public_entry,
+    serialize_updates,
     withdraw,
 )
-from app.modules.mt5_monitor.ownership import native_server_modes
+from app.modules.mt5_monitor.ownership import native_server_modes, wss_key
 from app.modules.mt5_monitor.schema_v1 import (
     connections,
     directory_candidates,
     native_reports,
+    native_wss_admissions,
+    native_wss_observations,
     operations,
     portfolio_state,
 )
@@ -292,7 +295,7 @@ def describe_connection(row):
     if (result["gateway_owner"] == "NATIVE" and lease_expires is not None
             and lease_expires <= datetime.now(UTC).timestamp()
             and result["actual"] in {"LIVE", "SYNCING_HISTORY", "INVESTOR_ACCESS_UNVERIFIED",
-                                     "VERIFYING_INVESTOR_ACCESS", "AUTHENTICATING"}):
+                                     "VERIFYING_INVESTOR_ACCESS", "AUTHENTICATING", "DIAGNOSTIC_OBSERVATION"}):
         result["actual"] = "LEASE_EXPIRED"
     if result["actual"] in {"LIVE", "SYNCING_HISTORY"}:
         age = datetime.now(UTC).timestamp() * 1000 - (result["captured_at_ms"] or 0)
@@ -370,10 +373,19 @@ async def list_connections(
         result = []
         native_rows = rows.mappings().all()
         exports = await history_export.optional_jobs(native_rows)
+        admissions = {}
+        if native_rows and wss_key(settings) is not None:
+            records = await db.execute(select(native_wss_admissions).where(
+                native_wss_admissions.c.connection_id.in_([row["id"] for row in native_rows]),
+            ))
+            admissions = {row["connection_id"]: wss_admission.directory_admission(row) for row in records.mappings()}
         for row in native_rows:
             policy = native[row["server"], row["native_account_mode"]]
-            result.append(dict(row, broker_company=policy["company"], endpoints=policy["endpoints"],
-                               history_export_requested=row["id"] in exports))
+            entry = dict(row, broker_company=policy["company"], endpoints=policy["endpoints"],
+                         history_export_requested=row["id"] in exports)
+            if admission := admissions.get(row["id"]):
+                entry["wss_admission"] = admission
+            result.append(entry)
         return result
     directory = {row["server"]: row for row in await directory_rows(db)} if view == "terminal" else {}
     projection = connections.c.projection
@@ -396,7 +408,8 @@ async def list_connections(
             entry["broker"] = policy["company"]
             entry["broker_id"] = row["broker_id"] or policy["profile_id"] or entry["broker_id"]
         entry["financial"] = None
-        if row["observed_at"] and entry["primary_source"] and row["observed_source"] == entry["primary_source"]:
+        if (row["observed_at"] and entry["primary_source"] and row["observed_source"] == entry["primary_source"]
+                and (entry["primary_source"] != "MT5_MONITORING" or entry["actual"] in {"LIVE", "SYNCING_HISTORY"})):
             entry["financial"] = {
                 "updated_at": row["observed_at"],
                 "currency": row["observed_currency"],
@@ -520,11 +533,12 @@ async def request_history_export(
         "from": start, "until": end, "day": day.day.isoformat(),
     }
     await record_audit(db, user_id=user.id, action="monitor.history_export.request",
-                       resource_type="monitor_connection", resource_id=row["id"], details={"day_utc": job["day"]})
+                       resource_type="monitor_connection", resource_id=row["id"],
+                       details={"day_utc": job["day"], "from": start, "until": end})
     await db.commit()
     if not await history_export.save(redis, history_export.job_key(row["id"]), json.dumps(job)):
         previous = await history_export.get_job(redis, row)
-        if not previous or (previous["operator"], previous["day"]) != (str(user.id), job["day"]):
+        if not previous or (previous["operator"], previous["from"], previous["until"]) != (str(user.id), start, end):
             raise HTTPException(409, "A history export is already queued for this connection")
         job = previous
     return JSONResponse({"job": job["job"]}, status_code=202, headers=history_export.NO_STORE)
@@ -549,6 +563,75 @@ async def download_history_export(
     return Response(raw, media_type="application/json", headers={
         **history_export.NO_STORE, "Content-Disposition": f'attachment; filename="mt5-history-{job["day"]}.json"',
     })
+
+
+@router.post("/{connection_id}/wss-admission", status_code=202, dependencies=[Depends(secure_request)])
+async def request_wss_admission(
+    connection_id: UUID, request: Request, user=Depends(require_admin),
+    db=Depends(get_db), settings=Depends(get_settings),
+):
+    if wss_key(settings) is None:
+        raise HTTPException(503, "Native WSS admission is not configured")
+    body = await secret_body(request, wss_admission.StartAdmission, max_bytes=history_export.MAX_BYTES)
+    await serialize_updates(db)
+    row = await export_connection(connection_id, db, settings)
+    redis = await history_export.cache()
+    job = await history_export.get_job(redis, row)
+    if not job or (job["job"], job["operator"]) != (str(body.job), str(user.id)):
+        raise HTTPException(404)
+    result = await history_export.get_result(redis, job)
+    if result is None:
+        raise HTTPException(409, "Broker history is still being read")
+    profile = wss_admission.prepare_profile(body, history_export.decrypt_result(result, vault_key(settings), job), row)
+    admission = await wss_admission.get_admission(db, row["id"])
+    superseded = (
+        admission is not None and admission["revoked_reason"] is None and "approved_at_ms" in admission["profile"]
+    )
+    admission_id = str(uuid4())
+    profile["operator"] = str(user.id)
+    fields = dict(admission_id=admission_id, profile=profile, revoked_reason=None)
+    if admission:
+        await db.execute(update(native_wss_admissions).where(
+            native_wss_admissions.c.connection_id == row["id"],
+        ).values(**fields))
+    else:
+        await db.execute(insert(native_wss_admissions).values(connection_id=row["id"], **fields))
+    if superseded:
+        await db.execute(update(connections).where(connections.c.id == row["id"]).values(
+            actual="PROVISIONING", epoch=row["epoch"] + 1, lease_owner=None, lease_expires=None,
+            native_credential_claim=None, native_session_binding=None, live_session=None, stream_session=None,
+        ))
+    await record_audit(db, user_id=user.id, action="monitor.wss_admission.request",
+                       resource_type="monitor_connection", resource_id=row["id"],
+                       details={"admission_id": admission_id, "anchor": profile["anchor"],
+                                "superseded": admission["admission_id"] if superseded else None})
+    await db.commit()
+    return JSONResponse({"admission_id": admission_id}, status_code=202, headers=history_export.NO_STORE)
+
+
+@router.get("/{connection_id}/wss-admission")
+async def wss_admission_status(
+    connection_id: UUID, request: Request, _=Depends(require_admin), db=Depends(get_db), settings=Depends(get_settings),
+):
+    if request.url.scheme != "https":
+        raise HTTPException(403, "TLS required")
+    if wss_key(settings) is None:
+        return JSONResponse({"state": "DISABLED"}, headers=history_export.NO_STORE)
+    row = await wss_admission.get_admission(db, connection_id)
+    if row is None:
+        result = {"state": "OBSERVATION"}
+    elif row["revoked_reason"] is not None:
+        result = {"state": "INTEGRITY_FAILURE", "reason": row["revoked_reason"]}
+    elif wss_admission.directory_admission(row) is None:
+        result = {"state": "REFERENCE_EXPIRED"}
+    elif "approved_at_ms" in row["profile"]:
+        result = {"state": "APPROVED"}
+    else:
+        observation = await db.scalar(select(native_wss_observations.c.snapshot).where(
+            native_wss_observations.c.connection_id == str(connection_id),
+        ))
+        result = {"state": "PENDING", "reason": (observation or {}).get("admission_reason")}
+    return JSONResponse(result, headers=history_export.NO_STORE)
 
 
 @router.get("/{connection_id}/native-report")
@@ -579,10 +662,12 @@ async def native_report(
     active = policy is not None and row["desired"] == "RUNNING" and (row["lease_expires"] or 0) > now
     published = active and state["actual"] in {"LIVE", "SYNCING_HISTORY"}
     sample = row["summary"] if active else None
+    connected = bool(sample and sample["identity_consistent"] and 0 <= now * 1000 - sample["observed_at_ms"] <= 30000)
     return JSONResponse({
         "schema": 1, "state": state["actual"], "expected_mode": row["native_account_mode"],
         "lease_active": active, "directory_approved": policy is not None,
         "investor_verified": published, "financial_snapshot_current": published,
+        "broker_connected": connected, "investor_mode": connected and sample["investor_marker"],
         "verified_history_from": row["history_from"], "verified_history_until": row["history_until"],
         "last_verified_capture_ms": row["captured_at_ms"] if published else None,
         "sample": sample,

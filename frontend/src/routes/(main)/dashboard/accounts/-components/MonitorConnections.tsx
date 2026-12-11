@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Combobox, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import { notify } from "@/components/ui/toast";
@@ -366,7 +366,7 @@ export function MonitorStatus({ connection, now }: { connection: MonitorConnecti
   const labels: Record<string, string> = { ...t.monitorBootstrap, ...t.monitorStatuses };
   const error =
     status.endsWith("_FAILED") ||
-    ["MASTER", "IDENTITY_MISMATCH", "ERROR", "AUTHORIZATION_REJECTED", "PROTOCOL_ERROR"].includes(status);
+    ["MASTER", "IDENTITY_MISMATCH", "ERROR", "AUTHORIZATION_REJECTED", "PROTOCOL_ERROR", "INTEGRITY_FAILURE"].includes(status);
   const warning = [
     "STALE", "WAITING_CAPACITY", "DISCONNECTED", "INVESTOR_ACCESS_UNVERIFIED",
     "FINANCIAL_DATA_UNAVAILABLE", "LEASE_HELD", "LEASE_EXPIRED", "CREDENTIAL_UNAVAILABLE",
@@ -418,6 +418,8 @@ type NativeReport = {
   state: string;
   expected_mode: AccountMode;
   lease_active: boolean;
+  broker_connected?: boolean;
+  investor_mode?: boolean;
   directory_approved: boolean;
   investor_verified: boolean;
   financial_snapshot_current: boolean;
@@ -442,7 +444,9 @@ type NativeReport = {
     captures: number;
     history: NativeHistorySample | null;
     nonempty_history?: NativeHistorySample | null;
-    verification_source?: "INDEPENDENT_SOURCE_UNCONFIGURED" | "INDEPENDENT_SOURCE_CONFIGURED" | null;
+    verification_source?: "INDEPENDENT_SOURCE_UNCONFIGURED" | "INDEPENDENT_SOURCE_CONFIGURED" | "WSS_SESSION_TRUST" | null;
+    financial_issue?: "MARGIN_RULES_UNVERIFIED" | "SYMBOL_UNVERIFIED" | "OPEN_COMMISSION_UNVERIFIED"
+      | "FINANCIAL_QUOTE_UNAVAILABLE" | "CURRENCY_CONVERSION_UNAVAILABLE" | null;
     commands: [number, number, number, number, number, number][];
   } | null;
 };
@@ -483,13 +487,11 @@ function MonitorNativeReport({ id }: { id: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
-
-  async function refresh() {
+  const refresh = useCallback(async (silent = false) => {
     if (controller.current) return;
     const request = new AbortController();
     controller.current = request;
-    setPending(true);
+    if (!silent) setPending(true);
     setError(false);
     try {
       const response = await apiRequestRaw(`${monitoringPath}/${id}/native-report`, { signal: request.signal });
@@ -502,10 +504,20 @@ function MonitorNativeReport({ id }: { id: string }) {
         setError(true);
       }
     } finally {
-      controller.current = null;
+      if (controller.current === request) controller.current = null;
       if (!request.signal.aborted) setPending(false);
     }
-  }
+  }, [id]);
+
+  useEffect(() => {
+    void refresh(true);
+    const timer = window.setInterval(() => { void refresh(true); }, 6000);
+    return () => {
+      window.clearInterval(timer);
+      controller.current?.abort();
+      controller.current = null;
+    };
+  }, [refresh]);
 
   async function download() {
     try {
@@ -536,9 +548,15 @@ function MonitorNativeReport({ id }: { id: string }) {
         <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 [&_dt]:text-[var(--text-secondary)]">
           <div><dt>{copy.lease}</dt><dd>{report.lease_active ? copy.active : MISSING_VALUE}</dd></div>
           <div><dt>{copy.directory}</dt><dd>{report.directory_approved ? t.monitorDirectory.verified : t.monitorDirectory.unverified}</dd></div>
-          <div><dt>{t.monitorDirectory.investorAccess}</dt><dd>{report.investor_verified ? t.monitorDirectory.verified : t.monitorDirectory.unverified}</dd></div>
-          <div><dt>{copy.financial}</dt><dd>{report.financial_snapshot_current ? t.monitorDirectory.verified : MISSING_VALUE}</dd></div>
+          <div><dt>{copy.connected}</dt><dd>{report.broker_connected ? copy.active : MISSING_VALUE}</dd></div>
+          <div><dt>{copy.investorMode}</dt><dd>{report.investor_mode ? t.monitorDirectory.verified : t.monitorDirectory.unverified}</dd></div>
+          <div><dt>{copy.financial}</dt><dd>{report.financial_snapshot_current
+            ? (report.state === "LIVE" ? copy.financialLive : copy.historySync)
+            : MISSING_VALUE}</dd></div>
           {sample && <>
+            {sample.financial_issue && (
+              <div><dt>{copy.financial}</dt><dd>{t.monitorDiagnostics[sample.financial_issue]}</dd></div>
+            )}
             {sample.verification_source === "INDEPENDENT_SOURCE_UNCONFIGURED" && !report.investor_verified && (
               <div><dt>{copy.verificationSource}</dt><dd>{copy.verificationSourceMissing}</dd></div>
             )}

@@ -27,13 +27,16 @@ Amount = Annotated[str, Field(pattern=r"^-?[0-9]{1,26}(\.[0-9]{1,324})?$")]
 class ExportDate(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     day: date
+    through: date | None = None
 
     def interval(self):
         today = datetime.now(UTC).date()
-        if not date(2000, 1, 1) <= self.day < today:
-            raise HTTPException(422, "Select a completed UTC day")
+        last = self.through or self.day
+        if not date(2000, 1, 1) <= self.day <= last < today or (last - self.day).days >= 31:
+            raise HTTPException(422, "Select up to 31 completed UTC days")
         start = datetime.combine(self.day, time.min, tzinfo=UTC)
-        return int(start.timestamp()), int((start + timedelta(days=1)).timestamp())
+        end = datetime.combine(last + timedelta(days=1), time.min, tzinfo=UTC)
+        return int(start.timestamp()), int(end.timestamp())
 
 
 class ExportDeal(BaseModel):

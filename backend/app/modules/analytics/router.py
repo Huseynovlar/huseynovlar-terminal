@@ -834,7 +834,8 @@ async def get_analytics_overview(
         acc_obj = acc_map.get(d.account_id)
         bid_key = (acc_obj.profile_id if acc_obj and acc_obj.profile_id else "unassigned")
         by_broker[bid_key].append(d)
-        by_robot[(d.account_id, d.magic_number)].append(d)
+        if d.magic_number is not None:
+            by_robot[(d.account_id, d.magic_number)].append(d)
         if d.deal_type == 0:
             long_deals.append(d)
         else:
@@ -1135,8 +1136,8 @@ def _serialize_deal(
         "position_id": d.position_id,
         "magic_number": d.magic_number,
         "robot_name": robot_map.get((d.account_id, d.magic_number), f"Magic #{d.magic_number}")
-        if d.magic_number
-        else "Manual",
+        if d.magic_number not in (None, 0)
+        else ("Manual" if d.magic_number == 0 else "—"),
         "symbol": d.symbol,
         "side": "BUY" if d.deal_type == 0 else "SELL",
         "entry": {0: "IN", 1: "OUT", 2: "INOUT", 3: "OUT_BY"}.get(d.entry_type, "INOUT"),
@@ -1385,8 +1386,13 @@ async def list_journal_round_trip_trades(
             else:
                 clean_tags.append(t)
 
-        magic = int(last_out.magic_number or first_in.magic_number or 0)
-        rob_name = robot_map.get((last_out.account_id, magic), "Ручная" if magic == 0 else f"EA #{magic}")
+        magic = None if any(deal.magic_number is None for deal in group) else (
+            last_out.magic_number or first_in.magic_number or 0
+        )
+        rob_name = (
+            robot_map.get((last_out.account_id, magic), "Ручная" if magic == 0 else f"EA #{magic}")
+            if magic is not None else "—"
+        )
         broker_name = brk.name if brk else ""
         account_display = serialize_broker_badge(broker_name, acc.mt5_login if acc else "", acc.name if acc else "")
 

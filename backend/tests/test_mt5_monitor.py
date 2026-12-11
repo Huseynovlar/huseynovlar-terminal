@@ -925,7 +925,8 @@ def test_history_proof_authenticates_contents_epoch_and_completion():
     key = Ed25519PrivateKey.generate()
     settings = SimpleNamespace(mt5_monitor_verifier_key=key.public_key(), mt5_monitor_installation="fixture")
     grant = SimpleNamespace(
-        connection_id=uuid4(), sub=uuid4(), epoch=2, login="123", server="demo", company="Demo", gateway_owner="LEGACY"
+        connection_id=uuid4(), sub=uuid4(), epoch=2, login="123", server="demo", company="Demo", gateway_owner="LEGACY",
+        trust_id=None,
     )
     stamp = int(time.time()) - 300
     manifest, pages = history_manifest(

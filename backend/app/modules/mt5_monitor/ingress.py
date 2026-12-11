@@ -21,22 +21,26 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app.core.config import get_settings
 from app.core.crypto import generate_account_api_key
 from app.core.database import get_db, get_session_factory
+from app.core.deps import record_audit
 from app.core.money import account_amount_to_usd
 from app.core.ws_hub import ws_hub
 from app.db.models import BalanceOperation, Deal, ExnessProfile, OpenPositionLive, TradingAccount
 from app.modules.balance_ledger.domain import add, money, report_usd
 from app.modules.balance_ledger.flags import capture
 from app.modules.balance_ledger.history_sync import HistoryEvent
+from app.modules.balance_ledger.schema_v1 import events as ledger_events
 from app.modules.balance_ledger.service import digest, event_payload, record, record_observed_anchor
-from app.modules.mt5_monitor import history_export
-from app.modules.mt5_monitor.broker_directory import DirectoryDiscovery, native_policy
-from app.modules.mt5_monitor.ownership import NATIVE_KEY_ID, native_key
+from app.modules.mt5_monitor import history_export, wss_admission
+from app.modules.mt5_monitor.broker_directory import DirectoryDiscovery, native_policy, serialize_updates
+from app.modules.mt5_monitor.ownership import NATIVE_KEY_ID, WSS_KEY_ID, allows_real_observation, native_key, wss_key
 from app.modules.mt5_monitor.router import secret_body, vault_key
 from app.modules.mt5_monitor.schema_v1 import (
     connections,
     directory_candidates,
     historical_orders,
     native_reports,
+    native_wss_admissions,
+    native_wss_observations,
     permits,
     receipts,
     store_projection,
@@ -65,7 +69,7 @@ class Permit(BaseModel):
     exp: int
     scope: Literal[
         "credential", "investor-history", "investor-replay", "investor-live", "diagnostic", "capacity", "progress",
-        "heartbeat", "session-report", "directory-candidates", "history-export",
+        "heartbeat", "session-report", "directory-candidates", "history-export", "wss-observation",
     ]
     capture_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     login: str
@@ -76,6 +80,7 @@ class Permit(BaseModel):
     challenge: str | None = None
     credential_claim: UUID | None = None
     investor_verified: StrictBool | None = None
+    trust_id: UUID | None = None
 
 
 def authorize(headers, scheme, scope, settings):
@@ -89,11 +94,13 @@ def authorize(headers, scheme, scope, settings):
             "credential", "diagnostic", "capacity", "progress", "heartbeat", "session-report",
             "directory-candidates", "history-export",
         }
-        native_assignment = assignment and jwt.get_unverified_header(token).get("kid") == NATIVE_KEY_ID
+        kid = jwt.get_unverified_header(token).get("kid")
+        native_assignment = assignment and kid == NATIVE_KEY_ID
+        is_wss = not assignment and kid == WSS_KEY_ID
         if assignment:
             key = native_key(settings) if native_assignment else settings.mt5_monitor_assignment_key
         else:
-            key = settings.mt5_monitor_verifier_key
+            key = wss_key(settings) if is_wss else settings.mt5_monitor_verifier_key
         if not key:
             raise ValueError
         claims = jwt.decode(
@@ -107,7 +114,8 @@ def authorize(headers, scheme, scope, settings):
         permit = Permit.model_validate(claims)
     except (ValueError, jwt.PyJWTError):
         raise HTTPException(403) from None
-    if permit.scope != scope or not 0 < permit.exp - permit.iat <= 120:
+    if (permit.scope != scope or not 0 < permit.exp - permit.iat <= 120
+            or is_wss != (permit.trust_id is not None) or scope == "wss-observation" and not is_wss):
         raise HTTPException(403)
     native = permit.gateway_owner == "NATIVE"
     if assignment and native != native_assignment:
@@ -117,16 +125,18 @@ def authorize(headers, scheme, scope, settings):
     if native and (
         permit.account_mode is None
         or native_key(settings) is None
-        or permit.account_mode == "REAL" and not settings.mt5_monitor_native_real_enabled
+        or permit.account_mode == "REAL" and not (
+            allows_real_observation(settings) if is_wss or assignment else settings.mt5_monitor_native_real_enabled
+        )
         or (not assignment and (
-            not settings.mt5_monitor_native_financial_enabled
+            not (is_wss or settings.mt5_monitor_native_financial_enabled)
             or permit.investor_verified is not True
             or permit.credential_claim is None
             or not permit.company or not permit.capture_digest
             or not permit.challenge or len(permit.challenge) != 64
             or any(ch not in "0123456789abcdef" for ch in permit.challenge)
         ))
-    ):
+    ) or is_wss and not native:
         raise HTTPException(403)
     return permit
 
@@ -155,13 +165,20 @@ async def locked(db, grant, settings):
         raise HTTPException(403)
     if grant.gateway_owner == "NATIVE":
         policy = await native_policy(db, settings, grant.server, grant.account_mode)
-        if policy is None or grant.scope.startswith("investor-") and grant.company != policy["company"]:
+        if (policy is None
+                or (grant.trust_id or grant.scope.startswith("investor-")) and grant.company != policy["company"]):
             raise HTTPException(403)
         if grant.scope not in {"credential", "capacity"}:
             if row["lease_owner"] != str(grant.sub):
                 raise HTTPException(403)
             if (row["lease_expires"] or 0) <= time.time():
                 raise HTTPException(410, "Native lease expired")
+        if grant.trust_id:
+            admission = wss_admission.directory_admission(await wss_admission.get_admission(db, row["id"]))
+            if (admission is None or admission["id"] != str(grant.trust_id)
+                    or admission["approved"] == (grant.scope == "wss-observation")):
+                raise HTTPException(403, "Native WSS financial admission required")
+            return dict(row, directory_profile_id=policy["profile_id"], wss_admission=admission)
     return dict(row, directory_profile_id=policy["profile_id"]) if grant.gateway_owner == "NATIVE" else row
 
 
@@ -290,7 +307,45 @@ class Diagnostic(BaseModel):
         "BROKER_TIMEOUT",
         "PROTOCOL_ERROR",
         "FINANCIAL_DATA_UNAVAILABLE",
+        "DIAGNOSTIC_OBSERVATION",
+        "INTEGRITY_FAILURE",
     ]
+
+
+async def invalidate_wss_admission(db, row, reason):
+    revoked = await db.scalar(update(native_wss_admissions).where(
+        native_wss_admissions.c.connection_id == row["id"],
+        native_wss_admissions.c.revoked_reason.is_(None),
+    ).values(revoked_reason=reason).returning(native_wss_admissions.c.admission_id))
+    if revoked is None:
+        return None
+    await db.execute(update(connections).where(connections.c.id == row["id"]).values(
+        actual="INTEGRITY_FAILURE", live_session=None, stream_session=None, native_session_binding=None,
+        captured_at_ms=None, snapshot=None,
+    ))
+    await record_audit(
+        db, action="monitor.wss_admission.revoke", resource_type="monitor_connection", resource_id=row["id"],
+        details={"admission_id": revoked, "reason": reason},
+    )
+    if row["account_id"] is None:
+        return None
+    account = await db.scalar(select(TradingAccount).where(TradingAccount.id == row["account_id"]).with_for_update())
+    if account is None or (row["source_override"] or (
+        "MT5_MONITORING" if account.api_key_prefix == "monitor-only" else "TRADING_BRIDGE"
+    )) != "MT5_MONITORING":
+        return None
+    account.terminal_connected = False
+    await db.execute(delete(OpenPositionLive).where(OpenPositionLive.account_id == account.id))
+    await db.flush()
+    now = datetime.now(UTC)
+    payload = {
+        "account_id": account.id, "account_name": account.name, "is_demo": account.is_demo,
+        "currency": account.currency, "ts": now.isoformat(), "source": "MT5_MONITORING",
+        "terminal_connected": False, "positions": [], "pending_orders": [], "open_count": 0,
+        "financial_state": "INTEGRITY_FAILURE", "portfolio": await version_portfolio(db, now),
+    }
+    await store_projection(db, account.id, payload)
+    return payload
 
 
 @router.post("/internal/mt5-monitor/diagnostic", status_code=204)
@@ -298,6 +353,8 @@ async def diagnostic(body: Diagnostic, request: Request, db=Depends(get_db), set
     grant = authorize(request.headers, request.url.scheme, "diagnostic", settings)
     row = await locked(db, grant, settings)
     if row["lease_owner"] != str(grant.sub):
+        raise HTTPException(403)
+    if body.state in {"DIAGNOSTIC_OBSERVATION", "INTEGRITY_FAILURE"} and grant.gateway_owner != "NATIVE":
         raise HTTPException(403)
     if body.revoke_unconfirmed_credential and (
         grant.gateway_owner != "NATIVE" or body.state != "INVESTOR_ACCESS_UNVERIFIED"
@@ -311,6 +368,8 @@ async def diagnostic(body: Diagnostic, request: Request, db=Depends(get_db), set
         changes = {"history_error": body.state}
     else:
         changes = {"actual": body.state, "live_session": None, "stream_session": None, "native_session_binding": None}
+        if body.state == "DIAGNOSTIC_OBSERVATION" and row["actual"] == "INTEGRITY_FAILURE":
+            changes["actual"] = "INTEGRITY_FAILURE"
         if grant.gateway_owner == "NATIVE" and body.state == "INVESTOR_ACCESS_UNVERIFIED":
             changes["lease_expires"] = max(row["lease_expires"], grant.exp)
             await db.execute(delete(permits).where(permits.c.expires <= int(time.time())))
@@ -319,8 +378,18 @@ async def diagnostic(body: Diagnostic, request: Request, db=Depends(get_db), set
             credential=None, lease_owner=None, lease_expires=None, native_credential_claim=None,
             epoch=row["epoch"] + 1,
         )
+    if grant.gateway_owner == "NATIVE" and body.state in {
+        "AUTH_FAILED", "BROKER_AUTH_FAILED", "INTEGRITY_FAILURE", "IDENTITY_MISMATCH",
+    }:
+        changes.update(captured_at_ms=None, snapshot=None)
     await db.execute(update(connections).where(connections.c.id == row["id"]).values(**changes))
+    payload = None
+    if (grant.gateway_owner == "NATIVE" and wss_key(settings) is not None
+            and body.state in {"INTEGRITY_FAILURE", "IDENTITY_MISMATCH"}):
+        payload = await invalidate_wss_admission(db, row, body.state)
     await db.commit()
+    if payload:
+        await ws_hub.broadcast("account_update", payload)
 
 
 @router.post("/internal/mt5-monitor/heartbeat", status_code=204, include_in_schema=False)
@@ -423,7 +492,13 @@ class NativeSessionReport(BaseModel):
     captures: ReportCount
     history: ReportHistory | None
     nonempty_history: ReportHistory | None = None
-    verification_source: Literal["INDEPENDENT_SOURCE_UNCONFIGURED", "INDEPENDENT_SOURCE_CONFIGURED"] | None = None
+    verification_source: Literal[
+        "INDEPENDENT_SOURCE_UNCONFIGURED", "INDEPENDENT_SOURCE_CONFIGURED", "WSS_SESSION_TRUST",
+    ] | None = None
+    financial_issue: Literal[
+        "MARGIN_RULES_UNVERIFIED", "SYMBOL_UNVERIFIED", "OPEN_COMMISSION_UNVERIFIED",
+        "FINANCIAL_QUOTE_UNAVAILABLE", "CURRENCY_CONVERSION_UNAVAILABLE",
+    ] | None = None
     # Command, sent, replies, unsolicited (excluding heartbeat), errors, heartbeat echoes.
     commands: list[tuple[Annotated[int, Field(ge=0, le=65535)], ReportCount, ReportCount,
                          ReportCount, ReportCount, ReportCount]] = Field(max_length=64)
@@ -516,7 +591,7 @@ class Position(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
     ticket: int = Field(gt=0, lt=2**63)
     type: Literal[0, 1]
-    magic: int
+    magic: int | None
     symbol: str = Field(min_length=1, max_length=32)
     volume: float = Field(gt=0)
     price_open: float
@@ -538,6 +613,8 @@ class PendingOrder(BaseModel):
     price_open: float
     volume_current: float = Field(ge=0)
     time_expiration: int = Field(ge=0)
+    sl: float | None = Field(default=None, ge=0)
+    tp: float | None = Field(default=None, ge=0)
 
 
 class LiveSnapshot(BaseModel):
@@ -566,6 +643,95 @@ class LiveSnapshot(BaseModel):
         return value
 
 
+class WssObservation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    build: int = Field(gt=0, le=65535)
+    currency_digits: int = Field(ge=0, le=8)
+    wire_shape: str = Field(pattern=r"^[a-f0-9]{64}$")
+    snapshot: dict
+
+
+@router.post("/internal/mt5-monitor/wss-observation", status_code=204, include_in_schema=False)
+async def accept_wss_observation(request: Request, db=Depends(get_db), settings=Depends(get_settings)):
+    grant = authorize(request.headers, request.url.scheme, "wss-observation", settings)
+    body = await secret_body(request, WssObservation, max_bytes=262144)
+    if grant.capture_digest != digest(body.model_dump()):
+        raise HTTPException(403, "WSS observation digest differs")
+    try:
+        snapshot = LiveSnapshot.model_validate(
+            dict(body.snapshot, connection_id=grant.connection_id, epoch=grant.epoch),
+        )
+    except ValidationError:
+        raise HTTPException(422, "Invalid WSS financial snapshot") from None
+    now = time.time_ns() // 1000000
+    if not 0 <= now - snapshot.captured_at_ms <= 30000:
+        raise HTTPException(409, "Stale WSS observation")
+    await serialize_updates(db)
+    row = await locked(db, grant, settings)
+    try:
+        await db.execute(insert(permits).values(jti=str(grant.jti), expires=grant.exp))
+    except IntegrityError:
+        raise HTTPException(403) from None
+    admission = await wss_admission.get_admission(db, grant.connection_id)
+    profile = admission["profile"]
+    if (body.currency_digits != profile["currency_digits"] or snapshot.currency != profile["currency"]
+            or snapshot.is_demo != (grant.account_mode == "DEMO")
+            or (profile["login"], profile["server"]) != (grant.login, grant.server)):
+        raise HTTPException(409, "WSS observation differs from the account profile")
+    reason = wss_admission.compare_snapshot(profile, body.snapshot)
+    others = (await db.execute(select(
+        native_wss_admissions.c.profile, connections.c.captured_at_ms, connections.c.lease_expires,
+        connections.c.desired, connections.c.actual,
+    ).join(connections, connections.c.id == native_wss_admissions.c.connection_id).where(
+        connections.c.server == grant.server,
+        connections.c.id != row["id"],
+        native_wss_admissions.c.revoked_reason.is_(None),
+    ))).mappings().all()
+    approved_peers = [other for other in others if "approved_at_ms" in other["profile"]]
+    anchor = profile["anchor"]
+    if approved_peers and not any(
+        other["desired"] == "RUNNING" and other["actual"] == "LIVE"
+        and (other["lease_expires"] or 0) > now / 1000
+        and 0 <= now - (other["captured_at_ms"] or 0) <= 30000
+        and other["profile"]["anchor"]["from"] == anchor["from"]
+        and other["profile"]["anchor"]["until"] == anchor["until"]
+        and other["profile"]["anchor"]["digest"] != anchor["digest"]
+        for other in approved_peers
+    ):
+        reason = "Two-account isolation requires fresh distinct history for the same UTC window"
+    if reason:
+        key = native_wss_observations.c.connection_id == row["id"]
+        values = {
+            "epoch": grant.epoch, "credential_claim": str(grant.credential_claim), "lease_owner": str(grant.sub),
+            "observed_at_ms": snapshot.captured_at_ms, "build": body.build, "currency_digits": body.currency_digits,
+            "binding": grant.challenge, "snapshot": {"admission_reason": reason},
+        }
+        result = await db.execute(update(native_wss_observations).where(key).values(**values))
+        if not result.rowcount:
+            await db.execute(insert(native_wss_observations).values(connection_id=row["id"], **values))
+    else:
+        accepted = {k: v for k, v in profile.items() if k not in {
+            "totals", "position_tickets", "order_tickets", "positions", "orders", "expires_at_ms", "captured_at_ms",
+        }}
+        accepted.update(
+            build=body.build, wire_shape=body.wire_shape, approved_at_ms=now, reference_digest=digest(profile),
+        )
+        await db.execute(update(native_wss_admissions).where(
+            native_wss_admissions.c.connection_id == row["id"],
+        ).values(profile=accepted))
+        await db.execute(update(connections).where(connections.c.id == row["id"]).values(
+            actual="PROVISIONING", epoch=row["epoch"] + 1, lease_owner=None, lease_expires=None,
+            native_credential_claim=None, native_session_binding=None, live_session=None, stream_session=None,
+        ))
+        await db.execute(delete(native_wss_observations).where(native_wss_observations.c.connection_id == row["id"]))
+        await record_audit(
+            db, user_id=profile["operator"], action="monitor.wss_admission.approve",
+            resource_type="monitor_connection", resource_id=row["id"],
+            details={"admission_id": str(grant.trust_id), "build": body.build, "anchor": profile["anchor"]},
+        )
+    await db.commit()
+
+
 async def accept_snapshot(db, grant, snapshot, settings):
     row = await locked(db, grant, settings)
     if (
@@ -583,6 +749,9 @@ async def accept_snapshot(db, grant, snapshot, settings):
     age = int(time.time() * 1000) - snapshot.captured_at_ms
     if not 0 <= age <= 30000 or snapshot.captured_at_ms <= (row["captured_at_ms"] or 0):
         raise HTTPException(409, "Stale account snapshot")
+    if (grant.trust_id and row["wss_admission"]["currency"] != snapshot.currency
+            or not grant.trust_id and any(position.magic is None for position in snapshot.positions)):
+        raise HTTPException(403, "Snapshot differs from its financial admission")
     if (grant.gateway_owner == "LEGACY" and settings.mt5_monitor_companies
             and settings.mt5_monitor_companies.get(row["server"]) != grant.company):
         raise HTTPException(409, "Broker company mismatch")
@@ -646,7 +815,7 @@ async def accept_snapshot(db, grant, snapshot, settings):
         bridge_seen = bridge_seen.replace(tzinfo=UTC)
     bridge_stale = bridge_seen is None or snapshot.captured_at_ms - bridge_seen.timestamp() * 1000 > 30000
     promoting = row["pending_source"] == "MT5_MONITORING" or (
-        row["pending_source"] is None and bridge_owner and bridge_stale
+        not grant.trust_id and row["pending_source"] is None and bridge_owner and bridge_stale
     )
     if promoting and bridge_seen and snapshot.captured_at_ms < bridge_seen.timestamp() * 1000:
         raise HTTPException(409, "Older than authoritative snapshot")
@@ -743,7 +912,7 @@ async def accept_snapshot(db, grant, snapshot, settings):
             "open_count": len(positions),
             "source": "MT5_MONITORING",
             "source_epoch": row["source_epoch"] + int(promoting),
-            "margin_level": float(snapshot.margin_level),
+            "margin_level": None if grant.trust_id and not money(snapshot.margin) else float(snapshot.margin_level),
             "margin_usd": account_amount_to_usd(snapshot.margin, account.currency, account.currency_divisor),
             "free_margin_usd": account_amount_to_usd(snapshot.margin_free, account.currency, account.currency_divisor),
             "balance_usd": account_amount_to_usd(snapshot.balance, account.currency, account.currency_divisor),
@@ -758,11 +927,13 @@ async def accept_snapshot(db, grant, snapshot, settings):
             "positions_update",
             {"account_id": account.id, "positions": positions, "financial_cursor": payload["financial_cursor"]},
         )
-    await ws_hub.broadcast_entity_changed("account", "updated", account.id, {"id": account.id})
+    if row["account_id"] is None or promoting:
+        await ws_hub.broadcast_entity_changed("account", "updated", {"id": account.id})
     return {"type": "state.accepted", "captured_at_ms": snapshot.captured_at_ms}
 
 
 class MonitorDeal(HistoryEvent):
+    magic_number: int | None
     volume: str | None = None
     price: str | None = None
     comment: str = Field(default="", max_length=255)
@@ -791,11 +962,11 @@ async def project_history(db, account, item):
     components = item.ledger_components.model_dump()
     if item.deal_type in (0, 1):
         if item.volume is None or item.price is None or any(v is None for v in components.values()):
-            return
+            return False
         if await db.scalar(
             select(Deal.id).where(Deal.account_id == account.id, Deal.mt5_deal_ticket == item.mt5_deal_ticket)
         ):
-            return
+            return False
         native = {k: money(v) for k, v in components.items()}
         net = add(add(native["profit"], native["swap"]), add(native["commission"], native["fee"]))
         db.add(
@@ -815,18 +986,19 @@ async def project_history(db, account, item):
                 tags=[f"mt5-reason:{item.reason}"] if item.reason is not None else [],
             )
         )
-    elif components["profit"] is not None:
+        return True
+    if components["profit"] is not None:
         from app.modules.ingest.router import BALANCE_DEAL_TYPES, _classify_balance_op
 
         if item.deal_type not in BALANCE_DEAL_TYPES:
-            return
+            return False
 
         if await db.scalar(
             select(BalanceOperation.id).where(
                 BalanceOperation.account_id == account.id, BalanceOperation.mt5_deal_ticket == item.mt5_deal_ticket
             )
         ):
-            return
+            return False
         amount = money(components["profit"])
         db.add(
             BalanceOperation(
@@ -836,6 +1008,8 @@ async def project_history(db, account, item):
                 amount_usd=report_usd(amount, account.currency, item.time_msc),
             )
         )
+        return True
+    return False
 
 
 class HistoricalOrder(BaseModel):
@@ -884,7 +1058,7 @@ def history_page(wire, grant, settings):
             raise ValueError
         claims = jwt.decode(
             token,
-            settings.mt5_monitor_verifier_key,
+            wss_key(settings) if grant.trust_id else settings.mt5_monitor_verifier_key,
             algorithms=["EdDSA"],
             issuer=settings.mt5_monitor_installation,
             audience="mt5-monitor-worker",
@@ -900,6 +1074,8 @@ def history_page(wire, grant, settings):
             "company": grant.company,
         }
         if not grant.company or any(claims.get(k) != v for k, v in expected.items()):
+            raise ValueError
+        if claims.get("trust_id") != (str(grant.trust_id) if grant.trust_id else None):
             raise ValueError
         if grant.gateway_owner == "NATIVE":
             # Durable capture retains the old signed worker, credential and
@@ -953,6 +1129,13 @@ async def accept_batch(db, grant, wire, settings):
         or grant.gateway_owner == "NATIVE" and row["native_session_binding"] != grant.challenge
     ):
         raise HTTPException(403)
+    if not grant.trust_id and any(item.magic_number is None for item in batch.events):
+        raise HTTPException(403, "Verified strategy attribution required by this source")
+    if grant.trust_id and any(
+        any(getattr(item.ledger_components, field) is None for field in wss_admission.MONEY_FIELDS)
+        for item in batch.events
+    ):
+        raise HTTPException(422, "History monetary components are incomplete")
     profile_id = row.get("directory_profile_id") or settings.mt5_monitor_profile_by_server.get(
         row["server"], settings.mt5_monitor_profile_id
     )
@@ -1008,6 +1191,7 @@ async def accept_batch(db, grant, wire, settings):
         .mappings()
         .one_or_none()
     )
+    changed_history = False
     if previous:
         if previous["digest"] != checksum:
             raise HTTPException(409, "Replay conflict")
@@ -1024,15 +1208,34 @@ async def accept_batch(db, grant, wire, settings):
             )
         ):
             raise HTTPException(409, "History page gap")
+        event_ids = []
         for item in batch.events:
-            await record(db, account, event_payload(item), origin="mt5-monitor", reference=str(item.mt5_deal_ticket))
-            await project_history(db, account, item)
+            raw = event_payload(item)
+            if item.magic_number is None:
+                raw["magic_number"] = None
+            event_ids.append(await record(db, account, raw, origin="mt5-monitor", reference=str(item.mt5_deal_ticket)))
+        if grant.trust_id and event_ids and await db.scalar(select(ledger_events.c.id).where(
+            ledger_events.c.id.in_(event_ids), ledger_events.c.conflict.is_(True),
+        ).limit(1)):
+            payload = await invalidate_wss_admission(db, row, "HISTORY_CONFLICT")
+            await financial_commit(db, "backfill-integrity")
+            if payload:
+                await ws_hub.broadcast("account_update", payload)
+            raise HTTPException(409, "History evidence conflicts with the canonical ledger")
+        for item in batch.events:
+            changed_history = await project_history(db, account, item) or changed_history
         for order in batch.orders:
             match = (historical_orders.c.account_id == account.id, historical_orders.c.ticket == order.ticket)
             values = dict(time_done_msc=order.time_done_msc, details=order.details)
-            existing = await db.execute(update(historical_orders).where(*match).values(**values))
-            if existing.rowcount == 0:
+            existing = (await db.execute(select(
+                historical_orders.c.time_done_msc, historical_orders.c.details,
+            ).where(*match))).mappings().one_or_none()
+            if existing is None:
                 await db.execute(insert(historical_orders).values(account_id=account.id, ticket=order.ticket, **values))
+                changed_history = True
+            elif dict(existing) != values:
+                await db.execute(update(historical_orders).where(*match).values(**values))
+                changed_history = True
         if batch.complete:
             await db.execute(
                 update(connections)
@@ -1048,6 +1251,10 @@ async def accept_batch(db, grant, wire, settings):
         await db.execute(insert(receipts).values(**fields, digest=checksum))
         await db.execute(update(connections).where(connections.c.id == row["id"]).values(account_id=account.id))
     await financial_commit(db, "replay" if previous else "backfill")
+    if changed_history:
+        await ws_hub.broadcast_entity_changed(
+            "trade", "updated", {"id": account.id, "account_id": account.id, "history_until": batch.window_end},
+        )
     return {"type": "ack", **fields}
 
 
@@ -1081,10 +1288,11 @@ async def ingest(socket: WebSocket, settings=Depends(get_settings)):
                             scope,
                             settings,
                         )
-                        if (renewed.connection_id, renewed.sub, renewed.epoch) != (
+                        if (renewed.connection_id, renewed.sub, renewed.epoch, renewed.trust_id) != (
                             grant.connection_id,
                             grant.sub,
                             grant.epoch,
+                            grant.trust_id,
                         ):
                             raise HTTPException(403)
                         await claim(db, renewed, settings)

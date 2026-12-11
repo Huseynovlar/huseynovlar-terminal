@@ -814,12 +814,7 @@ func (c *Client) recvLoop(sess *session) {
 		}
 		switch resp.CmdID {
 		case wire.CmdAcctUpdate, wire.CmdPosUpdate:
-			if c.accountChanges != nil {
-				select {
-				case c.accountChanges <- struct{}{}:
-				default:
-				}
-			}
+			c.signalAccountChange()
 		case wire.CmdQuotes:
 			c.handleQuote(resp.Body)
 		case wire.CmdSymbolSpec:
