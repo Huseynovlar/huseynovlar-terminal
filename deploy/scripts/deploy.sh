@@ -127,6 +127,10 @@ if [ "${1:-}" = "--check-proxy-networks" ] && [ -z "${SSH_ORIGINAL_COMMAND:-}" ]
 fi
 
 REQUEST="${SSH_ORIGINAL_COMMAND:-}"
+if [ "$REQUEST" = native-account-capabilities-v3 ]; then
+  printf '%s\n' 'native-account-stage-v3'
+  exit
+fi
 if [ "$REQUEST" = native-account-capabilities-v2 ]; then
   printf '%s\n' 'native-account-stage-v2'
   exit
@@ -312,6 +316,34 @@ elif os.path.exists(os.path.join(pkg_dir, "frontend.tar")) or os.path.exists(os.
 
 native = comps.get("native_account")
 native_digest = ""
+native_image_ids = set()
+
+
+def image_metadata(image, name):
+    member = image.getmember(name)
+    if not member.isfile() or member.size > 1048576:
+        raise ValueError("Invalid image metadata entry")
+    return image.extractfile(member).read()
+
+
+def sha256_digest(data):
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def oci_blob(descriptor):
+    digest = descriptor["digest"]
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ValueError("Invalid OCI descriptor digest")
+    return "blobs/sha256/" + digest.split(":", 1)[1]
+
+
+def oci_document(image, descriptor):
+    data = image_metadata(image, oci_blob(descriptor))
+    if descriptor["size"] != len(data) or descriptor["digest"] != sha256_digest(data):
+        raise ValueError("OCI metadata differs from its descriptor")
+    return json.loads(data)
+
+
 if native is None:
     if any(os.path.exists(os.path.join(pkg_dir, name)) for name in native_files):
         raise SystemExit("ERROR: Unexpected Native Account Gateway candidate files")
@@ -328,18 +360,46 @@ else:
         raise SystemExit("ERROR: Native Account Gateway archive SHA-256 differs from its manifest")
     try:
         with tarfile.open(os.path.join(pkg_dir, native_files[0]), "r:") as image:
-            saved = json.loads(image.extractfile("manifest.json").read(65536))
+            saved = json.loads(image_metadata(image, "manifest.json"))
             if len(saved) != 1 or saved[0]["RepoTags"] != [native_ref]:
                 raise ValueError("Unexpected saved image reference")
-            config = image.getmember(saved[0]["Config"])
-            if not config.isfile() or config.size > 1048576:
-                raise ValueError("Invalid saved image configuration")
-            config_bytes = image.extractfile(config).read()
-            if "sha256:" + hashlib.sha256(config_bytes).hexdigest() != native_digest:
-                raise ValueError("Saved image configuration digest mismatch")
+            config_bytes = image_metadata(image, saved[0]["Config"])
+            config_digest = sha256_digest(config_bytes)
             platform = json.loads(config_bytes)
             if platform.get("os") != "linux" or platform.get("architecture") != "amd64":
                 raise ValueError("Saved image requires Linux AMD64")
+            native_image_ids.add(config_digest)
+            if "index.json" in image.getnames():
+                root, = json.loads(image_metadata(image, "index.json"))["manifests"]
+                annotations = root["annotations"]
+                if annotations.get("org.opencontainers.image.ref.name") != expected_tag or annotations.get(
+                    "io.containerd.image.name", native_ref
+                ) not in (native_ref, f"docker.io/library/{native_ref}"):
+                    raise ValueError("OCI image reference differs from the release tag")
+                manifest_desc = root
+                document = oci_document(image, root)
+                if "manifests" in document:
+                    # Docker includes provenance as a separate unknown/unknown attestation.
+                    manifest_desc, = (
+                        desc for desc in document["manifests"]
+                        if not (
+                            desc.get("platform") == {"os": "unknown", "architecture": "unknown"}
+                            and desc.get("annotations", {}).get("vnd.docker.reference.type") == "attestation-manifest"
+                        )
+                    )
+                    if manifest_desc.get("platform") != {"os": "linux", "architecture": "amd64"}:
+                        raise ValueError("OCI index requires one Linux AMD64 image")
+                    document = oci_document(image, manifest_desc)
+                if (
+                    document["config"]["digest"] != config_digest
+                    or document["config"]["size"] != len(config_bytes)
+                    or oci_blob(document["config"]) != saved[0]["Config"]
+                    or [oci_blob(layer) for layer in document["layers"]] != saved[0]["Layers"]
+                ):
+                    raise ValueError("OCI image differs from the saved Linux AMD64 image")
+                native_image_ids.update((root["digest"], manifest_desc["digest"]))
+            if native_digest not in native_image_ids:
+                raise ValueError("Saved image digest mismatch")
     except (AttributeError, IndexError, KeyError, OSError, TypeError, ValueError, tarfile.TarError):
         raise SystemExit("ERROR: Native Account Gateway image archive failed validation") from None
 
@@ -352,6 +412,7 @@ print(be_digest)
 print("1" if fe_built else "0")
 print(fe_digest)
 print(native_digest)
+print(" ".join(sorted(native_image_ids)))
 print(deploy_sha_manifest or "-")
 PYEOF
 )"
@@ -365,6 +426,7 @@ PYEOF
   read -r MANIFEST_FE_BUILT
   read -r MANIFEST_FE_DIGEST
   read -r MANIFEST_NATIVE_DIGEST
+  read -r MANIFEST_NATIVE_IMAGE_IDS
   read -r MANIFEST_DEPLOY_SHA
 } <<< "$MANIFEST_OUT"
 
@@ -374,17 +436,20 @@ stage_native_account() {
   NATIVE_RELEASES="$BASE/native-account-releases"
   NATIVE_RELEASE="$NATIVE_RELEASES/$TAG"
   NATIVE_IMAGE="huseynovlar-native-account:$TAG"
-  if LOADED_NATIVE_ID="$(docker image inspect "$NATIVE_IMAGE" --format='{{.Id}}' 2>/dev/null)"; then
-    if [ "$LOADED_NATIVE_ID" != "$MANIFEST_NATIVE_DIGEST" ]; then
-      echo "ERROR: Refusing to overwrite an existing Native Account Gateway image tag." >&2
-      exit 1
-    fi
-  else
+  if ! LOADED_NATIVE_ID="$(docker image inspect "$NATIVE_IMAGE" --format='{{.Id}}' 2>/dev/null)"; then
     docker load -i "$TMP/native-account.tar"
-    test "$(docker image inspect "$NATIVE_IMAGE" --format='{{.Id}}')" = "$MANIFEST_NATIVE_DIGEST"
+    LOADED_NATIVE_ID="$(docker image inspect "$NATIVE_IMAGE" --format='{{.Id}}')"
+  fi
+  if ! [[ "$LOADED_NATIVE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    [[ " $MANIFEST_NATIVE_IMAGE_IDS " != *" $LOADED_NATIVE_ID "* ]]; then
+    echo "ERROR: Native Account Gateway tag does not resolve to a verified image ID." >&2
+    exit 1
   fi
   if [ -d "$NATIVE_RELEASE" ]; then
     (cd "$NATIVE_RELEASE" && sha256sum -c SHA256SUMS --strict --quiet)
+    if [ -e "$NATIVE_RELEASE/installed-image-id" ]; then
+      test "$(cat "$NATIVE_RELEASE/installed-image-id")" = "$LOADED_NATIVE_ID"
+    fi
     cmp -s "$TMP/native-account.compose.yml" "$NATIVE_RELEASE/compose.yml"
     cmp -s "$TMP/native-account.existing-terminal.yml" "$NATIVE_RELEASE/compose.existing-terminal.yml"
     python3 - "$NATIVE_RELEASE/release-manifest.json" "$TMP/release-manifest.json" <<'PYEOF'
@@ -402,10 +467,12 @@ PYEOF
     cp "$TMP/native-account.compose.yml" "$NATIVE_STAGING/compose.yml"
     cp "$TMP/native-account.existing-terminal.yml" "$NATIVE_STAGING/compose.existing-terminal.yml"
     cp "$TMP/release-manifest.json" "$NATIVE_STAGING/release-manifest.json"
-    (cd "$NATIVE_STAGING" && sha256sum compose.yml compose.existing-terminal.yml release-manifest.json > SHA256SUMS)
+    printf '%s\n' "$LOADED_NATIVE_ID" > "$NATIVE_STAGING/installed-image-id"
+    (cd "$NATIVE_STAGING" && sha256sum compose.yml compose.existing-terminal.yml release-manifest.json installed-image-id > SHA256SUMS)
     python3 -c 'import os, sys; os.rename(*sys.argv[1:])' "$NATIVE_STAGING" "$NATIVE_RELEASE"
     NATIVE_STAGING=""
   fi
+  echo "Verified Native Account Gateway installed image ID: $LOADED_NATIVE_ID"
   echo "Staged disabled Native Account Gateway candidate: $NATIVE_RELEASE"
 }
 

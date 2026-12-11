@@ -744,6 +744,7 @@ jobs:
   deploy:
     name: ${{ needs.plan.outputs.native_only == 'true' && 'Deliver disabled Native candidate to MAIN' || 'Deploy prebuilt release to MAIN (self-hosted)' }}
     needs: [plan, package-release]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.package-release.result == 'success' }}
     runs-on: self-hosted
     permissions:
       actions: read
@@ -814,9 +815,9 @@ jobs:
           )
           if [ "$NATIVE_ONLY" = "true" ]; then
             [[ "$EXPECTED_NATIVE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-            if ! ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" native-account-capabilities-v2 </dev/null |
-              grep -Fx 'native-account-stage-v2'; then
-              echo "::error::Native-only delivery requires the v2 receiver. The candidate artifact is retained for retry."
+            if ! ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" native-account-capabilities-v3 </dev/null |
+              grep -Fx 'native-account-stage-v3'; then
+              echo "::error::Native-only delivery requires the v3 receiver. The candidate artifact is retained for retry."
               exit 1
             fi
             receiver_log="$(ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "stage-native-account $TAG" < release-in/release.tgz)"

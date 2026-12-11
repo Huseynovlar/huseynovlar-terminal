@@ -35,7 +35,7 @@ bash "$bundle/apply-package.sh" --verify "$terminal_source"
 
 Для доставки только Gateway отправьте в `main` согласованный релизный commit с префиксом сообщения `release(native-account):`. GitHub Actions покажет запуск `Native Account candidate only`. Workflow собирает Linux/AMD64, записывает 12-символьный тег, неизменяемый Docker image ID (`sha256:…`) и SHA-256 архива `docker save`. Артефакт `release-bundle-<tag>` с манифестом и контрольной суммой всего пакета доступен семь дней. Сборки Backend и Frontend пропускаются. Передача через существующий deployment receiver содержит только образ, два файла Compose, манифест и контрольные суммы. Ручной запуск `deploy-production.yml` использует штатный маршрут релиза Terminal.
 
-Для передачи требуется установленный приёмник, который на `native-account-capabilities-v2` отвечает `native-account-stage-v2`. Для установки оператор берёт `deploy/scripts/deploy.sh` из проверенного релизного коммита и сверяет его SHA-256 по независимо проверенным данным релиза. Штатный root-инсталлятор сохраняет ограничения deploy-bot и обновляет приёмник под существующим deployment lock.
+Для передачи требуется установленный приёмник, который на `native-account-capabilities-v3` отвечает `native-account-stage-v3`. Для установки оператор берёт `deploy/scripts/deploy.sh` из проверенного релизного коммита и сверяет его SHA-256 по независимо проверенным данным релиза. Штатный root-инсталлятор сохраняет ограничения deploy-bot и обновляет приёмник под существующим deployment lock.
 
 ```bash
 receiver_source=/absolute/path/to/reviewed/deploy.sh
@@ -44,7 +44,7 @@ sudo /usr/local/sbin/huseynovlar-install-deploy-script \
   --from-file "$receiver_source" --expected-sha256 "$receiver_sha"
 ```
 
-Команда приёмника `stage-native-account <tag>` проверяет архив, Linux/AMD64 и идентификатор образа, загружает его и атомарно сохраняет отключённого кандидата в `/opt/huseynovlar-terminal/native-account-releases/<tag>`. Она завершается до операций с основным Compose, PostgreSQL и Market Feeder. Приёмка доставки требует записи `Native-only receipt` с точным image ID, `enabled=false`, `terminal_services=untouched` и путём кандидата. Приёмник без v2 блокирует передачу до отправки архива. После согласованного обновления приёмника повторите неудавшийся job на том же запуске GitHub Actions, пока доступен его артефакт. Для проверки другого целевого CPU используйте ручной запуск `native-mt5-account.yml`.
+Команда приёмника `stage-native-account <tag>` проверяет архив, связывает digest OCI-индекса с конфигурацией Linux/AMD64, загружает образ и атомарно сохраняет отключённого кандидата в `/opt/huseynovlar-terminal/native-account-releases/<tag>`. Она завершается до операций с основным Compose, PostgreSQL и Market Feeder. Приёмка доставки требует записи `Native-only receipt` с digest из манифеста, `enabled=false`, `terminal_services=untouched` и путём кандидата. Для последующей сверки приёмник сохраняет подтверждённый локальный Docker image ID в `installed-image-id` и включает этот файл в `SHA256SUMS`. Приёмник без v3 блокирует передачу до отправки архива. После согласованного обновления приёмника повторите неудавшийся job на том же запуске GitHub Actions, пока доступен его артефакт. Для проверки другого целевого CPU используйте ручной запуск `native-mt5-account.yml`.
 
 До запуска нового Backend проверьте штатный резервный снимок PostgreSQL и отдельно сохранённый ключ Credential Vault. Подтвердите текущую ревизию миграций. Файл `0016_monitor_gateway_ownership.sql` сгенерирован из Alembic и проверяет исходную ревизию 0015 внутри транзакции. Он добавляет четыре поля и ограничение для владельца. Все существующие назначения получают `LEGACY`. Канонические ID, epoch, Vault и Ledger сохраняются.
 
@@ -73,7 +73,7 @@ candidate="/opt/huseynovlar-terminal/native-account-releases/$tag"
 native_env=/absolute/private/path/native-account.env
 (cd "$candidate" && sha256sum -c SHA256SUMS)
 image="$(jq -er '.components.native_account.image' "$candidate/release-manifest.json")"
-digest="$(jq -er '.components.native_account.digest' "$candidate/release-manifest.json")"
+digest="$(cat "$candidate/installed-image-id")"
 test "$(docker image inspect --format '{{.Id}}' "$image")" = "$digest"
 export NATIVE_MT5_IMAGE="$image"
 native_compose() {

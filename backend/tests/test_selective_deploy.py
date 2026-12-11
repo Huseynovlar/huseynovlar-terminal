@@ -84,7 +84,11 @@ if args[0] == "load":
             saved, = json.load(image.extractfile("manifest.json"))
             ref, = saved["RepoTags"]
             config = image.extractfile(saved["Config"]).read()
-        meta = {{"ref": ref, "digest": "sha256:" + hashlib.sha256(config).hexdigest()}}
+            digest = "sha256:" + hashlib.sha256(config).hexdigest()
+            if load_state().get("native_containerd_store"):
+                root, = json.load(image.extractfile("index.json"))["manifests"]
+                digest = root["digest"]
+        meta = {{"ref": ref, "digest": digest}}
     else:
         meta = json.loads(raw.decode("utf-8"))
     st = load_state()
@@ -305,13 +309,43 @@ def _build_release_tgz(
         native_ref = f"huseynovlar-native-account:{tag}"
         architecture = "arm64" if native_candidate == "wrong-platform" else "amd64"
         config = json.dumps({"architecture": architecture, "os": "linux"}).encode()
+        config_digest = "sha256:" + _sha256_bytes(config)
         saved_ref = native_ref if native_candidate != "wrong-image" else f"huseynovlar-terminal-backend:{tag}"
+        image_digest = config_digest
+        config_path = "config.json"
+        image_files: dict[str, bytes] = {}
+        if native_candidate.startswith("oci-"):
+            config_path = "blobs/sha256/" + _sha256_bytes(config)
+            oci_config_digest = "sha256:" + "f" * 64 if native_candidate == "oci-wrong-config" else config_digest
+            platform_manifest = json.dumps({
+                "config": {"digest": oci_config_digest, "size": len(config)}, "layers": [],
+            }).encode()
+            platform_hash = _sha256_bytes(platform_manifest)
+            root_document = json.dumps({"manifests": [
+                {"platform": {"os": "linux", "architecture": "amd64"},
+                 "digest": "sha256:" + platform_hash, "size": len(platform_manifest)},
+                {"platform": {"os": "unknown", "architecture": "unknown"},
+                 "annotations": {"vnd.docker.reference.type": "attestation-manifest"}},
+            ]}).encode()
+            root_hash = _sha256_bytes(root_document)
+            image_digest = "sha256:" + root_hash
+            image_files[f"blobs/sha256/{platform_hash}"] = platform_manifest
+            image_files[f"blobs/sha256/{root_hash}"] = root_document
+            if native_candidate == "oci-wrong-index":
+                image_files[f"blobs/sha256/{root_hash}"] += b" "
+            image_files["index.json"] = json.dumps({"manifests": [
+                {"digest": image_digest, "size": len(root_document), "annotations": {
+                    "io.containerd.image.name": f"docker.io/library/{native_ref}",
+                    "org.opencontainers.image.ref.name": tag,
+                }},
+            ]}).encode()
+        image_files["manifest.json"] = json.dumps([
+            {"Config": config_path, "RepoTags": [saved_ref], "Layers": []},
+        ]).encode()
+        image_files[config_path] = config
         image_tar = io.BytesIO()
         with tarfile.open(fileobj=image_tar, mode="w") as image:
-            for name, data in (
-                ("manifest.json", json.dumps([{"Config": "config.json", "RepoTags": [saved_ref]}]).encode()),
-                ("config.json", config),
-            ):
+            for name, data in image_files.items():
                 entry = tarfile.TarInfo(name)
                 entry.size = len(data)
                 image.addfile(entry, io.BytesIO(data))
@@ -322,7 +356,7 @@ def _build_release_tgz(
         if native_candidate != "undeclared":
             archive_sha = "0" * 64 if native_candidate == "wrong-archive" else _sha256_bytes(image_tar.getvalue())
             manifest["components"]["native_account"] = {
-                "image": native_ref, "digest": "sha256:" + _sha256_bytes(config),
+                "image": native_ref, "digest": image_digest,
                 "archive_sha256": archive_sha,
                 "enabled": native_candidate == "enabled",
             }
@@ -507,18 +541,23 @@ def test_native_release_is_staged_disabled_or_refused(tmp_path, candidate):
         ("core-content", "stage-native-account", b"Unexpected or duplicate member"),
         ("wrong-archive", "stage-native-account", b"archive SHA-256 differs"),
         ("wrong-platform", "stage-native-account", b"image archive failed validation"),
+        ("oci-classic", "stage-native-account", None),
+        ("oci-containerd", "stage-native-account", None),
+        ("oci-wrong-config", "stage-native-account", b"image archive failed validation"),
+        ("oci-wrong-index", "stage-native-account", b"image archive failed validation"),
     ],
 )
 def test_native_only_receiver_preserves_terminal_state(tmp_path, candidate, command, error):
     h = _setup_vps_harness(tmp_path)
     base = h["base_dir"]
     state = json.loads(h["state_file"].read_text()) | {"native_ownership_columns": 0}
+    state["native_containerd_store"] = candidate == "oci-containerd"
     h["state_file"].write_text(json.dumps(state))
     core_files = {path: path.read_bytes() for path in base.iterdir() if path.is_file()}
     assert core_files and state["containers"]
 
-    protocol = _run_deploy(h, "native-account-capabilities-v2", b"")
-    assert protocol.returncode == 0 and protocol.stdout == b"native-account-stage-v2\n"
+    protocol = _run_deploy(h, "native-account-capabilities-v3", b"")
+    assert protocol.returncode == 0 and protocol.stdout == b"native-account-stage-v3\n"
     assert _read_logs(h["log_file"]) == []
 
     tag = "bbbb22222222"
@@ -538,6 +577,12 @@ def test_native_only_receiver_preserves_terminal_state(tmp_path, candidate, comm
     else:
         assert result.returncode == 0, result.stderr.decode()
         component = json.loads((staged / "release-manifest.json").read_bytes())["components"]["native_account"]
+        installed_id = (staged / "installed-image-id").read_text().strip()
+        if candidate == "oci-classic":
+            assert installed_id != component["digest"]
+        else:
+            assert installed_id == component["digest"]
+        assert installed_id == json.loads(h["state_file"].read_text())["images"][component["image"]]
         receipt = (
             f"Native-only receipt: image={component['image']} digest={component['digest']} "
             f"enabled=false terminal_services=untouched path={staged}"
