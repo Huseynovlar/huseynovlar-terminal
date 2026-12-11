@@ -35,10 +35,17 @@ type sessionObservation struct {
 }
 
 type historyObservation struct {
-	From   int64 `json:"requested_from"`
-	Until  int64 `json:"requested_until"`
-	Deals  *int  `json:"deals"`
-	Orders *int  `json:"orders"`
+	From       int64              `json:"requested_from"`
+	Until      int64              `json:"requested_until"`
+	Deals      *int               `json:"deals"`
+	Orders     *int               `json:"orders"`
+	Statistics *historyStatistics `json:"statistics,omitempty"`
+}
+
+type historyStatistics struct {
+	CaptureMS      int64    `json:"capture_ms"`
+	DealTypeCounts [][2]int `json:"deal_type_counts"`
+	OtherDealTypes int      `json:"other_deal_types"`
 }
 
 func (w *Supervisor) recordSessionObservation(
@@ -92,13 +99,40 @@ func (w *Supervisor) recordSessionObservation(
 	w.brokerReport.Store(&observation)
 }
 
-func (w *Supervisor) recordHistoryObservation(from, until time.Time, page HistoryPage, err error) {
-	report := historyObservation{From: from.Unix(), Until: until.Unix()}
-	if err == nil {
-		deals, orders := len(page.Deals), len(page.Orders)
-		report.Deals, report.Orders = &deals, &orders
+func (w *Supervisor) recordHistoryObservation(from, until time.Time, page HistoryPage, err error, elapsed time.Duration) {
+	report := &historyObservation{From: from.Unix(), Until: until.Unix()}
+	if err != nil {
+		w.historyReport.Store(report)
+		return
 	}
-	w.historyReport.Store(&report)
+	deals := len(page.Deals)
+	report.Deals = &deals
+	if page.Orders != nil {
+		orders := len(page.Orders)
+		report.Orders = &orders
+	}
+	stats := historyStatistics{CaptureMS: elapsed.Milliseconds(), DealTypeCounts: make([][2]int, 0)}
+	var counts [32]int
+	for _, deal := range page.Deals {
+		if deal.Type < 0 || deal.Type >= len(counts) {
+			stats.OtherDealTypes++
+			continue
+		}
+		counts[deal.Type]++
+	}
+	for code, count := range counts {
+		if count > 0 {
+			stats.DealTypeCounts = append(stats.DealTypeCounts, [2]int{code, count})
+		}
+	}
+	report.Statistics = &stats
+	w.historyReport.Store(report)
+	if deals > 0 || len(page.Orders) > 0 {
+		previous := w.nonemptyHistoryReport.Load()
+		if previous == nil || report.Until >= previous.Until {
+			w.nonemptyHistoryReport.Store(report)
+		}
+	}
 }
 
 func (w *Supervisor) publishSessionReports(ctx context.Context, target assignment) {
@@ -120,6 +154,10 @@ func (w *Supervisor) publishSessionReport(ctx context.Context, target assignment
 		return
 	}
 	state := w.Status()
+	verification := "INDEPENDENT_SOURCE_UNCONFIGURED"
+	if w.source != nil {
+		verification = "INDEPENDENT_SOURCE_CONFIGURED"
+	}
 	payload, err := json.Marshal(struct {
 		sessionObservation
 		Attempts               uint64              `json:"attempts"`
@@ -127,7 +165,10 @@ func (w *Supervisor) publishSessionReport(ctx context.Context, target assignment
 		AuthenticationFailures uint64              `json:"authentication_failures"`
 		Captures               uint64              `json:"captures"`
 		History                *historyObservation `json:"history"`
-	}{*observation, state.Attempts, state.Reconnects, state.AuthenticationFailures, state.Captures, w.historyReport.Load()})
+		NonemptyHistory        *historyObservation `json:"nonempty_history,omitempty"`
+		Verification           string              `json:"verification_source"`
+	}{*observation, state.Attempts, state.Reconnects, state.AuthenticationFailures, state.Captures,
+		w.historyReport.Load(), w.nonemptyHistoryReport.Load(), verification})
 	if err != nil {
 		return
 	}

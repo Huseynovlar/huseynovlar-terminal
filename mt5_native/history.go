@@ -90,6 +90,7 @@ func parseOrderRecords(body []byte) []Order {
 		state, sl, tp, comment := int(vals.Uint(17)), vals.Float(13), vals.Float(14), vals.Str(20)
 		out = append(out, Order{
 			Ticket: vals.Int(0), Symbol: vals.Str(2), Type: int(vals.Uint(6)), Status: &state,
+			FillPolicy: uint32(vals.Uint(7)), TimePolicy: uint32(vals.Uint(8)), Reason: uint32(vals.Uint(9)),
 			Volume: wire.VolumeToLots(vals.Uint(15)), VolumeCurrent: wire.VolumeToLots(vals.Uint(16)),
 			Price: vals.Float(10),
 			SL:    &sl, TP: &tp, Comment: &comment,

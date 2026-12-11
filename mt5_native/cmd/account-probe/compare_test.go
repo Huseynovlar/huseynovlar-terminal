@@ -61,3 +61,40 @@ func TestComparisonReportsMovingFieldsAndIndependentHistoryWithoutValues(t *test
 		t.Fatalf("missed inconsistent matching deal: %+v", summary)
 	}
 }
+
+func TestStatementAmountComparisonUsesNativeDecimalsAndExactTickets(t *testing.T) {
+	from := time.Unix(1796688000, 0).UTC()
+	until := from.Add(time.Hour)
+	const ticket = 9007199254740993
+	amount, wrong, zero, invalid := "12.340", "-3.01", "0", "1e-3"
+	page := &gateway.HistoryPage{From: from, Until: until, Deals: []mtapi.Deal{
+		{Ticket: ticket, Profit: 12.34, Commission: -3},
+		{Ticket: 32, Profit: 18},
+	}}
+	reference := &webReference{Currency: "USC", Statement: []referenceWindow{{From: from, Until: until,
+		DealAmounts: []referenceAmount{
+			{Ticket: ticket, Profit: &amount, Commission: &wrong, Swap: &zero, Fee: &invalid},
+			{Ticket: ticket - 1, Profit: &amount},
+			{Ticket: 32, Profit: &amount}, {Ticket: 32, Profit: &amount},
+		}}}}
+	result := summarizeWindow(page, reference, "USC")
+	got := result.NativeAmounts
+	if got == nil || got.Profit != (amountComparison{Compared: 1}) ||
+		got.Commission != (amountComparison{Compared: 1, Mismatch: 1}) ||
+		got.Swap != (amountComparison{Compared: 1}) || got.Fee != (amountComparison{Invalid: 1}) ||
+		got.MissingTickets != 1 || got.DuplicateTickets != 2 {
+		t.Fatalf("unexpected statement comparison: %+v", got)
+	}
+	if wrongCurrency := summarizeWindow(page, reference, "USD"); wrongCurrency.NativeAmounts != nil {
+		t.Fatal("comparison crossed native currencies")
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"9007199254740993", "12.34", "-3.01", "1e-3"} {
+		if strings.Contains(string(encoded), value) {
+			t.Fatal("report exported private statement data")
+		}
+	}
+}

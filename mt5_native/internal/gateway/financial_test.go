@@ -290,7 +290,7 @@ func (s *stage7SyntheticSession) Binding() string { return s.binding }
 func (s *stage7SyntheticSession) FinancialAccount(context.Context) (Capture, accountTotals, error) {
 	capture, totals := sampleCapture(s.server, s.currency)
 	if s.real {
-		capture.Access.Kind = 2 // fixture value, not an Exness REAL mapping
+		capture.Access.Kind = mtapi.AccountKindReal
 	}
 	return capture, totals, nil
 }

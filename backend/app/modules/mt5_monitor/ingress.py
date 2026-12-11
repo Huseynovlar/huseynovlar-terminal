@@ -14,7 +14,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.keywrap import InvalidUnwrap
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -340,12 +340,33 @@ ReportCount = Annotated[int, Field(ge=0, lt=2**53)]
 ReportSecond = Annotated[int, Field(ge=0, le=253402300799)]
 
 
+class ReportHistoryStatistics(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    capture_ms: ReportCount
+    deal_type_counts: list[tuple[Annotated[int, Field(ge=0, lt=32)], Annotated[int, Field(gt=0, lt=2**53)]]] = (
+        Field(max_length=32)
+    )
+    other_deal_types: ReportCount
+
+
 class ReportHistory(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     requested_from: ReportSecond
     requested_until: ReportSecond
     deals: ReportCount | None
     orders: ReportCount | None
+    statistics: ReportHistoryStatistics | None = None
+
+    @model_validator(mode="after")
+    def valid_window(self):
+        if not 0 < self.requested_until - self.requested_from <= 86400:
+            raise ValueError("Invalid history observation window")
+        if self.statistics is not None:
+            counts = self.statistics.deal_type_counts
+            if (len({code for code, _ in counts}) != len(counts)
+                    or sum(count for _, count in counts) + self.statistics.other_deal_types != self.deals):
+                raise ValueError("Invalid history type counts")
+        return self
 
 
 class ReportAccountExtension(BaseModel):
@@ -399,6 +420,8 @@ class NativeSessionReport(BaseModel):
     authentication_failures: ReportCount
     captures: ReportCount
     history: ReportHistory | None
+    nonempty_history: ReportHistory | None = None
+    verification_source: Literal["INDEPENDENT_SOURCE_UNCONFIGURED", "INDEPENDENT_SOURCE_CONFIGURED"] | None = None
     # Command, sent, replies, unsolicited (excluding heartbeat), errors, heartbeat echoes.
     commands: list[tuple[Annotated[int, Field(ge=0, le=65535)], ReportCount, ReportCount,
                          ReportCount, ReportCount, ReportCount]] = Field(max_length=64)
@@ -432,8 +455,8 @@ async def session_report(request: Request, db=Depends(get_db), settings=Depends(
     if (not -5000 <= now - report.observed_at_ms <= 30000
             or report.extension_bytes > report.record_bytes
             or len({command[0] for command in report.commands}) != len(report.commands)
-            or report.history is not None
-            and not 0 < report.history.requested_until - report.history.requested_from <= 86400):
+            or report.nonempty_history is not None
+            and not (report.nonempty_history.deals or report.nonempty_history.orders)):
         raise HTTPException(422, "Invalid session observation")
     row = await locked(db, grant, settings)
     key = native_reports.c.connection_id == row["id"]
@@ -442,7 +465,7 @@ async def session_report(request: Request, db=Depends(get_db), settings=Depends(
     ).where(key))).one_or_none()
     values = dict(
         epoch=grant.epoch, credential_claim=str(grant.credential_claim), observed_at_ms=report.observed_at_ms,
-        summary=report.model_dump(mode="json"),
+        summary=report.model_dump(mode="json", exclude_unset=True),
     )
     if previous is None:
         await db.execute(insert(native_reports).values(connection_id=row["id"], **values))

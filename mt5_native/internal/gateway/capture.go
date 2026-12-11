@@ -46,6 +46,21 @@ type Capture struct {
 	Orders            []mtapi.Order               `json:"unverified_pending_orders"`
 }
 
+func (capture Capture) matchesAssignment(target assignment) bool {
+	if capture.Server != target.Server || capture.Company != target.Company {
+		return false
+	}
+	switch target.AccountMode {
+	case "DEMO":
+		return capture.Access.Kind == mtapi.AccountKindDemo
+	case "REAL":
+		// This only rejects incompatible wire kinds. Independent proof still
+		// has to bind the exact account and REAL mode to the broker session.
+		return capture.Access.Kind == mtapi.AccountKindReal
+	}
+	return false
+}
+
 func CaptureAccount(ctx context.Context, client session, server string) (Capture, error) {
 	return captureAccount(ctx, client, server, nil)
 }

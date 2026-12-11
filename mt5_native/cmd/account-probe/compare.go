@@ -5,9 +5,12 @@ import (
 	"errors"
 	"io"
 	"math"
+	"math/big"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,10 +49,34 @@ type referenceSample struct {
 }
 
 type referenceWindow struct {
-	From         time.Time `json:"from"`
-	Until        time.Time `json:"until"`
-	DealTickets  []int64   `json:"deal_tickets"`
-	OrderTickets []int64   `json:"order_tickets"`
+	From         time.Time         `json:"from"`
+	Until        time.Time         `json:"until"`
+	DealTickets  []int64           `json:"deal_tickets"`
+	OrderTickets []int64           `json:"order_tickets"`
+	DealAmounts  []referenceAmount `json:"deal_amounts,omitempty"`
+}
+
+type referenceAmount struct {
+	Ticket     int64   `json:"ticket"`
+	Profit     *string `json:"profit"`
+	Commission *string `json:"commission"`
+	Swap       *string `json:"swap"`
+	Fee        *string `json:"fee"`
+}
+
+type amountComparison struct {
+	Compared int `json:"compared"`
+	Mismatch int `json:"mismatch"`
+	Invalid  int `json:"invalid"`
+}
+
+type statementAmounts struct {
+	MissingTickets   int              `json:"missing_tickets"`
+	DuplicateTickets int              `json:"duplicate_tickets"`
+	Profit           amountComparison `json:"profit"`
+	Commission       amountComparison `json:"commission"`
+	Swap             amountComparison `json:"swap"`
+	Fee              amountComparison `json:"fee"`
 }
 
 type sampleSummary struct {
@@ -62,14 +89,15 @@ type sampleSummary struct {
 }
 
 type windowSummary struct {
-	From                   time.Time   `json:"from"`
-	Until                  time.Time   `json:"until"`
-	Deals                  int         `json:"deals"`
-	ClosedTradeDeals       int         `json:"closed_trade_deals"`
-	DealTypes              map[int]int `json:"deal_type_counts"`
-	Orders                 *int        `json:"orders,omitempty"`
-	IndependentDealsAgree  *bool       `json:"independent_deal_ticket_set_agrees,omitempty"`
-	IndependentOrdersAgree *bool       `json:"independent_order_ticket_set_agrees,omitempty"`
+	From                   time.Time         `json:"from"`
+	Until                  time.Time         `json:"until"`
+	Deals                  int               `json:"deals"`
+	ClosedTradeDeals       int               `json:"closed_trade_deals"`
+	DealTypes              map[int]int       `json:"deal_type_counts"`
+	Orders                 *int              `json:"orders,omitempty"`
+	IndependentDealsAgree  *bool             `json:"independent_deal_ticket_set_agrees,omitempty"`
+	IndependentOrdersAgree *bool             `json:"independent_order_ticket_set_agrees,omitempty"`
+	NativeAmounts          *statementAmounts `json:"native_amount_comparison,omitempty"`
 }
 
 type fieldLocation struct {
@@ -202,7 +230,7 @@ func summarize(evidence probeEvidence, reference *webReference) evidenceSummary 
 	}
 	for _, page := range []*gateway.HistoryPage{evidence.History, evidence.Overlap} {
 		if page != nil {
-			result.History = append(result.History, summarizeWindow(page, reference))
+			result.History = append(result.History, summarizeWindow(page, reference, evidence.Account.Currency))
 		}
 	}
 	if full, inner := evidence.History, evidence.Overlap; full != nil && inner != nil &&
@@ -259,7 +287,7 @@ func summarize(evidence probeEvidence, reference *webReference) evidenceSummary 
 	return result
 }
 
-func summarizeWindow(page *gateway.HistoryPage, reference *webReference) windowSummary {
+func summarizeWindow(page *gateway.HistoryPage, reference *webReference, currency string) windowSummary {
 	result := windowSummary{From: page.From, Until: page.Until, Deals: len(page.Deals),
 		ClosedTradeDeals: tradeCount(page.Deals), DealTypes: make(map[int]int)}
 	deals := make([]int64, 0, len(page.Deals))
@@ -290,9 +318,58 @@ func summarizeWindow(page *gateway.HistoryPage, reference *webReference) windowS
 			agree := equalTicketSets(orders, window.OrderTickets)
 			result.IndependentOrdersAgree = &agree
 		}
+		if currency != "" && currency == reference.Currency && len(window.DealAmounts) > 0 {
+			result.NativeAmounts = compareDealAmounts(page.Deals, window.DealAmounts)
+		}
 		break
 	}
 	return result
+}
+
+func compareDealAmounts(deals []mtapi.Deal, reference []referenceAmount) *statementAmounts {
+	result := new(statementAmounts)
+	indexed := make(map[int64]mtapi.Deal, len(deals))
+	for _, deal := range deals {
+		indexed[deal.Ticket] = deal
+	}
+	counts := make(map[int64]int, len(reference))
+	for _, row := range reference {
+		counts[row.Ticket]++
+	}
+	for _, row := range reference {
+		if counts[row.Ticket] > 1 {
+			result.DuplicateTickets++
+			continue
+		}
+		observed, found := indexed[row.Ticket]
+		if row.Ticket <= 0 || !found {
+			result.MissingTickets++
+			continue
+		}
+		result.Profit.compare(observed.Profit, row.Profit)
+		result.Commission.compare(observed.Commission, row.Commission)
+		result.Swap.compare(observed.Swap, row.Swap)
+		result.Fee.compare(observed.Fee, row.Fee)
+	}
+	return result
+}
+
+var nativeDecimal = regexp.MustCompile(`^-?[0-9]{1,26}(\.[0-9]{1,12})?$`)
+
+func (result *amountComparison) compare(observed float64, reference *string) {
+	if reference == nil {
+		return
+	}
+	if len(*reference) > 40 || !nativeDecimal.MatchString(*reference) {
+		result.Invalid++
+		return
+	}
+	expected, _ := new(big.Rat).SetString(*reference)
+	actual, ok := new(big.Rat).SetString(strconv.FormatFloat(observed, 'f', -1, 64))
+	result.Compared++
+	if !ok || actual.Cmp(expected) != 0 {
+		result.Mismatch++
+	}
 }
 
 func equalTicketSets(actual, official []int64) bool {

@@ -400,6 +400,18 @@ const confirmations = new Set<MonitorAction>([
   "prefer-bridge",
 ]);
 
+type NativeHistorySample = {
+  requested_from: number;
+  requested_until: number;
+  deals: number | null;
+  orders: number | null;
+  statistics?: {
+    capture_ms: number;
+    deal_type_counts: [number, number][];
+    other_deal_types: number;
+  } | null;
+};
+
 type NativeReport = {
   state: string;
   expected_mode: AccountMode;
@@ -426,10 +438,41 @@ type NativeReport = {
     reconnects: number;
     authentication_failures: number;
     captures: number;
-    history: { requested_from: number; requested_until: number; deals: number | null; orders: number | null } | null;
+    history: NativeHistorySample | null;
+    nonempty_history?: NativeHistorySample | null;
+    verification_source?: "INDEPENDENT_SOURCE_UNCONFIGURED" | "INDEPENDENT_SOURCE_CONFIGURED" | null;
     commands: [number, number, number, number, number, number][];
   } | null;
 };
+
+function MonitorHistorySample({ label, sample }: { label: string; sample: NativeHistorySample }) {
+  const { t } = useI18n();
+  const stats = sample.statistics;
+  const types = stats?.deal_type_counts.map(([code, count]) => `${code} × ${count}`) ?? [];
+  if (stats && stats.other_deal_types > 0) {
+    types.push(`${t.monitorNativeReport.otherDealTypes} × ${stats.other_deal_types}`);
+  }
+  return (
+    <>
+      <div>
+        <dt>{label}</dt>
+        <dd>
+          <MonitorTime ms={sample.requested_from * 1_000} /> – <MonitorTime ms={sample.requested_until * 1_000} />
+        </dd>
+        <dd>
+          {sample.deals ?? MISSING_VALUE} / {sample.orders ?? MISSING_VALUE}
+          {stats && <> · {stats.capture_ms} {t.monitorNativeReport.milliseconds}</>}
+        </dd>
+      </div>
+      {types.length > 0 && (
+        <div>
+          <dt>{t.monitorNativeReport.dealTypes}</dt>
+          <dd>{types.join(" · ")}</dd>
+        </div>
+      )}
+    </>
+  );
+}
 
 function MonitorNativeReport({ id }: { id: string }) {
   const { t } = useI18n();
@@ -471,6 +514,12 @@ function MonitorNativeReport({ id }: { id: string }) {
   }
 
   const sample = report?.sample;
+  const nonempty = sample?.nonempty_history;
+  const showNonempty = nonempty && (
+    nonempty.requested_from !== sample?.history?.requested_from ||
+    nonempty.requested_until !== sample?.history?.requested_until ||
+    nonempty.deals !== sample?.history?.deals || nonempty.orders !== sample?.history?.orders
+  );
   const recorded = (value: boolean) => value ? copy.observed : t.monitorDirectory.unverified;
   return (
     <section aria-label={copy.title} className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-2">
@@ -488,6 +537,9 @@ function MonitorNativeReport({ id }: { id: string }) {
           <div><dt>{t.monitorDirectory.investorAccess}</dt><dd>{report.investor_verified ? t.monitorDirectory.verified : t.monitorDirectory.unverified}</dd></div>
           <div><dt>{copy.financial}</dt><dd>{report.financial_snapshot_current ? t.monitorDirectory.verified : MISSING_VALUE}</dd></div>
           {sample && <>
+            {sample.verification_source === "INDEPENDENT_SOURCE_UNCONFIGURED" && !report.investor_verified && (
+              <div><dt>{copy.verificationSource}</dt><dd>{copy.verificationSourceMissing}</dd></div>
+            )}
             <div><dt>{copy.capture}</dt><dd><MonitorTime ms={sample.observed_at_ms} /> · {sample.captures}</dd></div>
             <div><dt>{copy.identity}</dt><dd>{recorded(sample.identity_consistent)} · {sample.broker_mode === "UNKNOWN" ? MISSING_VALUE : sample.broker_mode}</dd></div>
             <div><dt>{copy.marker}</dt><dd>{recorded(sample.investor_marker)} · 0x{sample.permission_flags.toString(16).toUpperCase()}</dd></div>
@@ -501,11 +553,8 @@ function MonitorNativeReport({ id }: { id: string }) {
               {sample.position_reply_bytes != null && <dd>CMD 4 · {sample.position_reply_bytes} B</dd>}
               {sample.history_reply_bytes != null && <dd>CMD 5 · {sample.history_reply_bytes} B</dd>}
             </div>
-            {sample.history && <div>
-              <dt>{copy.historySample}</dt>
-              <dd><MonitorTime ms={sample.history.requested_from * 1_000} /> – <MonitorTime ms={sample.history.requested_until * 1_000} /></dd>
-              <dd>{sample.history.deals ?? MISSING_VALUE} / {sample.history.orders ?? MISSING_VALUE}</dd>
-            </div>}
+            {sample.history && <MonitorHistorySample label={copy.historySample} sample={sample.history} />}
+            {showNonempty && <MonitorHistorySample label={copy.nonemptyHistorySample} sample={nonempty} />}
           </>}
         </dl>
       )}

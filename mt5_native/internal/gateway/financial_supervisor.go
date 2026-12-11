@@ -6,8 +6,6 @@ import (
 	"errors"
 	"sync/atomic"
 	"time"
-
-	"github.com/voorz/mtapi"
 )
 
 func (w *Supervisor) observeFinancial(parent context.Context, target assignment, client financialSession) error {
@@ -97,14 +95,11 @@ func (w *Supervisor) observeFinancial(parent context.Context, target assignment,
 			}
 			return err
 		}
-		if capture.Server != target.Server || capture.Company != target.Company {
+		if !capture.matchesAssignment(target) {
 			return errIdentity
 		}
 		if err := requireInvestorMarker(capture.Access); err != nil {
 			return err
-		}
-		if (capture.Access.Kind == mtapi.AccountKindDemo) != (target.AccountMode == "DEMO") {
-			return errIdentity
 		}
 		body, err := livePayload(capture, totals, target.AccountMode)
 		if err != nil {
@@ -219,8 +214,9 @@ func (w *Supervisor) deliverHistory(
 					end = horizon
 				}
 				if end.Sub(completed) >= time.Minute && w.stageHistoryAllowed(ctx, allowed) {
+					requested := time.Now()
 					page, err := CaptureHistory(ctx, client, start, end)
-					w.recordHistoryObservation(start, end, page, err)
+					w.recordHistoryObservation(start, end, page, err, time.Since(requested))
 					if err == nil && allowed() {
 						var captured *pendingHistory
 						captured, err = w.proveHistory(ctx, v, page, *live)

@@ -104,4 +104,6 @@ Asset Terminal draws current pending order levels in portfolio mode when Positio
 
 Add Account registers Monitoring Only connections by broker and server. A registration appears in the main table immediately under its connection UUID. When the backend links an account UUID, the table uses that ID and merges the connection with the canonical row. The selected connection stays open in the Inspector, including during collector assignment or a bootstrap failure.
 
+After Disconnect, submitting Add Account for the same server, login, owner and mode restores the stopped registration and retains its existing history. The Native Inspector shows the most recent nonempty history observation alongside the latest observation when they differ.
+
 Accounts & Brokers uses the Terminal directory view for both assignment owners. Exness DEMO and REAL use the same read-only form. The account's verified type comes from the canonical account after the initial financial commit. [Native account integration](MT5_NATIVE_ACCOUNT_GATEWAY_RUNBOOK.md)

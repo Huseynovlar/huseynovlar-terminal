@@ -145,6 +145,8 @@ func TestHistoryAcceptsOptionalOrderSectionAndRejectsInvalidRecords(t *testing.T
 	copy(order[72:136], wire.EncodeUTF16LE("EURUSD"))
 	putU32(order, wire.OrderSchema, 5, now)
 	putU32(order, wire.OrderSchema, 7, 2) // fill mode, distinct from order state
+	putU32(order, wire.OrderSchema, 8, 3)
+	putU32(order, wire.OrderSchema, 9, 1)
 	putU32(order, wire.OrderSchema, 17, 4)
 	putU32(order, wire.OrderSchema, 29, 81)
 	body := append(make([]byte, 4), trailer...)
@@ -155,7 +157,8 @@ func TestHistoryAcceptsOptionalOrderSectionAndRejectsInvalidRecords(t *testing.T
 	}
 	orders := parseOrderRecords(body[offset:])
 	if len(orders) != 1 || orders[0].TimeDone == nil || orders[0].TimeDone.UnixMilli() != int64(now)*1000+81 ||
-		orders[0].Status == nil || *orders[0].Status != 4 {
+		orders[0].Status == nil || *orders[0].Status != 4 || orders[0].FillPolicy != 2 ||
+		orders[0].TimePolicy != 3 || orders[0].Reason != 1 {
 		t.Fatalf("invalid history order: %+v", orders)
 	}
 	if _, err := validateHistoryBody(body[:len(body)-1]); err == nil {

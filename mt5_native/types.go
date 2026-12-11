@@ -19,7 +19,10 @@ const (
 	TypeSellStopLimit = 7
 )
 
-const AccountKindDemo = 1
+const (
+	AccountKindReal = 0
+	AccountKindDemo = 1
+)
 
 // Account is an observation of the command 3 account record.
 // Login comes from the authentication request. The record does not echo it.
@@ -164,6 +167,9 @@ type Order struct {
 	Symbol        string
 	Type          int // TypeBuyLimit .. TypeSellStopLimit
 	Status        *int
+	FillPolicy    uint32  // wire enum, distinct from order state
+	TimePolicy    uint32  // wire enum for order validity
+	Reason        uint32  // wire enum for order origin
 	Volume        float64 // initial volume
 	VolumeCurrent float64
 	Price         float64

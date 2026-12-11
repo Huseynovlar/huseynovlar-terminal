@@ -97,8 +97,7 @@ func (s *verifiedSession) FinancialAccount(ctx context.Context) (Capture, accoun
 		return Capture{}, accountTotals{}, err
 	}
 	rtt := time.Since(capture.ObservedAt)
-	consistent := capture.Server == s.target.Server && capture.Company == s.target.Company &&
-		(capture.Access.Kind == mtapi.AccountKindDemo) == (s.target.AccountMode == "DEMO")
+	consistent := capture.matchesAssignment(s.target)
 	marker := requireInvestorMarker(capture.Access) == nil
 	if !consistent || !marker {
 		s.worker.recordSessionObservation(s.session, capture, consistent, marker, rtt, false)

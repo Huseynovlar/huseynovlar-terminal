@@ -72,21 +72,22 @@ func (c *counters) add(other counters) {
 }
 
 type Supervisor struct {
-	cfg           Configuration
-	backend       *backend
-	dial          dialAccount
-	verifier      *verifier
-	source        *verifiedSource
-	spool         *historySpool
-	assigned      atomic.Pointer[assignment]
-	sample        atomic.Pointer[diagnosticSample]
-	brokerReport  atomic.Pointer[sessionObservation]
-	historyReport atomic.Pointer[historyObservation]
-	dials         chan struct{}
-	history       chan struct{}
-	mu            sync.Mutex
-	status        Status
-	started       time.Time
+	cfg                   Configuration
+	backend               *backend
+	dial                  dialAccount
+	verifier              *verifier
+	source                *verifiedSource
+	spool                 *historySpool
+	assigned              atomic.Pointer[assignment]
+	sample                atomic.Pointer[diagnosticSample]
+	brokerReport          atomic.Pointer[sessionObservation]
+	historyReport         atomic.Pointer[historyObservation]
+	nonemptyHistoryReport atomic.Pointer[historyObservation]
+	dials                 chan struct{}
+	history               chan struct{}
+	mu                    sync.Mutex
+	status                Status
+	started               time.Time
 }
 
 func (w *Supervisor) Status() Status {
@@ -260,6 +261,7 @@ func (w *Supervisor) attempt(ctx context.Context, target assignment, cursor int)
 	defer w.sample.Store(nil)
 	defer w.brokerReport.Store(nil)
 	defer w.historyReport.Store(nil)
+	defer w.nonemptyHistoryReport.Store(nil)
 
 	started := time.Now()
 	w.mu.Lock()
@@ -432,8 +434,7 @@ func (w *Supervisor) observe(ctx context.Context, target assignment, client sess
 			return err
 		}
 		accountRTT := time.Since(capture.ObservedAt)
-		consistent := capture.Server == target.Server && capture.Company == target.Company &&
-			(capture.Access.Kind == mtapi.AccountKindDemo) == (target.AccountMode == "DEMO")
+		consistent := capture.matchesAssignment(target)
 		marker := requireInvestorMarker(capture.Access) == nil
 		if !consistent || !marker {
 			w.recordSessionObservation(client, capture, consistent, marker, accountRTT, false)
@@ -529,27 +530,21 @@ func requireInvestorMarker(access mtapi.AccountAccess) error {
 }
 
 func (w *Supervisor) observeHistory(ctx context.Context, target assignment, client session) {
-	cursor := w.historyStart(time.Now())
+	start := w.historyStart(time.Now())
 	if target.Watermark != nil {
-		overlap := time.Unix(*target.Watermark, 0).UTC().Add(-2 * time.Minute)
-		if overlap.After(cursor) {
-			cursor = overlap
-		}
+		start = maxTime(start, time.Unix(*target.Watermark, 0).UTC().Add(-2*time.Minute))
 	}
+	cursor := observationCursor{start: start}
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
-	var retry time.Time
 	for {
 		current, ok := w.desired()
 		if !ok || current.identity != target.identity || ctx.Err() != nil {
 			return
 		}
 		now := time.Now().UTC().Truncate(time.Second)
-		until := cursor.Add(24 * time.Hour)
-		if until.After(now) {
-			until = now
-		}
-		if !current.Paused && until.Sub(cursor) >= time.Minute && !now.Before(retry) {
+		from, until, recent := cursor.next(now)
+		if !current.Paused && from.Before(until) {
 			select {
 			case w.history <- struct{}{}:
 			case <-ctx.Done():
@@ -566,7 +561,9 @@ func (w *Supervisor) observeHistory(ctx context.Context, target assignment, clie
 				<-w.history
 				continue
 			}
-			page, err := CaptureHistory(ctx, client, cursor, until)
+			requested := time.Now()
+			page, err := CaptureHistory(ctx, client, from, until)
+			elapsed := time.Since(requested)
 			<-w.history
 			current, ok = w.desired()
 			if !ok || current.identity != target.identity || ctx.Err() != nil {
@@ -575,7 +572,7 @@ func (w *Supervisor) observeHistory(ctx context.Context, target assignment, clie
 			if current.Paused {
 				continue
 			}
-			w.recordHistoryObservation(cursor, until, page, err)
+			w.recordHistoryObservation(from, until, page, err, elapsed)
 			w.modifyStatus(func(s *Status) {
 				if err == nil {
 					s.HistoryPages++
@@ -584,13 +581,9 @@ func (w *Supervisor) observeHistory(ctx context.Context, target assignment, clie
 					s.HistoryErrors++
 				}
 			})
-			if err == nil {
-				cursor = page.Until
-			} else {
-				if !errors.Is(err, mtapi.ErrClosed) {
-					slog.Warn("native MT5 history observation failed", "diagnostic", mtapi.SafeDiagnostic("history", err))
-				}
-				retry = now.Add(time.Minute)
+			cursor.record(now, from, until, recent, err)
+			if err != nil && !errors.Is(err, mtapi.ErrClosed) {
+				slog.Warn("native MT5 history observation failed", "diagnostic", mtapi.SafeDiagnostic("history", err))
 			}
 		}
 		select {
@@ -601,4 +594,55 @@ func (w *Supervisor) observeHistory(ctx context.Context, target assignment, clie
 			return
 		}
 	}
+}
+
+// observationCursor schedules read-only sampling. Backend receipts alone define
+// verified coverage, so the observation ranges are never used for publication.
+type observationCursor struct {
+	start, tip, backfill    time.Time
+	retryTip, retryBackfill time.Time
+}
+
+func (c observationCursor) next(now time.Time) (from, until time.Time, recent bool) {
+	const window, overlap = 24 * time.Hour, 2 * time.Minute
+	if !now.Before(c.retryTip) {
+		if c.tip.IsZero() && now.After(c.start) {
+			return maxTime(c.start, now.Add(-window)), now, true
+		}
+		if !c.tip.IsZero() && now.Sub(c.tip) >= time.Minute {
+			from = maxTime(c.start, c.tip.Add(-overlap))
+			until = now
+			if end := from.Add(window); end.Before(until) {
+				until = end
+			}
+			return from, until, true
+		}
+	}
+	if c.backfill.After(c.start) && !now.Before(c.retryBackfill) {
+		until = c.backfill.Add(overlap)
+		if until.After(c.tip) {
+			until = c.tip
+		}
+		return maxTime(c.start, until.Add(-window)), until, false
+	}
+	return time.Time{}, time.Time{}, false
+}
+
+func (c *observationCursor) record(now, from, until time.Time, recent bool, err error) {
+	if recent {
+		if err != nil {
+			c.retryTip = now.Add(time.Minute)
+			return
+		}
+		if c.tip.IsZero() {
+			c.backfill = from
+		}
+		c.tip = until
+		return
+	}
+	if err != nil {
+		c.retryBackfill = now.Add(time.Minute)
+		return
+	}
+	c.backfill = from
 }

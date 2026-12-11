@@ -430,25 +430,41 @@ async def register(
         return replay
     if mode is not None and await native_policy(db, settings, body.server, mode) is None:
         raise HTTPException(503, "Native monitoring unavailable for this server")
+    owner = "NATIVE" if mode else "LEGACY"
     cid = str(uuid4())
     try:
-        await db.execute(
-            insert(connections).values(
-                id=cid,
-                login=body.login,
-                server=body.server,
-                name=body.name.strip(),
-                desired="RUNNING",
-                actual="PROVISIONING",
-                epoch=1,
-                gateway_owner="NATIVE" if mode else "LEGACY",
-                native_account_mode=mode,
-                credential_version=1,
-                credential=encrypt(body, key, settings, cid, 1),
+        async with db.begin_nested():
+            await db.execute(
+                insert(connections).values(
+                    id=cid,
+                    login=body.login,
+                    server=body.server,
+                    name=body.name.strip(),
+                    desired="RUNNING",
+                    actual="PROVISIONING",
+                    epoch=1,
+                    gateway_owner=owner,
+                    native_account_mode=mode,
+                    credential_version=1,
+                    credential=encrypt(body, key, settings, cid, 1),
+                )
             )
-        )
     except IntegrityError:
-        raise HTTPException(409, "Monitoring connection already registered") from None
+        row = (await db.execute(select(connections).where(
+            connections.c.server == body.server, connections.c.login == body.login,
+        ).with_for_update())).mappings().one_or_none()
+        if (row is None or row["desired"] != "STOPPED" or row["credential"] is not None
+                or row["gateway_owner"] != owner or row["native_account_mode"] != mode):
+            raise HTTPException(409, "Monitoring connection already registered") from None
+        cid = row["id"]
+        version = row["credential_version"] + 1
+        await db.execute(update(connections).where(connections.c.id == cid).values(
+            desired="RUNNING", actual="PROVISIONING", epoch=row["epoch"] + 1,
+            credential_version=version, credential=encrypt(body, key, settings, cid, version),
+            lease_owner=None, lease_expires=None, stream_session=None, live_session=None,
+            native_session_binding=None, native_credential_claim=None,
+        ))
+        return await finish(db, user, idempotency_key, intent, "restore", cid)
     return await finish(db, user, idempotency_key, intent, "register", cid)
 
 

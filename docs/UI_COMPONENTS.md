@@ -106,4 +106,6 @@ KLineChartPro displays active pending-order price levels in the portfolio chart 
 
 MonitorConnections renders the account environment segment, searchable server combobox and exact-name lookup. Catalog approval and REAL admission control whether the registration action is enabled. The Inspector distinguishes a successful broker connection awaiting independent investor verification from a rejected broker sign-in. The administrator can review exact-name access point candidates and view and export the active session report in the Native connection inspector. Labels are localized in Russian, English and Azerbaijani. [Stage 7 Broker Directory](MT5_NATIVE_ACCOUNT_R4.md#broker-directory)
 
+The Native report shows when the independent source is unconfigured and identifies a separate nonempty history observation when available. The Inspector and administrator export show deal type counts and observation bounds with the existing redacted report. [Native protocol evidence](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md)
+
 The monitoring directory hook uses the Terminal view of the existing collection. It merges a verified DEMO or REAL account by canonical UUID. A registration awaiting verified identity has a nullable account type and no financial projection. [Monitoring API](DATA_INTEGRATION.md)

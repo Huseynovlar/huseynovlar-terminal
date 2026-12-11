@@ -399,6 +399,16 @@ async def check_assignment_fencing(client, directory, first, legacy, auth):
     assert report.status_code == 200 and report.headers["cache-control"] == "no-store, private"
     assert report.json()["sample"] == sample
     assert report.json()["lease_active"] and not report.json()["investor_verified"]
+    observed_history = {
+        "requested_from": 100, "requested_until": 200, "deals": 2, "orders": None,
+        "statistics": {"capture_ms": 110, "deal_type_counts": [[2, 1]], "other_deal_types": 1},
+    }
+    expanded = dict(sample, observed_at_ms=sample["observed_at_ms"] + 1,
+                    nonempty_history=observed_history, verification_source="INDEPENDENT_SOURCE_UNCONFIGURED")
+    assert await call("session-report", token, dict(expanded, nonempty_history=dict(observed_history, deals=1))) == 422
+    assert await call("session-report", token, expanded) == 204
+    updated = (await client.get(report_url, headers=auth)).json()
+    assert updated["sample"] == expanded and updated["verified_history_until"] is None
     state = {"state": "INVESTOR_ACCESS_UNVERIFIED", "revoke_unconfirmed_credential": True}
     for claim, status in zip(claims, (403, 204), strict=True):
         diagnostic = permit("assignment.pem", "diagnostic", native=True, sub=worker, credential_claim=claim)
@@ -496,6 +506,16 @@ async def exercise_gateway(client, directory, binary, path, auth, rows, post, pe
         disconnected = await rows()
         assert disconnected[first]["desired"] == "STOPPED" and not disconnected[first]["password_configured"]
         assert disconnected[second]["actual"] == "LIVE"
+        registration = {"login": "101", "server": "Broker-Demo", "investor_password": "test-only-investor"}
+        restore_key = str(uuid4())
+        restored = await post(DIRECTORY, registration, restore_key)
+        assert restored["connection_id"] == first
+        assert await post(DIRECTORY, registration, restore_key) == restored
+        await post(DIRECTORY, registration, status=409)
+        current = await eventually(rows, lambda rows: rows[first]["actual"] == "LIVE", process)
+        assert current[first]["account_id"] == canonical and current[first]["epoch"] > disconnected[first]["epoch"]
+        assert current[first]["history_until"] >= disconnected[first]["history_until"]
+        await post(f"{DIRECTORY}/{first}/disconnect")
         async with factory() as db:
             assert await db.scalar(select(func.count()).select_from(TradingAccount)) == 2
             assert await db.scalar(select(func.count()).select_from(ledger.events)) == 4

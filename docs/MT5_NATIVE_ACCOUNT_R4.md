@@ -1,5 +1,7 @@
 # Native Account Gateway R4
 
+Обновление диагностики, поведение повторной регистрации и порядок выкладки совместимых версий описаны в [единой приёмке Native Protocol Core](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md).
+
 R4 использует существующие Accounts & Brokers, Stage 7 Registry, Credential Vault, WSS и Balance Ledger. PostgreSQL хранит каталог и lease. Redis, Frontend и потребители финансов продолжают работать в контуре Terminal. Native Gateway хранит одну сессию на назначение и использует существующий профиль Compose `native-account`.
 
 ## Broker Directory
@@ -222,7 +224,7 @@ backup=/var/tmp/terminal-r4-backup.REPLACE
 cd mt5_native
 go vet ./...
 go test -race ./...
-go test ./internal/gateway -run '^$' -bench 'Benchmark(PoolStatusFiftyAccounts|SignAssignmentPermit)$' -benchmem -count 3
+go test ./internal/gateway -run '^$' -bench 'Benchmark(PoolStatus|SignAssignmentPermit)$' -benchmem -count 3
 ```
 
 ## Состояние приёмки
