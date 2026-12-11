@@ -2,8 +2,7 @@
 # Installed on VPS as /usr/local/bin/huseynovlar-terminal-deploy and bound to
 # deploy-bot SSH key via authorized_keys:
 #   restrict,command="/usr/local/bin/huseynovlar-terminal-deploy" ssh-ed25519 ...
-# GitHub Actions streams release.tgz on stdin (supports selective backend/frontend
-# .tar.gz or .tar archives, SHA256SUMS integrity verification, and stale-release guard).
+# GitHub Actions streams release.tgz on stdin. The Native image is staged without starting its service.
 set -euo pipefail
 
 BASE=/opt/huseynovlar-terminal
@@ -127,13 +126,29 @@ if [ "${1:-}" = "--check-proxy-networks" ] && [ -z "${SSH_ORIGINAL_COMMAND:-}" ]
   exit
 fi
 
-TAG="${SSH_ORIGINAL_COMMAND:-}"
+REQUEST="${SSH_ORIGINAL_COMMAND:-}"
+if [ "$REQUEST" = native-account-capabilities-v2 ]; then
+  printf '%s\n' 'native-account-stage-v2'
+  exit
+fi
+if [ "$REQUEST" = native-account-capabilities-v1 ]; then
+  printf '%s\n' 'native-account-stage-v1'
+  exit
+fi
+NATIVE_ONLY=false
+TAG="$REQUEST"
+if [[ "$REQUEST" =~ ^stage-native-account[[:space:]]([0-9a-f]{12})$ ]]; then
+  NATIVE_ONLY=true
+  TAG="${BASH_REMATCH[1]}"
+fi
 [[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]] || { echo "invalid release tag" >&2; exit 1; }
 
 exec 9>"$BASE/.deploy.lock"
 flock -n 9 || { echo "another deploy is running" >&2; exit 1; }
 
-WORKDIR="$(mktemp -d)"; trap 'rm -rf "$WORKDIR"' EXIT
+WORKDIR="$(mktemp -d)"
+NATIVE_STAGING=""
+trap 'rm -rf "$WORKDIR"; if [ -n "$NATIVE_STAGING" ]; then rm -rf "$NATIVE_STAGING"; fi' EXIT
 ARCHIVE="$WORKDIR/release.tgz"
 TMP="$WORKDIR/pkg"
 mkdir -p "$TMP"
@@ -141,6 +156,28 @@ mkdir -p "$TMP"
 # Buffer stdin to archive file first so we can inspect members BEFORE extraction
 cat > "$ARCHIVE"
 [ -s "$ARCHIVE" ] || { echo "ERROR: Empty release archive on stdin." >&2; exit 1; }
+
+if [ "$NATIVE_ONLY" = true ]; then
+  python3 - "$ARCHIVE" <<'PYEOF'
+import sys
+import tarfile
+
+expected = {
+    "SHA256SUMS", "release-manifest.json", "native-account.tar",
+    "native-account.compose.yml", "native-account.existing-terminal.yml",
+}
+with tarfile.open(sys.argv[1], "r:gz") as archive:
+    for member in archive:
+        if member.name == "." and member.isdir():
+            continue
+        name = member.name.removeprefix("./")
+        if name not in expected or not member.isfile():
+            raise SystemExit("ERROR: Unexpected or duplicate member in Native-only bundle")
+        expected.remove(name)
+if expected:
+    raise SystemExit("ERROR: Missing member in Native-only bundle")
+PYEOF
+fi
 
 # ---------------------------------------------------------------------------
 # 0a. Pre-extraction archive security scan (block path traversal, symlinks, hardlinks, devices)
@@ -199,10 +236,11 @@ PYEOF
 (cd "$TMP" && sha256sum -c SHA256SUMS --strict --quiet)
 
 # Validate release-manifest.json against TAG, SHA256SUMS, and component declarations
-MANIFEST_OUT="$(python3 - "$TMP/release-manifest.json" "$TMP/SHA256SUMS" "$TMP" "$TAG" << 'PYEOF'
-import hashlib, json, os, re, sys
+MANIFEST_OUT="$(python3 - "$TMP/release-manifest.json" "$TMP/SHA256SUMS" "$TMP" "$TAG" "$NATIVE_ONLY" << 'PYEOF'
+import hashlib, json, os, re, sys, tarfile
 
-manifest_path, sums_path, pkg_dir, expected_tag = sys.argv[1:5]
+manifest_path, sums_path, pkg_dir, expected_tag, native_only = sys.argv[1:]
+native_only = native_only == "true"
 with open(manifest_path, encoding="utf-8") as fh:
     m = json.load(fh)
 
@@ -225,17 +263,30 @@ with open(sums_path, encoding="utf-8") as fh:
         if not line:
             continue
         h, fname = line.split(None, 1)
+        if fname in checksummed:
+            raise SystemExit("ERROR: Duplicate checksum entry in release manifest")
         checksummed[fname] = h
 
-for req in ("release-manifest.json", "docker-compose.yml", "deploy.sh", "market_ingest.sha256"):
-    if req not in checksummed:
-        raise SystemExit(f"ERROR: Required file {req!r} missing from SHA256SUMS")
-
-deploy_sha_manifest = str(m.get("deploy_script_sha256") or "")
-if not re.fullmatch(r"[0-9a-f]{64}", deploy_sha_manifest) or deploy_sha_manifest != checksummed["deploy.sh"]:
-    raise SystemExit("ERROR: Manifest missing mandatory 64-hex deploy_script_sha256 matching deploy.sh in SHA256SUMS")
-
 comps = m.get("components") or {}
+native_files = ("native-account.tar", "native-account.compose.yml", "native-account.existing-terminal.yml")
+deploy_sha_manifest = ""
+if native_only:
+    if (
+        m.get("delivery") != "native-account-only" or m.get("force_deploy") is not False
+        or set(comps) != {"native_account"} or not isinstance(comps["native_account"], dict)
+        or set(checksummed) != {"release-manifest.json", *native_files}
+    ):
+        raise SystemExit("ERROR: Native-only delivery requires an exclusive disabled candidate manifest")
+else:
+    if m.get("delivery") == "native-account-only":
+        raise SystemExit("ERROR: Use the Native-only receiver command for this bundle")
+    for req in ("release-manifest.json", "docker-compose.yml", "deploy.sh", "market_ingest.sha256"):
+        if req not in checksummed:
+            raise SystemExit(f"ERROR: Required file {req!r} missing from SHA256SUMS")
+    deploy_sha_manifest = str(m.get("deploy_script_sha256") or "")
+    if not re.fullmatch(r"[0-9a-f]{64}", deploy_sha_manifest) or deploy_sha_manifest != checksummed["deploy.sh"]:
+        raise SystemExit("ERROR: Manifest missing mandatory 64-hex deploy_script_sha256 matching deploy.sh in SHA256SUMS")
+
 be = comps.get("backend") or {}
 fe = comps.get("frontend") or {}
 be_built = bool(be.get("built", False))
@@ -259,6 +310,39 @@ if fe_built:
 elif os.path.exists(os.path.join(pkg_dir, "frontend.tar")) or os.path.exists(os.path.join(pkg_dir, "frontend.tar.gz")):
     raise SystemExit("ERROR: Unexpected frontend image tar present when manifest declares built=false")
 
+native = comps.get("native_account")
+native_digest = ""
+if native is None:
+    if any(os.path.exists(os.path.join(pkg_dir, name)) for name in native_files):
+        raise SystemExit("ERROR: Unexpected Native Account Gateway candidate files")
+else:
+    native_ref = f"huseynovlar-native-account:{tag}"
+    if not isinstance(native, dict) or native.get("enabled") is not False or native.get("image") != native_ref:
+        raise SystemExit("ERROR: Native Account Gateway requires an explicitly disabled, release-tagged candidate")
+    native_digest = native.get("digest")
+    if not isinstance(native_digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", native_digest):
+        raise SystemExit("ERROR: Invalid Native Account Gateway image digest")
+    if not all(name in checksummed for name in native_files):
+        raise SystemExit("ERROR: Missing checksummed Native Account Gateway release files")
+    if native.get("archive_sha256") != checksummed[native_files[0]]:
+        raise SystemExit("ERROR: Native Account Gateway archive SHA-256 differs from its manifest")
+    try:
+        with tarfile.open(os.path.join(pkg_dir, native_files[0]), "r:") as image:
+            saved = json.loads(image.extractfile("manifest.json").read(65536))
+            if len(saved) != 1 or saved[0]["RepoTags"] != [native_ref]:
+                raise ValueError("Unexpected saved image reference")
+            config = image.getmember(saved[0]["Config"])
+            if not config.isfile() or config.size > 1048576:
+                raise ValueError("Invalid saved image configuration")
+            config_bytes = image.extractfile(config).read()
+            if "sha256:" + hashlib.sha256(config_bytes).hexdigest() != native_digest:
+                raise ValueError("Saved image configuration digest mismatch")
+            platform = json.loads(config_bytes)
+            if platform.get("os") != "linux" or platform.get("architecture") != "amd64":
+                raise ValueError("Saved image requires Linux AMD64")
+    except (AttributeError, IndexError, KeyError, OSError, TypeError, ValueError, tarfile.TarError):
+        raise SystemExit("ERROR: Native Account Gateway image archive failed validation") from None
+
 # Emit strictly validated newline-delimited scalar values (never shell-sourced!)
 print(commit_sha)
 print(commit_epoch)
@@ -267,7 +351,8 @@ print("1" if be_built else "0")
 print(be_digest)
 print("1" if fe_built else "0")
 print(fe_digest)
-print(checksummed["deploy.sh"])
+print(native_digest)
+print(deploy_sha_manifest or "-")
 PYEOF
 )"
 
@@ -279,10 +364,57 @@ PYEOF
   read -r MANIFEST_BE_DIGEST
   read -r MANIFEST_FE_BUILT
   read -r MANIFEST_FE_DIGEST
+  read -r MANIFEST_NATIVE_DIGEST
   read -r MANIFEST_DEPLOY_SHA
 } <<< "$MANIFEST_OUT"
 
 echo "Verified release manifest: tag=$TAG commit=$COMMIT_SHA epoch=$COMMIT_EPOCH be_built=$MANIFEST_BE_BUILT fe_built=$MANIFEST_FE_BUILT"
+
+stage_native_account() {
+  NATIVE_RELEASES="$BASE/native-account-releases"
+  NATIVE_RELEASE="$NATIVE_RELEASES/$TAG"
+  NATIVE_IMAGE="huseynovlar-native-account:$TAG"
+  if LOADED_NATIVE_ID="$(docker image inspect "$NATIVE_IMAGE" --format='{{.Id}}' 2>/dev/null)"; then
+    if [ "$LOADED_NATIVE_ID" != "$MANIFEST_NATIVE_DIGEST" ]; then
+      echo "ERROR: Refusing to overwrite an existing Native Account Gateway image tag." >&2
+      exit 1
+    fi
+  else
+    docker load -i "$TMP/native-account.tar"
+    test "$(docker image inspect "$NATIVE_IMAGE" --format='{{.Id}}')" = "$MANIFEST_NATIVE_DIGEST"
+  fi
+  if [ -d "$NATIVE_RELEASE" ]; then
+    (cd "$NATIVE_RELEASE" && sha256sum -c SHA256SUMS --strict --quiet)
+    cmp -s "$TMP/native-account.compose.yml" "$NATIVE_RELEASE/compose.yml"
+    cmp -s "$TMP/native-account.existing-terminal.yml" "$NATIVE_RELEASE/compose.existing-terminal.yml"
+    python3 - "$NATIVE_RELEASE/release-manifest.json" "$TMP/release-manifest.json" <<'PYEOF'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as staged, open(sys.argv[2], encoding="utf-8") as incoming:
+    if json.load(staged)["components"]["native_account"] != json.load(incoming)["components"]["native_account"]:
+        raise SystemExit("ERROR: Existing Native Account Gateway candidate differs from release")
+PYEOF
+  else
+    mkdir -p "$NATIVE_RELEASES"
+    NATIVE_STAGING="$(mktemp -d "$NATIVE_RELEASES/.staging.XXXXXXXX")"
+    chmod 0750 "$NATIVE_STAGING"
+    cp "$TMP/native-account.compose.yml" "$NATIVE_STAGING/compose.yml"
+    cp "$TMP/native-account.existing-terminal.yml" "$NATIVE_STAGING/compose.existing-terminal.yml"
+    cp "$TMP/release-manifest.json" "$NATIVE_STAGING/release-manifest.json"
+    (cd "$NATIVE_STAGING" && sha256sum compose.yml compose.existing-terminal.yml release-manifest.json > SHA256SUMS)
+    python3 -c 'import os, sys; os.rename(*sys.argv[1:])' "$NATIVE_STAGING" "$NATIVE_RELEASE"
+    NATIVE_STAGING=""
+  fi
+  echo "Staged disabled Native Account Gateway candidate: $NATIVE_RELEASE"
+}
+
+if [ "$NATIVE_ONLY" = true ]; then
+  stage_native_account
+  printf 'Native-only receipt: image=huseynovlar-native-account:%s digest=%s enabled=false terminal_services=untouched path=%s\n' \
+    "$TAG" "$MANIFEST_NATIVE_DIGEST" "$NATIVE_RELEASE"
+  exit
+fi
 
 if [ -n "$COMMIT_EPOCH" ] && [ "$FORCE_DEPLOY" != "1" ] && [ -f "$BASE/current_commit_epoch" ]; then
   CUR_EPOCH="$(cat "$BASE/current_commit_epoch" 2>/dev/null || echo 0)"
@@ -435,6 +567,22 @@ fi
 
 with_compose_image_tags "$TAG" "$BACKEND_TAG" "$FRONTEND_TAG" "$INGEST_TAG" \
   check_proxy_networks "$TMP/docker-compose.yml"
+
+if [ -n "$MANIFEST_NATIVE_DIGEST" ]; then
+  OWNERSHIP_COLUMNS="$(docker exec terminal-postgres sh -ec '
+    export PGCONNECT_TIMEOUT=5 PGOPTIONS="-c statement_timeout=5000" PGPASSWORD="$POSTGRES_PASSWORD"
+    exec psql -XAtw --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --command "$1"
+  ' native-schema "
+    SELECT count(*) FROM pg_attribute
+    WHERE attrelid = to_regclass('mt5_monitor_connections') AND NOT attisdropped
+      AND attname IN ('gateway_owner','native_account_mode','native_session_binding','native_credential_claim')
+  ")"
+  if [ "$OWNERSHIP_COLUMNS" != "4" ]; then
+    echo "ERROR: Apply migration 0016_monitor_gateway_ownership before rolling out Terminal with Native support." >&2
+    exit 1
+  fi
+  stage_native_account
+fi
 
 if [ "$MANIFEST_BE_BUILT" = "1" ]; then
   if [ -f "$TMP/backend.tar.gz" ]; then

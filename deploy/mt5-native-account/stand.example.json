@@ -1,0 +1,15 @@
+{
+  "port": 19443,
+  "endpoints": {
+    "Example-MT5Demo": [{"address": "approved-access.example.invalid:443", "tls_name": "approved-webterminal.example.invalid"}]
+  },
+  "companies": {"Example-MT5Demo": "Example Broker"},
+  "demo_accounts": {
+    "a": {"login": "100001", "server": "Example-MT5Demo"},
+    "b": {"login": "100002", "server": "Example-MT5Demo"}
+  },
+  "windows": {
+    "w1": {"from": "2026-12-10T08:00:00Z", "until": "2026-12-10T12:00:00Z"},
+    "w2": {"from": "2026-12-10T10:00:00Z", "until": "2026-12-10T14:00:00Z"}
+  }
+}

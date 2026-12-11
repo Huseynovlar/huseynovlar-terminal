@@ -30,10 +30,12 @@ import {
 } from "lucide-react";
 
 import { useContextMenu } from "@/components/core/ContextMenu";
+import { DEFAULT_LIVE_FRESHNESS_MS, isLiveDataFresh } from "@/design-system";
 import {
   buildChartMarkersQuery,
   formatDealsCounterLabel,
   mergeChartMarkerDeals,
+  replaceChartMarkersInWindow,
 } from "./asset-deals-sync";
 import {
   copyTextWithFeedback,
@@ -67,6 +69,7 @@ import {
 } from "@/lib/market-bar-engine";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { ensureTradeOverlays, type PriceBadge } from "./mt5-overlays";
+import { updateOrderObservations, type PendingOrderObservation } from "./pending-orders";
 
 function getSymbolPricePrecision(sym: string, refPrice?: number | null): number {
   const s = sym.trim().toUpperCase();
@@ -482,6 +485,7 @@ interface KLineChartProProps {
   symbol: string;
   mode: "portfolio" | "market";
   accountId?: string | null;
+  accountStreamConnected?: boolean;
   magicNumber?: number | null;
   totalDealsCount?: number | null;
   dealsLoading?: boolean;
@@ -513,6 +517,7 @@ export function KLineChartPro({
   symbol,
   mode,
   accountId = null,
+  accountStreamConnected = false,
   magicNumber = null,
   totalDealsCount,
   dealsLoading = false,
@@ -662,8 +667,15 @@ export function KLineChartPro({
   }, [mode]);
   const [staleZonesInfo, setStaleZonesInfo] = useState<{ hiddenLabels: string[]; refPrice: number } | null>(null);
   const [bundleDeals, setBundleDeals] = useState<NonNullable<ChartBundleResponse["deals"]>>([]);
+  const liveMarkerRefresh = useRef<{ timer?: number; request?: AbortController; accounts: Set<string> }>({
+    accounts: new Set(),
+  });
   const confirmedSymbols = useRef<{chart: string; symbols: Set<string>} | null>(null);
   const [openPositions, setOpenPositions] = useState<ChartOpenPosition[]>([]);
+  const [orderObservations, setOrderObservations] = useState<ReadonlyMap<string, PendingOrderObservation>>(
+    () => new Map(),
+  );
+  const [orderExpiryRevision, setOrderExpiryRevision] = useState(0);
   const [resolvedSource, setResolvedSource] = useState<string>("");
   const [bundleLatencyMs, setBundleLatencyMs] = useState<number | null>(null);
   const [loadingBars, setLoadingBars] = useState(true);
@@ -708,26 +720,61 @@ export function KLineChartPro({
     };
   }, [accountId, magicNumber, mode, symbol]);
 
-  useLiveEvents(["positions_update", "position_tick", "snapshot", "trade_event"], useCallback((evt) => {
+  useEffect(() => {
+    const refresh = liveMarkerRefresh.current;
+    return () => {
+      window.clearTimeout(refresh.timer);
+      refresh.timer = undefined;
+      refresh.request?.abort();
+      refresh.accounts.clear();
+    };
+  }, [accountId, magicNumber, mode, symbol]);
+
+  useLiveEvents(["positions_update", "position_tick", "snapshot", "trade_event", "ledger.updated"], useCallback((evt) => {
     if (mode !== "portfolio") return;
     const d = evt.data ?? {};
-    if (evt.type === "trade_event") {
-      const bars = chartRef.current?.getDataList() ?? [];
-      if (bars.length === 0 || canonicalMarketSymbol(String(d.symbol ?? "")) !== canonicalMarketSymbol(symbol)) return;
-      const qs = buildChartMarkersQuery({
-        limit: 1000,
-        fromTs: bars[0]!.timestamp,
-        toTs: bars[bars.length - 1]!.timestamp + 86_400_000,
-        accountId,
-        magicNumber,
-      });
-      void apiRequest<{ deals?: NonNullable<ChartBundleResponse["deals"]> }>(
-        `/charts/markers/${encodeURIComponent(symbol)}?${qs.toString()}`,
-      )
-        .then((res) =>
-          setBundleDeals((prev) => mergeChartMarkerDeals(prev, res.deals ?? [], { accountId, magicNumber })),
-        )
-        .catch(() => {});
+    if (evt.type === "trade_event" || evt.type === "ledger.updated") {
+      const changedAccount = typeof d.account_id === "string" ? d.account_id : "";
+      const scopedAccount = accountId && accountId !== "ALL" ? accountId : undefined;
+      if (changedAccount && scopedAccount && changedAccount !== scopedAccount) return;
+      if (evt.type === "trade_event" &&
+          canonicalMarketSymbol(String(d.symbol ?? "")) !== canonicalMarketSymbol(symbol)) return;
+      const refresh = liveMarkerRefresh.current;
+      refresh.accounts.add(changedAccount);
+      if (refresh.timer !== undefined) return;
+      refresh.timer = window.setTimeout(() => {
+        refresh.timer = undefined;
+        const accounts = Array.from(refresh.accounts);
+        const queryAccount = scopedAccount ?? (accounts.length === 1 ? accounts[0] : undefined);
+        const bars = chartRef.current?.getDataList() ?? [];
+        if (!bars.length) {
+          refresh.accounts.clear();
+          return;
+        }
+        const from = bars[0]!.timestamp;
+        const until = bars[bars.length - 1]!.timestamp + 86_400_000;
+        const limit = 1000;
+        const qs = buildChartMarkersQuery({ fromTs: from, toTs: until, accountId: queryAccount, magicNumber, limit });
+        refresh.request?.abort();
+        const request = new AbortController();
+        refresh.request = request;
+        void apiRequest<{ deals: NonNullable<ChartBundleResponse["deals"]> }>(
+          `/charts/markers/${encodeURIComponent(symbol)}?${qs.toString()}`,
+          { signal: request.signal },
+        ).then(({ deals }) => {
+          if (request.signal.aborted || !Array.isArray(deals)) return;
+          setBundleDeals((prev) => deals.length >= limit * 4
+            ? mergeChartMarkerDeals(prev, deals, { accountId, magicNumber })
+            : replaceChartMarkersInWindow(
+              prev, deals, { from, until, accountId: queryAccount }, { accountId, magicNumber },
+            ));
+        }).catch(() => {}).finally(() => {
+          if (refresh.request === request) {
+            refresh.request = undefined;
+            if (refresh.timer === undefined) refresh.accounts.clear();
+          }
+        });
+      }, 450);
       return;
     }
     if (evt.type === "position_tick") {
@@ -755,6 +802,28 @@ export function KLineChartPro({
     ]);
   }, [mode, symbol, accountId, magicNumber]));
 
+  const ordersEnabled = mode === "portfolio" && magicNumber == null;
+  useEffect(() => {
+    if (!ordersEnabled || !accountStreamConnected) return;
+    const controller = new AbortController();
+    void apiRequest<{ accounts: Record<string, unknown>[] }>("/accounts/monitoring/financial-snapshot", {
+      cache: "no-store",
+      signal: controller.signal,
+    }).then(({ accounts }) => {
+      if (!controller.signal.aborted && Array.isArray(accounts)) {
+        setOrderObservations((previous) => updateOrderObservations(previous, accounts));
+      }
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [accountStreamConnected, ordersEnabled]);
+
+  useLiveEvents("account_update", (event) => {
+    const frame = event.data;
+    if (ordersEnabled && frame && typeof frame.financial_cursor === "number") {
+      setOrderObservations((previous) => updateOrderObservations(previous, [frame]));
+    }
+  });
+
   const canonicalBarListener = useRef(onCanonicalBar);
   canonicalBarListener.current = onCanonicalBar;
   const onBundleLoadedRef = useRef(onBundleLoaded);
@@ -762,12 +831,14 @@ export function KLineChartPro({
 
   const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
   const isDark = resolvedThemeMode !== "light";
+  const pendingOrderColor = useRef("");
 
   // Cache panel light background CSS var on theme change (avoid getComputedStyle on every tick)
   useEffect(() => {
     if (containerRef.current) {
-      lightBgCacheRef.current =
-        getComputedStyle(containerRef.current).getPropertyValue("--bg-surface").trim() || "#ffffff";
+      const colors = getComputedStyle(containerRef.current);
+      lightBgCacheRef.current = colors.getPropertyValue("--bg-surface").trim() || "#ffffff";
+      pendingOrderColor.current = colors.getPropertyValue("--color-primary").trim();
     }
   }, [isDark]);
 
@@ -1715,7 +1786,33 @@ export function KLineChartPro({
       }
     }
 
-    // 2. Real open positions (Entry / SL / TP) drawn LAST so they ALWAYS overlay robot zones with top priority.
+    const now = Date.now();
+    let nextOrderExpiry = Infinity;
+    if (showOpenPositions && ordersEnabled && pendingOrderColor.current) {
+      const levels = new Map<string, PriceBadge>();
+      const aliases = confirmedSymbols.current?.chart === symbol ? confirmedSymbols.current.symbols : undefined;
+      for (const [id, observation] of orderObservations) {
+        if ((accountId && accountId !== "ALL" && id !== accountId) ||
+            !isLiveDataFresh({ connected: accountStreamConnected, lastUpdatedAt: observation.timestamp, nowMs: now })) continue;
+        for (const order of observation.orders) {
+          if (order.symbol !== symbol && !aliases?.has(order.symbol)) continue;
+          const key = `${order.type} ${order.price}`;
+          if (!levels.has(key)) {
+            const color = pendingOrderColor.current;
+            levels.set(key, {
+              value: order.price,
+              label: `${order.type} ${order.price.toFixed(getSymbolPricePrecision(symbol, order.price))}`,
+              color, borderColor: color, lineColor: color, textColor: color, background: lightBg,
+              dashed: true, dash: [6, 4],
+            });
+          }
+          nextOrderExpiry = Math.min(nextOrderExpiry, observation.timestamp + DEFAULT_LIVE_FRESHNESS_MS + 1);
+        }
+      }
+      lines.push(...levels.values());
+    }
+
+    // 2. Open positions (Entry / SL / TP) have priority over zones and pending orders.
     if (showOpenPositions) {
       for (const p of openPositions) {
         if (canonicalMarketSymbol(p.symbol) !== canonSym) continue;
@@ -1827,7 +1924,12 @@ export function KLineChartPro({
     } else {
       lastBadgeLinesRef.current = [];
     }
-  }, [mode, openPositions, showOpenPositions, symbol, mt5Zones, showMt5Zones, isDark]);
+    if (Number.isFinite(nextOrderExpiry)) {
+      const timer = window.setTimeout(() => setOrderExpiryRevision((revision) => revision + 1), nextOrderExpiry - now);
+      return () => window.clearTimeout(timer);
+    }
+  }, [mode, openPositions, showOpenPositions, symbol, mt5Zones, showMt5Zones, isDark, accountId,
+    accountStreamConnected, ordersEnabled, orderObservations, orderExpiryRevision]);
 
   // Keep lightweight refs for in-place 60 FPS Entry PnL badge updates (zero React re-renders, zero overlay teardown)
   const lastBadgeLinesRef = useRef<PriceBadge[]>([]);
@@ -2341,9 +2443,9 @@ export function KLineChartPro({
                   ? "bg-[var(--bg-selected)] font-semibold text-[var(--color-primary)]"
                   : "bg-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               }`}
-              title="Показать / скрыть открытые позиции (Entry / SL / TP) на графике"
+              title="Показать / скрыть позиции и отложенные ордера на графике"
             >
-              Позиции ({openPositions.length})
+              Позиции и ордера
             </button>
           ) : null}
 
@@ -2631,7 +2733,7 @@ export function KLineChartPro({
                     },
                     {
                       id: "layer-positions",
-                      label: "Открытые позиции",
+                      label: "Позиции и ордера",
                       checked: showOpenPositions,
                       onSelect: () => setShowOpenPositions((v) => !v),
                     },

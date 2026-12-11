@@ -1,0 +1,18 @@
+# Overlay for the existing Terminal installation. The named network must already exist.
+services:
+  gateway:
+    image: ${NATIVE_MT5_IMAGE:?Set the reviewed image by manifest digest}
+    pull_policy: never
+    build: !reset null
+    networks: !override [terminal-egress]
+    volumes:
+      - type: bind
+        source: ${NATIVE_MT5_SPOOL_DIR:?Set the private Native account spool directory}
+        target: /var/lib/native-account/history
+        bind:
+          create_host_path: false
+
+networks: !override
+  terminal-egress:
+    external: true
+    name: ${NATIVE_MT5_TERMINAL_NETWORK:?Set the installed Terminal panel_egress network name}

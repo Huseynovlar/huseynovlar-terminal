@@ -2200,6 +2200,7 @@ export function AssetTerminalView({ symbol, mode }: AssetTerminalViewProps) {
               symbol={displayCode}
               mode={effectiveMode}
               accountId={selectedAccountId === "ALL" ? null : selectedAccountId}
+              accountStreamConnected={accountStreamConnected}
               totalDealsCount={filteredDeals.length}
               dealsLoading={loadingMeta || dealsLoading}
               mt5Zones={mt5Zones}

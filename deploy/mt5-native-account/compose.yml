@@ -1,0 +1,71 @@
+name: huseynovlar-native-account
+
+services:
+  gateway:
+    profiles: [native-account]
+    image: huseynovlar-native-account:${NATIVE_MT5_REVISION:-development}
+    build:
+      context: ../..
+      dockerfile: deploy/mt5-native-account/Dockerfile
+      target: worker
+      args:
+        VERSION: ${NATIVE_MT5_REVISION:-development}
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 2
+    pids_limit: 64
+    ulimits:
+      nofile:
+        soft: 512
+        hard: 512
+    restart: "on-failure:5"
+    stop_grace_period: 15s
+    command: ["/run/native/config.json"]
+    environment:
+      NATIVE_MT5_ACCOUNT_ENABLED: ${NATIVE_MT5_ACCOUNT_ENABLED:-false}
+      GOMEMLIMIT: 400MiB
+    volumes:
+      - type: bind
+        source: ${NATIVE_MT5_CONFIG_FILE:-/dev/null}
+        target: /run/native/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${NATIVE_MT5_READER_FILE:-/dev/null}
+        target: /run/secrets/monitor_reader
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${NATIVE_MT5_SIGNER_FILE:-/dev/null}
+        target: /run/secrets/monitor_signer
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${NATIVE_MT5_BACKEND_CA_FILE:-/dev/null}
+        target: /run/native/backend-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, /native-account-gateway, healthcheck]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    networks: [account-egress]
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  account-egress:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"

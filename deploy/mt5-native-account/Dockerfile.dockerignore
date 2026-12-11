@@ -1,0 +1,13 @@
+**
+!mt5_native/
+!mt5_native/*.go
+!mt5_native/go.mod
+!mt5_native/LICENSE
+!mt5_native/internal/
+!mt5_native/internal/**
+!mt5_native/cmd/
+!mt5_native/cmd/account-gateway/
+!mt5_native/cmd/account-gateway/main.go
+!mt5_native/cmd/account-probe/
+!mt5_native/cmd/account-probe/main.go
+mt5_native/**/*_test.go

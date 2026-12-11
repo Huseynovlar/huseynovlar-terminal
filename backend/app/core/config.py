@@ -6,7 +6,7 @@ import logging
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -176,6 +176,11 @@ class Settings(BaseSettings):
 
     mt5_monitor_enabled: bool = Field(default=False, alias="MT5_MONITOR_ENABLED")
     mt5_monitor_assignment_key: str = Field(default="", alias="MT5_MONITOR_ASSIGNMENT_PUBLIC_KEY")
+    mt5_monitor_native_assignment_key: str = Field(default="", alias="MT5_MONITOR_NATIVE_ASSIGNMENT_PUBLIC_KEY")
+    mt5_monitor_native_server_modes: dict[str, Literal["DEMO", "REAL"]] = Field(
+        default_factory=dict, alias="MT5_MONITOR_NATIVE_SERVER_MODES"
+    )
+    mt5_monitor_native_real_enabled: bool = Field(default=False, alias="MT5_MONITOR_NATIVE_REAL_ENABLED")
     mt5_monitor_verifier_key: str = Field(default="", alias="MT5_MONITOR_VERIFIER_PUBLIC_KEY")
     mt5_monitor_profile_id: str = Field(default="", alias="MT5_MONITOR_EXNESS_PROFILE_ID")
     mt5_monitor_server_aliases: dict[str, str] = Field(default_factory=dict, alias="MT5_MONITOR_SERVER_ALIASES")

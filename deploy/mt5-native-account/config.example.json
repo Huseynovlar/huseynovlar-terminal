@@ -1,0 +1,19 @@
+{
+  "backend_origin": "https://stage7-demo.example.invalid",
+  "installation": "stage7-native-demo-example",
+  "reader_token_file": "/run/secrets/monitor_reader",
+  "assignment_signer_file": "/run/secrets/monitor_signer",
+  "max_sessions": 1,
+  "parallel_dials": 1,
+  "parallel_history": 1,
+  "connection_ids": ["00000000-0000-4000-8000-000000000001"],
+  "endpoints": {
+    "Example-MT5Demo": [
+      {
+        "address": "approved-access.example.invalid:443",
+        "tls_name": "approved-webterminal.example.invalid"
+      }
+    ]
+  },
+  "history_start": null
+}

@@ -197,6 +197,12 @@ The [financial surface checklist](./BALANCE_LEDGER.md#financial-surface-acceptan
 
 ## Stage 7 Exness MT5 monitoring
 
+The Native MT5 Account Gateway is disabled by default. A single Go process supervises independent DEMO and REAL sessions and reuses the existing Stage 7 registration, vault and financial transport. Migration 0016 assigns distinct ownership and fences credential claims. The audited transfer command preserves the canonical account and history across an operator-confirmed handoff. The existing pipeline stages the disabled release candidate. The synthetic integration exercises signed financial delivery through the existing WSS and Balance Ledger. Broker-backed delivery requires independent proof of Investor Access, identity and mode in the same session, reconciled financial fields and accepted history coverage. [Native account runbook](MT5_NATIVE_ACCOUNT_GATEWAY_RUNBOOK.md) · [Deployment and rollback](MT5_NATIVE_ACCOUNT_DEPLOYMENT_R3.md)
+
+Stage 7 committed history invalidates Asset Terminal markers and existing Analytics reports through the account event bus. Verify propagation through both windows of the existing Terminal during broker-backed acceptance. [Native runtime acceptance](STAGE_7_RUNTIME_ACCEPTANCE_CHECKLIST.md#native-account-gateway-r3)
+
+Asset Terminal uses the canonical financial projection for pending orders and hides levels on transport loss or data expiry. The Native service uses the existing backend network and TLS ingress. Same-session broker evidence and authoritative totals remain prerequisites for Native financial publication.
+
 The [gateway implementation and acceptance record](MT5_MONITORING_AND_BROKER_ACCOUNT_GATEWAY.md) tracks the separate Compose project on huseynovlar-main, installation-level isolation, monitoring lifecycle and financial history delivery. Keep MT5_MONITOR_ENABLED off pending isolated acceptance.
 
 Accounts & Brokers lists monitoring registrations before the first financial snapshot. The connection UUID becomes the canonical account UUID on identity assignment and the Inspector follows the connection across the change. Lifecycle controls use the existing administrator-only monitoring endpoints.

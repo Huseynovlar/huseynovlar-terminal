@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { DropSelect, KpiGridSkeleton, SplitViewInspector, TableSkeleton } from "@/components/core";
 import { apiRequest } from "@/framework/api-client";
@@ -59,6 +59,7 @@ export function ExecutionQualityPanel({ brokerId, accountId }: ExecutionQualityP
   const [brokers, setBrokers] = useState<BrokerItem[]>([]);
   const [data, setData] = useState<ExecutionQualityResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const refresh = useRef<{ timer?: number; request?: AbortController }>({});
   const [selectedRow, setSelectedRow] = useState<{ label: string; sub?: string; color?: string; m: ExecutionMetrics } | null>(null);
 
   useEffect(() => {
@@ -71,29 +72,46 @@ export function ExecutionQualityPanel({ brokerId, accountId }: ExecutionQualityP
       .catch(() => {});
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    refresh.current.request?.abort();
+    const request = new AbortController();
+    refresh.current.request = request;
+    if (!silent) setLoading(true);
     try {
       const qs = new URLSearchParams({ days });
       if (selectedBroker) qs.set("broker", selectedBroker);
       if (accountId) qs.set("account_id", accountId);
       if (session) qs.set("session", session);
-      const res = await apiRequest<ExecutionQualityResponse>(`/analytics/execution-quality?${qs.toString()}`);
-      setData(res);
+      const res = await apiRequest<ExecutionQualityResponse>(
+        `/analytics/execution-quality?${qs.toString()}`, { signal: request.signal },
+      );
+      if (!request.signal.aborted) setData(res);
     } catch {
-      setData(null);
+      if (!request.signal.aborted && !silent) setData(null);
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
+      if (refresh.current.request === request) refresh.current.request = undefined;
     }
   }, [days, selectedBroker, accountId, session]);
 
   useEffect(() => {
+    const pending = refresh.current;
     void load();
+    return () => {
+      window.clearTimeout(pending.timer);
+      pending.timer = undefined;
+      pending.request?.abort();
+    };
   }, [load]);
 
-  // Live refresh on trade_event via /ws/account (filtered bus subscription)
-  useLiveEvents("trade_event", () => {
-    void load();
+  useLiveEvents(["trade_event", "ledger.updated", "welcome"], (event) => {
+    const changedAccount = event.data?.account_id;
+    if (accountId && accountId !== "ALL" && typeof changedAccount === "string" && changedAccount !== accountId) return;
+    if (refresh.current.timer !== undefined) return;
+    refresh.current.timer = window.setTimeout(() => {
+      refresh.current.timer = undefined;
+      void load(true);
+    }, 450);
   });
 
   const s = data?.summary;

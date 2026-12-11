@@ -98,4 +98,10 @@ Accounts & Brokers includes the Exness read-only connection form inside Add Acco
 
 Accounts & Brokers exposes Monitoring Only lifecycle and history coverage in the existing inspector. Account Details uses the same account ID for ledger status and orders.
 
+Asset Terminal refreshes historical chart markers on committed account history. Analytics Overview and Execution Quality refresh their existing data sources when committed history changes or the account socket reconnects.
+
+Asset Terminal draws current pending order levels in portfolio mode when Positions and Orders is enabled. The order overlay respects account selection and requires a current canonical Monitoring Only projection with a healthy account stream.
+
 Add Account registers Monitoring Only connections by broker and server. A registration appears in the main table immediately under its connection UUID. When the backend links an account UUID, the table uses that ID and merges the connection with the canonical row. The selected connection stays open in the Inspector, including during collector assignment or a bootstrap failure.
+
+Accounts & Brokers uses the Terminal directory view for both assignment owners. Exness DEMO and REAL use the same read-only form. The account's verified type comes from the canonical account after the initial financial commit. [Native account integration](MT5_NATIVE_ACCOUNT_GATEWAY_RUNBOOK.md)

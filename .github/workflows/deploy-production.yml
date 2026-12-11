@@ -1,4 +1,5 @@
 name: Deploy production
+run-name: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release(native-account):') && 'Native Account candidate only' || 'Terminal production release' }}
 
 on:
   push:
@@ -15,7 +16,7 @@ on:
           - hybrid
           - self-hosted
       force_full_build:
-        description: "Force rebuilding both backend and frontend Docker images"
+        description: "Force rebuilding the release images, including the disabled Native Gateway candidate"
         required: false
         type: boolean
         default: false
@@ -31,6 +32,7 @@ env:
   DOCKER_BUILDKIT: "1"
   COMPOSE_DOCKER_CLI_BUILD: "1"
   DEPLOY_USER: deploy-bot
+  NATIVE_ACCOUNT_ONLY: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release(native-account):') && 'true' || 'false' }}
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -38,19 +40,21 @@ jobs:
   # ---------------------------------------------------------------------------
   plan:
     name: Plan & detect changes
-    runs-on: ${{ (inputs.runner_mode == 'self-hosted' || (inputs.runner_mode == '' && vars.CI_RUNNER_MODE == 'self-hosted')) && 'self-hosted' || 'ubuntu-latest' }}
+    runs-on: ${{ !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release(native-account):')) && (inputs.runner_mode == 'self-hosted' || (inputs.runner_mode == '' && vars.CI_RUNNER_MODE == 'self-hosted')) && 'self-hosted' || 'ubuntu-latest' }}
     permissions:
       contents: read
       actions: read
     outputs:
       runner_mode: ${{ steps.mode.outputs.runner_mode }}
       test_runner: ${{ steps.mode.outputs.test_runner }}
+      native_only: ${{ steps.mode.outputs.native_only }}
       deploy_host: ${{ steps.net.outputs.deploy_host }}
       tag: ${{ steps.meta.outputs.tag }}
       commit_epoch: ${{ steps.meta.outputs.commit_epoch }}
       pipeline_start: ${{ steps.meta.outputs.pipeline_start }}
       build_backend: ${{ steps.changes.outputs.build_backend }}
       build_frontend: ${{ steps.changes.outputs.build_frontend }}
+      build_native_account: ${{ steps.changes.outputs.build_native_account }}
       deploy_feeder: ${{ steps.changes.outputs.deploy_feeder }}
       changed_summary: ${{ steps.changes.outputs.changed_summary }}
       base_sha: ${{ steps.changes.outputs.base_sha }}
@@ -69,6 +73,9 @@ jobs:
         run: |
           set -euo pipefail
           MODE="${INPUT_MODE:-${VAR_MODE:-hybrid}}"
+          if [ "$NATIVE_ACCOUNT_ONLY" = "true" ]; then
+            MODE="hybrid"
+          fi
           if [ "$MODE" != "hybrid" ] && [ "$MODE" != "self-hosted" ]; then
             MODE="hybrid"
           fi
@@ -78,6 +85,7 @@ jobs:
           fi
           echo "runner_mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "test_runner=$TEST_RUNNER" >> "$GITHUB_OUTPUT"
+          echo "native_only=$NATIVE_ACCOUNT_ONLY" >> "$GITHUB_OUTPUT"
 
       - name: Load network config (deploy/network.env)
         id: net
@@ -105,6 +113,12 @@ jobs:
           REDIS_PASSWORD: ci-dummy-redis-password
         run: |
           set -euo pipefail
+          echo "tag=${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"
+          echo "commit_epoch=$(git show -s --format=%ct HEAD)" >> "$GITHUB_OUTPUT"
+          echo "pipeline_start=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+          if [ "$NATIVE_ACCOUNT_ONLY" = "true" ]; then
+            exit
+          fi
           source deploy/network.env
           export BACKEND_PRIVATE_BIND_IP="$MAIN_NETBIRD_IP"
           docker compose -f deploy/docker-compose.yml config --quiet
@@ -138,9 +152,6 @@ jobs:
               if actual_pp != "never":
                   raise SystemExit(f"ERROR: service {s} must set pull_policy=never, got {actual_pp!r}")
           '
-          echo "tag=${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"
-          echo "commit_epoch=$(git show -s --format=%ct HEAD)" >> "$GITHUB_OUTPUT"
-          echo "pipeline_start=$(date -u +%s)" >> "$GITHUB_OUTPUT"
 
       - name: Detect changed components strictly against last successful production release
         id: changes
@@ -150,6 +161,16 @@ jobs:
           FORCE_FULL: "${{ inputs.force_full_build }}"
         run: |
           set -euo pipefail
+          if [ "$NATIVE_ACCOUNT_ONLY" = "true" ]; then
+            {
+              echo 'build_backend=false'
+              echo 'build_frontend=false'
+              echo 'build_native_account=true'
+              echo 'deploy_feeder=false'
+              echo 'changed_summary=native_account_candidate'
+            } >> "$GITHUB_OUTPUT"
+            exit
+          fi
           # Strictly query the last SUCCESSFUL production deployment on `main`.
           # Any error (API failure, missing commit, non-ancestor baseline, or git diff error)
           # MUST fall back to a FULL build (never `git diff ... || true`).
@@ -161,8 +182,8 @@ jobs:
           elif ! command -v gh >/dev/null 2>&1; then
             FALLBACK_REASON="gh CLI unavailable"
           else
-            if ! LAST_OK_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-production.yml/runs?branch=main&status=success&per_page=1" \
-              --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null)"; then
+            if ! LAST_OK_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-production.yml/runs?branch=main&status=success&per_page=100" \
+              --jq '[.workflow_runs[] | select(.display_title != "Native Account candidate only")][0].head_sha // ""' 2>/dev/null)"; then
               LAST_OK_SHA=""
               FALLBACK_REASON="gh api query failed"
             elif ! [[ "$LAST_OK_SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -177,11 +198,13 @@ jobs:
 
           BUILD_BACKEND="false"
           BUILD_FRONTEND="false"
+          BUILD_NATIVE_ACCOUNT="false"
           DEPLOY_FEEDER="false"
 
           if [ -n "$FALLBACK_REASON" ]; then
             BUILD_BACKEND="true"
             BUILD_FRONTEND="true"
+            BUILD_NATIVE_ACCOUNT="true"
             DEPLOY_FEEDER="true"
             CHANGED_SUMMARY="full-build ($FALLBACK_REASON)"
             echo "INFO: Performing full build — $FALLBACK_REASON"
@@ -189,6 +212,7 @@ jobs:
             if ! CHANGED_FILES="$(git diff --name-only "$LAST_OK_SHA" HEAD)"; then
               BUILD_BACKEND="true"
               BUILD_FRONTEND="true"
+              BUILD_NATIVE_ACCOUNT="true"
               DEPLOY_FEEDER="true"
               CHANGED_SUMMARY="full-build (git diff failed)"
               echo "WARN: git diff failed for $LAST_OK_SHA..HEAD; falling back to full build."
@@ -201,12 +225,16 @@ jobs:
               if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^(frontend/|deploy/nginx/|\.dockerignore)'; then
                 BUILD_FRONTEND="true"
               fi
+              if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^(mt5_native/|deploy/mt5-native-account/(Dockerfile|compose\.yml$|compose\.existing-terminal\.yml$)|deploy/scripts/deploy\.sh$|\.github/workflows/deploy-production\.yml$)'; then
+                BUILD_NATIVE_ACCOUNT="true"
+              fi
               if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^(mt5_feeder/|deploy/scripts/deploy-feeder\.sh)'; then
                 DEPLOY_FEEDER="true"
               fi
               PARTS=()
               [ "$BUILD_BACKEND" = "true" ] && PARTS+=("backend")
               [ "$BUILD_FRONTEND" = "true" ] && PARTS+=("frontend")
+              [ "$BUILD_NATIVE_ACCOUNT" = "true" ] && PARTS+=("native_account_candidate")
               [ "$DEPLOY_FEEDER" = "true" ] && PARTS+=("mt5_feeder")
               if [ "${#PARTS[@]}" -eq 0 ]; then
                 CHANGED_SUMMARY="infra/config/tests-only (reuse existing images)"
@@ -218,6 +246,7 @@ jobs:
 
           echo "build_backend=$BUILD_BACKEND" >> "$GITHUB_OUTPUT"
           echo "build_frontend=$BUILD_FRONTEND" >> "$GITHUB_OUTPUT"
+          echo "build_native_account=$BUILD_NATIVE_ACCOUNT" >> "$GITHUB_OUTPUT"
           echo "deploy_feeder=$DEPLOY_FEEDER" >> "$GITHUB_OUTPUT"
           echo "changed_summary=$CHANGED_SUMMARY" >> "$GITHUB_OUTPUT"
           echo "base_sha=${LAST_OK_SHA:0:12}" >> "$GITHUB_OUTPUT"
@@ -228,6 +257,7 @@ jobs:
   backend-check-and-build:
     name: Backend tests & selective build
     needs: [plan]
+    if: needs.plan.outputs.native_only == 'false'
     runs-on: ${{ needs.plan.outputs.test_runner }}
     permissions:
       contents: read
@@ -367,6 +397,7 @@ jobs:
   frontend-check-and-build:
     name: Frontend checks & selective build (single compile)
     needs: [plan]
+    if: needs.plan.outputs.native_only == 'false'
     runs-on: ${{ needs.plan.outputs.test_runner }}
     permissions:
       contents: read
@@ -489,9 +520,71 @@ jobs:
   # ---------------------------------------------------------------------------
   # 3. Build Once: Assemble final signed release bundle + Manifest + SHA256SUMS (Hosted)
   # ---------------------------------------------------------------------------
+  native-account-build:
+    name: Build disabled Native Account Gateway candidate
+    needs: [plan]
+    runs-on: ${{ needs.plan.outputs.test_runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    outputs:
+      image_digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: needs.plan.outputs.build_native_account == 'true'
+      - name: Validate disabled Compose and build the worker
+        if: needs.plan.outputs.build_native_account == 'true'
+        id: image
+        shell: bash
+        env:
+          TAG: "${{ needs.plan.outputs.tag }}"
+          NATIVE_MT5_ACCOUNT_ENABLED: "false"
+          NATIVE_MT5_TERMINAL_NETWORK: existing-terminal-egress-fixture
+          NATIVE_MT5_SPOOL_DIR: /var/tmp/native-account-history-fixture
+        run: |
+          set -euo pipefail
+          export NATIVE_MT5_IMAGE="huseynovlar-native-account:$TAG"
+          docker compose -f deploy/mt5-native-account/compose.yml \
+            -f deploy/mt5-native-account/compose.existing-terminal.yml \
+            --profile native-account config --format json |
+            jq -e --arg image "$NATIVE_MT5_IMAGE" --arg network "$NATIVE_MT5_TERMINAL_NETWORK" '
+              (.services | keys == ["gateway"]) and
+              (.networks | keys == ["terminal-egress"]) and
+              (.networks["terminal-egress"] | .external == true and .name == $network) and
+              (.services.gateway |
+                .image == $image and .build == null and .pull_policy == "never" and
+                (.networks | keys == ["terminal-egress"]) and
+                (.profiles == ["native-account"]) and (.environment.NATIVE_MT5_ACCOUNT_ENABLED == "false") and
+                ((.ports // []) | length == 0) and .read_only == true and .user == "10001:10001")' >/dev/null
+          docker buildx build --load --platform linux/amd64 --target worker \
+            --build-arg "VERSION=$GITHUB_SHA" -t "$NATIVE_MT5_IMAGE" -f deploy/mt5-native-account/Dockerfile .
+          docker run --rm --network none "$NATIVE_MT5_IMAGE" version | grep -Fx "$GITHUB_SHA"
+          set +e
+          disabled_output="$(docker run --rm --network none --env NATIVE_MT5_ACCOUNT_ENABLED=false "$NATIVE_MT5_IMAGE" 2>&1)"
+          disabled_code=$?
+          set -e
+          test "$disabled_code" -eq 1
+          grep -F 'native account gateway is disabled' <<< "$disabled_output"
+          echo "digest=$(docker image inspect --format '{{.Id}}' "$NATIVE_MT5_IMAGE")" >> "$GITHUB_OUTPUT"
+          mkdir -p dist-images
+          docker save "$NATIVE_MT5_IMAGE" | gzip -1 > dist-images/native-account.tar.gz
+      - name: Upload Native Account Gateway image
+        if: needs.plan.outputs.build_native_account == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-account-image-${{ needs.plan.outputs.tag }}
+          path: dist-images/native-account.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
   package-release:
     name: Package signed release bundle
-    needs: [plan, backend-check-and-build, frontend-check-and-build]
+    needs: [plan, backend-check-and-build, frontend-check-and-build, native-account-build]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.native-account-build.result == 'success' &&
+          (needs.plan.outputs.native_only == 'true' ||
+           (needs.backend-check-and-build.result == 'success' && needs.frontend-check-and-build.result == 'success')) }}
     runs-on: ${{ needs.plan.outputs.test_runner }}
     permissions:
       contents: read
@@ -501,6 +594,7 @@ jobs:
       bundle_mb: ${{ steps.pkg.outputs.bundle_mb }}
       bundle_sec: ${{ steps.pkg.outputs.duration_sec }}
       bundle_sha256: ${{ steps.pkg.outputs.bundle_sha256 }}
+      native_digest: ${{ steps.pkg.outputs.native_digest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -518,6 +612,13 @@ jobs:
           name: frontend-image-${{ needs.plan.outputs.tag }}
           path: bundle
 
+      - name: Download the Native Account Gateway candidate
+        if: needs.plan.outputs.build_native_account == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: native-account-image-${{ needs.plan.outputs.tag }}
+          path: bundle
+
       - name: Assemble final release.tgz, release-manifest.json & SHA256SUMS
         id: pkg
         shell: bash
@@ -530,32 +631,60 @@ jobs:
           DEPLOY_FEEDER: "${{ needs.plan.outputs.deploy_feeder }}"
           BE_DIGEST: "${{ needs.backend-check-and-build.outputs.image_digest }}"
           FE_DIGEST: "${{ needs.frontend-check-and-build.outputs.image_digest }}"
+          NATIVE_BUILT: "${{ needs.plan.outputs.build_native_account }}"
+          NATIVE_DIGEST: "${{ needs.native-account-build.outputs.image_digest }}"
+          NATIVE_ONLY: "${{ needs.plan.outputs.native_only }}"
           CHANGED_SUMMARY: "${{ needs.plan.outputs.changed_summary }}"
         run: |
           set -euo pipefail
           T0=$(date +%s)
+          [[ "$NATIVE_ONLY" == true || "$NATIVE_ONLY" == false ]]
           mkdir -p bundle out
           # Single-pass compression: unpack intermediate .tar.gz into .tar before tar -czf release.tgz
           [ -f bundle/backend.tar.gz ] && gzip -df bundle/backend.tar.gz
           [ -f bundle/frontend.tar.gz ] && gzip -df bundle/frontend.tar.gz
-          cp deploy/docker-compose.yml bundle/docker-compose.yml
-          cp deploy/scripts/deploy.sh bundle/deploy.sh
-          cp deploy/scripts/deploy-feeder.sh bundle/deploy-feeder.sh
-          cp -r config bundle/config
-          cp -r mql5 bundle/mql5
-          if [ "$DEPLOY_FEEDER" = "true" ]; then
-            mkdir -p bundle/mt5_feeder
-            tar -cf - --exclude='__pycache__' --exclude='*.pyc' -C mt5_feeder . | tar -xf - -C bundle/mt5_feeder
-            printf '%s\n' "$GITHUB_SHA" > bundle/mt5_feeder.commit_sha
-            (cd bundle/mt5_feeder && find . -type f | LC_ALL=C sort | xargs sha256sum) > bundle/mt5_feeder.sha256
+          if [ "$NATIVE_BUILT" = "true" ]; then
+            [[ "$NATIVE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+            gzip -df bundle/native-account.tar.gz
+            cp deploy/mt5-native-account/compose.yml bundle/native-account.compose.yml
+            cp deploy/mt5-native-account/compose.existing-terminal.yml bundle/native-account.existing-terminal.yml
+          fi
+          if [ "$NATIVE_ONLY" = "true" ]; then
+            test "$NATIVE_BUILT:$BUILD_BE:$BUILD_FE:$DEPLOY_FEEDER" = true:false:false:false
+            jq -n --arg tag "$TAG" --arg commit "$GITHUB_SHA" --argjson epoch "$COMMIT_EPOCH" \
+              '{tag: $tag, commit_sha: $commit, commit_epoch: $epoch, delivery: "native-account-only",
+                force_deploy: false, components: {}}' > bundle/release-manifest.json
+          else
+            cp deploy/docker-compose.yml bundle/docker-compose.yml
+            cp deploy/scripts/deploy.sh bundle/deploy.sh
+            cp deploy/scripts/deploy-feeder.sh bundle/deploy-feeder.sh
+            cp -r config bundle/config
+            cp -r mql5 bundle/mql5
+            if [ "$DEPLOY_FEEDER" = "true" ]; then
+              mkdir -p bundle/mt5_feeder
+              tar -cf - --exclude='__pycache__' --exclude='*.pyc' -C mt5_feeder . | tar -xf - -C bundle/mt5_feeder
+              printf '%s\n' "$GITHUB_SHA" > bundle/mt5_feeder.commit_sha
+              (cd bundle/mt5_feeder && find . -type f | LC_ALL=C sort | xargs sha256sum) > bundle/mt5_feeder.sha256
+            fi
+
+            # Full transitive AST dependency hash for Independent Market Ingest
+            python3 deploy/tools/compute_market_ingest_hash.py --verbose > bundle/market_ingest.sha256
+
+            DEPLOY_SCRIPT_SHA="$(sha256sum bundle/deploy.sh | awk '{print $1}')"
+            export DEPLOY_SCRIPT_SHA
+            python3 -c 'import json, os, time; print(json.dumps({"tag": os.environ["TAG"], "commit_sha": os.environ["GITHUB_SHA"], "commit_epoch": int(os.environ["COMMIT_EPOCH"]), "force_deploy": os.environ["FORCE_FULL"] == "true", "packaged_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "changed_summary": os.environ["CHANGED_SUMMARY"], "deploy_script_sha256": os.environ["DEPLOY_SCRIPT_SHA"], "components": {"backend": {"built": os.environ["BUILD_BE"] == "true", "digest": os.environ.get("BE_DIGEST") or None}, "frontend": {"built": os.environ["BUILD_FE"] == "true", "digest": os.environ.get("FE_DIGEST") or None}, "mt5_feeder": {"included": os.environ["DEPLOY_FEEDER"] == "true"}}}, indent=2))' > bundle/release-manifest.json
           fi
 
-          # Full transitive AST dependency hash for Independent Market Ingest
-          python3 deploy/tools/compute_market_ingest_hash.py --verbose > bundle/market_ingest.sha256
-
-          DEPLOY_SCRIPT_SHA="$(sha256sum bundle/deploy.sh | awk '{print $1}')"
-          export DEPLOY_SCRIPT_SHA
-          python3 -c 'import json, os, time; print(json.dumps({"tag": os.environ["TAG"], "commit_sha": os.environ["GITHUB_SHA"], "commit_epoch": int(os.environ["COMMIT_EPOCH"]), "force_deploy": os.environ["FORCE_FULL"] == "true", "packaged_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "changed_summary": os.environ["CHANGED_SUMMARY"], "deploy_script_sha256": os.environ["DEPLOY_SCRIPT_SHA"], "components": {"backend": {"built": os.environ["BUILD_BE"] == "true", "digest": os.environ.get("BE_DIGEST") or None}, "frontend": {"built": os.environ["BUILD_FE"] == "true", "digest": os.environ.get("FE_DIGEST") or None}, "mt5_feeder": {"included": os.environ["DEPLOY_FEEDER"] == "true"}}}, indent=2))' > bundle/release-manifest.json
+          if [ "$NATIVE_BUILT" = "true" ]; then
+            archive_sha="$(sha256sum bundle/native-account.tar | awk '{print $1}')"
+            jq --arg digest "$NATIVE_DIGEST" --arg image "huseynovlar-native-account:$TAG" \
+              --arg archive_sha "$archive_sha" \
+              '.components.native_account = {image: $image, digest: $digest, archive_sha256: $archive_sha, enabled: false}' \
+              bundle/release-manifest.json > bundle/release-manifest.tmp
+            mv bundle/release-manifest.tmp bundle/release-manifest.json
+            jq '.components.native_account' bundle/release-manifest.json
+            echo "native_digest=$NATIVE_DIGEST" >> "$GITHUB_OUTPUT"
+          fi
 
           # Security gate: verify zero secret files or symlinks are included in release bundle
           if find bundle -type l | grep -q .; then
@@ -576,6 +705,7 @@ jobs:
           (cd out && sha256sum release.tgz > release.tgz.sha256)
           BUNDLE_BYTES="$(stat -c%s out/release.tgz)"
           BUNDLE_SHA="$(awk '{print $1}' out/release.tgz.sha256)"
+          cat out/release.tgz.sha256
           echo "bundle_mb=$(awk "BEGIN {printf \"%.2f\", $BUNDLE_BYTES/1048576}")" >> "$GITHUB_OUTPUT"
           echo "bundle_sha256=$BUNDLE_SHA" >> "$GITHUB_OUTPUT"
           echo "duration_sec=$(( $(date +%s) - T0 ))" >> "$GITHUB_OUTPUT"
@@ -588,7 +718,7 @@ jobs:
             out/release.tgz
             out/release.tgz.sha256
             out/release-manifest.json
-          retention-days: 1
+          retention-days: ${{ needs.plan.outputs.native_only == 'true' && 7 || 1 }}
           compression-level: 0
 
       - name: Delete intermediate image artifacts immediately (save Storage quota)
@@ -599,7 +729,7 @@ jobs:
           TAG: "${{ needs.plan.outputs.tag }}"
         run: |
           if command -v gh >/dev/null 2>&1; then
-            for aname in "backend-image-${TAG}" "frontend-image-${TAG}"; do
+            for aname in "backend-image-${TAG}" "frontend-image-${TAG}" "native-account-image-${TAG}"; do
               IDS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" \
                 --jq ".artifacts[] | select(.name == \"${aname}\") | .id" 2>/dev/null || true)"
               for aid in $IDS; do
@@ -612,7 +742,7 @@ jobs:
   # 4. Deploy Anywhere: Thin self-hosted deploy (ZERO checkout, ZERO build, ZERO repack)
   # ---------------------------------------------------------------------------
   deploy:
-    name: Deploy prebuilt release to MAIN (self-hosted)
+    name: ${{ needs.plan.outputs.native_only == 'true' && 'Deliver disabled Native candidate to MAIN' || 'Deploy prebuilt release to MAIN (self-hosted)' }}
     needs: [plan, package-release]
     runs-on: self-hosted
     permissions:
@@ -622,6 +752,9 @@ jobs:
     env:
       DEPLOY_HOST: ${{ needs.plan.outputs.deploy_host }}
       TAG: ${{ needs.plan.outputs.tag }}
+      NATIVE_BUILT: ${{ needs.plan.outputs.build_native_account }}
+      NATIVE_ONLY: ${{ needs.plan.outputs.native_only }}
+      EXPECTED_NATIVE_DIGEST: ${{ needs.package-release.outputs.native_digest }}
     outputs:
       ssh_sec: ${{ steps.ssh_deploy.outputs.duration_sec }}
     steps:
@@ -663,20 +796,46 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Stream prebuilt release.tgz to MAIN over SSH & run post-deploy checks
+      - name: Stream the validated release to its receiver command
         id: ssh_deploy
         shell: bash
         run: |
           set -euo pipefail
           T0=$(date +%s)
-          ssh -i ~/.ssh/deploy_key \
-            -o BatchMode=yes \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            -o ForwardAgent=no \
-            -o ClearAllForwardings=yes \
-            -o ConnectTimeout=10 \
-            "$DEPLOY_USER@$DEPLOY_HOST" "$TAG" < release-in/release.tgz
+          [[ "$NATIVE_ONLY" == true || "$NATIVE_ONLY" == false ]]
+          ssh_options=(
+            -i ~/.ssh/deploy_key
+            -o BatchMode=yes
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes
+            -o ForwardAgent=no
+            -o ClearAllForwardings=yes
+            -o ConnectTimeout=10
+          )
+          if [ "$NATIVE_ONLY" = "true" ]; then
+            [[ "$EXPECTED_NATIVE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+            if ! ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" native-account-capabilities-v2 </dev/null |
+              grep -Fx 'native-account-stage-v2'; then
+              echo "::error::Native-only delivery requires the v2 receiver. The candidate artifact is retained for retry."
+              exit 1
+            fi
+            receiver_log="$(ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "stage-native-account $TAG" < release-in/release.tgz)"
+            printf '%s\n' "$receiver_log"
+            expected_receipt="Native-only receipt: image=huseynovlar-native-account:$TAG digest=$EXPECTED_NATIVE_DIGEST enabled=false terminal_services=untouched path=/opt/huseynovlar-terminal/native-account-releases/$TAG"
+            if ! grep -Fxq "$expected_receipt" <<< "$receiver_log"; then
+              echo '::error::The receiver did not confirm the disabled candidate and its exact image digest.'
+              exit 1
+            fi
+          elif [ "$NATIVE_BUILT" = "true" ]; then
+            if ! ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" native-account-capabilities-v1 </dev/null |
+              grep -Fx 'native-account-stage-v1'; then
+              echo "::error::Promote the checksum-verified Native-capable release receiver before delivering this bundle."
+              exit 1
+            fi
+          fi
+          if [ "$NATIVE_ONLY" = "false" ]; then
+            ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "$TAG" < release-in/release.tgz
+          fi
           echo "duration_sec=$(( $(date +%s) - T0 ))" >> "$GITHUB_OUTPUT"
 
       - name: Clean local runner workspace & ephemeral SSH credentials
@@ -688,19 +847,21 @@ jobs:
   # ---------------------------------------------------------------------------
   cleanup-and-summary:
     name: Cleanup artifacts & publish summary
-    needs: [plan, backend-check-and-build, frontend-check-and-build, package-release, deploy]
+    needs: [plan, backend-check-and-build, frontend-check-and-build, native-account-build, package-release, deploy]
     if: always()
     runs-on: ${{ needs.plan.outputs.test_runner || 'ubuntu-latest' }}
     permissions:
       actions: write
     steps:
-      - name: Delete ALL temporary artifacts for this run (0 MB residual storage)
+      - name: Delete temporary artifacts and retain the Native-only delivery bundle
         shell: bash
         env:
           GH_TOKEN: "${{ github.token }}"
+          KEEP_ARTIFACT: "${{ needs.plan.outputs.native_only == 'true' && format('release-bundle-{0}', needs.plan.outputs.tag) || '' }}"
         run: |
           if command -v gh >/dev/null 2>&1; then
-            IDS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '.artifacts[].id' 2>/dev/null || true)"
+            IDS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" \
+              --jq ".artifacts[] | select(.name != \"$KEEP_ARTIFACT\") | .id" 2>/dev/null || true)"
             for aid in $IDS; do
               gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${aid}" >/dev/null 2>&1 || true
             done
@@ -734,10 +895,26 @@ jobs:
           FE_TAR_MB: "${{ needs.frontend-check-and-build.outputs.tar_size_mb }}"
           BUNDLE_MB: "${{ needs.package-release.outputs.bundle_mb }}"
           BUNDLE_SEC: "${{ needs.package-release.outputs.bundle_sec }}"
+          NATIVE_ONLY: "${{ needs.plan.outputs.native_only }}"
+          NATIVE_RES: "${{ needs.native-account-build.result }}"
+          NATIVE_DIGEST: "${{ needs.package-release.outputs.native_digest }}"
+          BUNDLE_SHA: "${{ needs.package-release.outputs.bundle_sha256 }}"
           SSH_SEC: "${{ needs.deploy.outputs.ssh_sec }}"
           PIPELINE_START: "${{ needs.plan.outputs.pipeline_start }}"
         run: |
           TOTAL_SEC=$(( $(date -u +%s) - ${PIPELINE_START:-$(date -u +%s)} ))
+          if [ "$NATIVE_ONLY" = true ]; then
+            {
+              echo '## Disabled Native Account Gateway candidate'
+              echo "- Linux AMD64 image build: $NATIVE_RES"
+              echo "- Image: \`huseynovlar-native-account:${TAG:-unknown}\`"
+              echo "- Image ID: \`${NATIVE_DIGEST:-unavailable}\`"
+              echo "- Bundle: \`release-bundle-${TAG:-unknown}\` ($PKG_RES, seven-day retention)"
+              echo "- Bundle SHA-256: \`${BUNDLE_SHA:-unavailable}\`"
+              echo "- Delivery with exact receiver receipt: $DEP_RES"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit
+          fi
           {
             echo "## Production Deployment Summary (\`${TAG:-unknown}\`) — Build Once, Deploy Anywhere"
             echo ""

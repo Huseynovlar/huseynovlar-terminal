@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
-from sqlalchemy import case, func, insert, select, update
+from sqlalchemy import case, func, insert, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings, get_settings
@@ -18,6 +18,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, record_audit, require_admin
 from app.db.models import TradingAccount, User
 from app.modules.brokers.mt5_monitor import Mt5MonitoringAdapter
+from app.modules.mt5_monitor.ownership import native_server_modes
 from app.modules.mt5_monitor.schema_v1 import connections, operations, portfolio_state
 from app.modules.mt5_monitor.vault import load_key, seal
 
@@ -46,6 +47,8 @@ public = tuple(
         "source_epoch",
         "history_paused",
         "pending_source",
+        "gateway_owner",
+        "native_account_mode",
     )
 )
 
@@ -185,7 +188,11 @@ catalog_router = APIRouter(tags=["monitoring"])
 
 @catalog_router.get("/accounts/monitoring/catalog")
 async def catalog(_=Depends(get_current_user), settings=Depends(get_settings)):
-    available = servers(settings) if settings.mt5_monitor_enabled else []
+    native = native_server_modes(settings)
+    available = [
+        server for server in servers(settings)
+        if server not in settings.mt5_monitor_native_server_modes or server in native
+    ] if settings.mt5_monitor_enabled else []
     companies = {s: settings.mt5_monitor_companies.get(s, "Exness") for s in available}
     brokers = sorted(set(companies.values()))
     legacy_broker = "EXNESS" if not settings.mt5_monitor_companies else brokers[0] if len(brokers) == 1 else None
@@ -241,7 +248,26 @@ async def observed_today_pnl(db, row, now):
 
 
 @router.get("")
-async def list_connections(_=Depends(get_current_user), db=Depends(get_db), settings=Depends(get_settings)):
+async def list_connections(
+    view: Literal["legacy", "native", "terminal"] = "legacy",
+    _=Depends(get_current_user), db=Depends(get_db), settings=Depends(get_settings),
+):
+    if view == "native":
+        native = native_server_modes(settings)
+        if not native:
+            return []
+        rows = await db.execute(
+            select(
+                connections.c.id, connections.c.login, connections.c.server, connections.c.epoch,
+                connections.c.desired, connections.c.actual, connections.c.gateway_owner,
+                connections.c.native_account_mode, connections.c.history_paused, connections.c.history_until,
+                connections.c.credential.is_not(None).label("password_configured"),
+            ).where(
+                connections.c.gateway_owner == "NATIVE",
+                tuple_(connections.c.server, connections.c.native_account_mode).in_(list(native.items())),
+            ).order_by(connections.c.name, connections.c.id)
+        )
+        return [dict(row, broker_company=settings.mt5_monitor_companies[row["server"]]) for row in rows.mappings()]
     projection = connections.c.projection
     query = status_query().add_columns(
         projection["source"].as_string().label("observed_source"),
@@ -251,6 +277,8 @@ async def list_connections(_=Depends(get_current_user), db=Depends(get_db), sett
         projection["equity_usd"].as_float().label("observed_equity"),
         projection["floating_pnl_usd"].as_float().label("observed_floating"),
     )
+    if view == "legacy":
+        query = query.where(connections.c.gateway_owner == "LEGACY")
     rows = (await db.execute(query.order_by(connections.c.name, connections.c.id))).mappings()
     now = datetime.now(UTC)
     result = []
@@ -288,6 +316,9 @@ async def register(
     intent = intent_for("register", body=body, key=key)
     if replay := await begin(db, user, idempotency_key, intent):
         return replay
+    mode = settings.mt5_monitor_native_server_modes.get(body.server)
+    if mode is not None and body.server not in native_server_modes(settings):
+        raise HTTPException(503, "Native monitoring unavailable for this server")
     cid = str(uuid4())
     try:
         await db.execute(
@@ -299,6 +330,8 @@ async def register(
                 desired="RUNNING",
                 actual="PROVISIONING",
                 epoch=1,
+                gateway_owner="NATIVE" if mode else "LEGACY",
+                native_account_mode=mode,
                 credential_version=1,
                 credential=encrypt(body, key, settings, cid, 1),
             )
@@ -418,6 +451,9 @@ async def operate(
     if action == "resync":
         changes.update(history_from=None, history_until=None, history_paused=False, history_error=None)
     if changes:
-        changes.update(lease_owner=None, lease_expires=None, stream_session=None, live_session=None)
+        changes.update(
+            lease_owner=None, lease_expires=None, stream_session=None, live_session=None,
+            native_session_binding=None, native_credential_claim=None,
+        )
         await db.execute(update(connections).where(connections.c.id == cid).values(**changes, epoch=row["epoch"] + 1))
     return await finish(db, user, idempotency_key, intent, action, cid)

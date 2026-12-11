@@ -1,0 +1,7 @@
+{
+  "isolated_environment_and_egress": "UNVERIFIED",
+  "registration_and_lifecycle": "UNVERIFIED",
+  "field_reconciliation": "UNVERIFIED",
+  "no_stage7_or_ledger_writes": "UNVERIFIED",
+  "final_cleanup": "UNVERIFIED"
+}

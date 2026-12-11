@@ -1,0 +1,134 @@
+package mtapi
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"net"
+	"net/netip"
+	"strconv"
+	"strings"
+)
+
+// Endpoint is an operator-approved WebTerminal access point for one broker
+// server. The TLS name is independent of the address and account server name.
+type Endpoint struct {
+	Address string `json:"address"`
+	TLSName string `json:"tls_name"`
+}
+
+func (e Endpoint) Validate() error {
+	host, port, err := net.SplitHostPort(e.Address)
+	if err != nil || len(e.Address) > 260 {
+		return errors.New("mtapi: invalid endpoint address")
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || number == 0 || port != strconv.FormatUint(number, 10) || !validDNSName(e.TLSName) {
+		return errors.New("mtapi: invalid endpoint port or TLS name")
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if !publicAddress(ip) {
+			return errors.New("mtapi: forbidden endpoint address")
+		}
+	} else if !validDNSName(host) {
+		return errors.New("mtapi: invalid endpoint host")
+	}
+	return nil
+}
+
+func validDNSName(name string) bool {
+	if len(name) > 253 || !strings.ContainsRune(name, '.') {
+		return false
+	}
+	lastLabel := ""
+	for _, label := range strings.Split(name, ".") {
+		if len(label) < 1 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, char := range label {
+			if !(char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || char == '-') {
+				return false
+			}
+		}
+		lastLabel = label
+	}
+	// Reject literals, split-horizon names and common private TLDs.
+	switch strings.ToLower(lastLabel) {
+	case "local", "localhost", "internal", "onion", "arpa":
+		return false
+	}
+	return lastLabel[0] >= 'A' && lastLabel[0] <= 'Z' || lastLabel[0] >= 'a' && lastLabel[0] <= 'z'
+}
+
+var nonPublicRanges = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("2001::/23"),
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("3fff::/20"),
+}
+var globalIPv6 = netip.MustParsePrefix("2000::/3")
+
+func publicAddress(address netip.Addr) bool {
+	ip := address.Unmap()
+	if ip.Zone() != "" || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.Is6() && !globalIPv6.Contains(ip) {
+		return false
+	}
+	for _, prefix := range nonPublicRanges {
+		if prefix.Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+func (e Endpoint) addresses(ctx context.Context) ([]string, error) {
+	if err := e.Validate(); err != nil {
+		return nil, err
+	}
+	host, port, _ := net.SplitHostPort(e.Address)
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || len(ips) == 0 || len(ips) > 16 {
+		return nil, errors.New("mtapi: endpoint DNS unavailable or exceeded address limit")
+	}
+	addresses := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		if !publicAddress(ip) {
+			return nil, errors.New("mtapi: endpoint DNS contains a forbidden address")
+		}
+		addresses = append(addresses, net.JoinHostPort(ip.String(), port))
+	}
+	return addresses, nil
+}
+
+// DialAccount authenticates one generation on an approved endpoint. A caller
+// must establish a fresh client after a drop and validate its first snapshot.
+func (e Endpoint) DialAccount(ctx context.Context, login uint64, password, server string) (*Client, error) {
+	return e.dial(ctx, login, password, server, false)
+}
+
+// DialMarket is used by the isolated protocol probe.
+func (e Endpoint) DialMarket(ctx context.Context, login uint64, password, server string) (*Client, error) {
+	return e.dial(ctx, login, password, server, true)
+}
+
+func (e Endpoint) dial(ctx context.Context, login uint64, password, server string, market bool) (*Client, error) {
+	addresses, err := e.addresses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cfg := Config{
+		Host: addresses[0], addresses: addresses, authority: e.Address,
+		TLSConfig: &tls.Config{ServerName: e.TLSName, MinVersion: tls.VersionTLS12},
+		Login:     login, Password: password, Server: server,
+	}
+	return dial(ctx, cfg, market)
+}

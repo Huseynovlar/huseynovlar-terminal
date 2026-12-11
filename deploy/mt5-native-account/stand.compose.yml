@@ -1,0 +1,117 @@
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    environment:
+      POSTGRES_USER: stage7
+      POSTGRES_DB: stage7
+      POSTGRES_PASSWORD_FILE: /run/stage7-password
+    volumes:
+      - database:/var/lib/postgresql/data
+      - type: bind
+        source: ${STAGE7_STATE:?}/postgres-password
+        target: /run/stage7-password
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, stage7, -d, stage7]
+      interval: 3s
+      timeout: 2s
+      retries: 25
+
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: [redis-server, /run/stage7-redis.conf]
+    env_file: "${STAGE7_STATE:?}/redis.env"
+    volumes:
+      - type: bind
+        source: ${STAGE7_STATE:?}/redis.conf
+        target: /run/stage7-redis.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [data]
+    healthcheck:
+      test: [CMD, redis-cli, -e, ping]
+      interval: 3s
+      timeout: 2s
+      retries: 25
+
+  edge:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    command: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+    environment:
+      STAGE7_PORT: ${STAGE7_PORT:?}
+    ports:
+      - "127.0.0.1:${STAGE7_PORT:?}:${STAGE7_PORT:?}"
+    volumes:
+      - ${STAGE7_STATE:?}/source/deploy/mt5-native-account/stand.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${STAGE7_STATE:?}/edge-cert.pem:/run/stage7-cert.pem:ro
+      - ${STAGE7_STATE:?}/edge-key.pem:/run/stage7-key.pem:ro
+    networks:
+      data:
+      edge:
+        aliases: [stage7-demo.localhost]
+
+  backend:
+    image: stage7-demo-backend:${STAGE7_REVISION:?}
+    build:
+      context: ${STAGE7_STATE:?}/source
+      dockerfile: backend/Dockerfile
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        proxy="$$(python -c 'import socket; print(socket.gethostbyname("edge"))')"
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips "$$proxy"
+    env_file: "${STAGE7_STATE:?}/backend.env"
+    volumes:
+      - type: bind
+        source: ${STAGE7_STATE:?}/monitor-kek
+        target: /run/monitor-kek
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [data]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      edge: { condition: service_started }
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 25
+
+  worker:
+    image: stage7-demo-backend:${STAGE7_REVISION:?}
+    command: [python, -m, worker.main]
+    env_file: "${STAGE7_STATE:?}/backend.env"
+    networks: [data]
+    depends_on:
+      backend: { condition: service_healthy }
+
+  frontend:
+    image: stage7-demo-frontend:${STAGE7_REVISION:?}
+    build:
+      context: ${STAGE7_STATE:?}/source
+      dockerfile: frontend/Dockerfile
+    command: [node, /app/.output/server/index.mjs]
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+    networks: [data]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/auth/v2/login').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 25
+
+networks:
+  data:
+    internal: true
+  edge:
+
+volumes:
+  database:

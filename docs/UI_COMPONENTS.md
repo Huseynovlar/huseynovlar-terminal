@@ -100,4 +100,10 @@ MonitorRegistrationForm registers a read-only connection in Add Account. Monitor
 
 Journal, Treasury, chart markers and financial KPI formatters display a dash for an unavailable historical USD amount. Journal round trips and treasury operations retain the native currency for inspection.
 
+KLineChartPro coalesces committed account history invalidations and re-reads the active marker range. ExecutionQualityPanel refreshes its existing report after relevant committed history and socket reconnect.
+
+KLineChartPro displays active pending-order price levels in the portfolio chart beside open positions. The shared toggle controls both. Pending levels use dashed primary-token badges and follow the account, broker symbol and current transport freshness.
+
 MonitorConnections renders the catalog company selector and displays connection and history phases from the monitoring API. Bootstrap status labels are localized in Russian, English and Azerbaijani.
+
+The monitoring directory hook uses the Terminal view of the existing collection. It merges a verified DEMO or REAL account by canonical UUID. A registration awaiting verified identity has a nullable account type and no financial projection. [Monitoring API](DATA_INTEGRATION.md)

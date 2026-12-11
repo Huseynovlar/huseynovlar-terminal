@@ -19,7 +19,7 @@ export function useMonitorDirectory(enabled: boolean) {
     if (!enabled) return;
     stop.current = pollMonitoringDirectory(
       async (signal) => {
-        const response = await apiRequestRaw(monitoringPath, { cache: "no-store", signal });
+        const response = await apiRequestRaw(`${monitoringPath}?view=terminal`, { cache: "no-store", signal });
         if (response.status === 404) return null;
         if (!response.ok) throw new Error(String(response.status));
         return (await response.json()) as MonitorConnection[];

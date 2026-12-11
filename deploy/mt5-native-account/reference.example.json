@@ -1,0 +1,32 @@
+{
+  "a-investor-w1": {
+    "journal_investor": true,
+    "server": "Example-MT5Demo",
+    "company": "Example Broker",
+    "snapshot": {
+      "observed_at": "2026-12-10T15:00:00Z",
+      "currency": "USD",
+      "currency_digits": 2,
+      "balance": "150.50",
+      "credit": "10.25",
+      "equity": "162.25",
+      "margin": "5.00",
+      "free_margin": "157.25",
+      "margin_level": "3245.00",
+      "floating_pnl": "1.50"
+    },
+    "window": {"from": "2026-12-10T08:00:00Z", "until": "2026-12-10T12:00:00Z"},
+    "positions": ["101"],
+    "pending_orders": [],
+    "deals": ["102", "103"],
+    "historical_orders": ["104"]
+  },
+  "a-investor-w2": {
+    "journal_investor": true,
+    "server": "Example-MT5Demo",
+    "company": "Example Broker",
+    "window": {"from": "2026-12-10T10:00:00Z", "until": "2026-12-10T14:00:00Z"}
+  },
+  "a-master": {"journal_investor": false, "server": "Example-MT5Demo", "company": "Example Broker"},
+  "a-investor-reconnect": {"journal_investor": true, "server": "Example-MT5Demo", "company": "Example Broker"}
+}

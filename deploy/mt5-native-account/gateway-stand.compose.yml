@@ -1,0 +1,8 @@
+services:
+  gateway:
+    networks: [account-egress, stand-edge]
+
+networks:
+  stand-edge:
+    external: true
+    name: ${NATIVE_STAGE7_STAND_EDGE:?}

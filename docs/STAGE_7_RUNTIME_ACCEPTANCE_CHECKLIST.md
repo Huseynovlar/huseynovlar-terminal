@@ -32,3 +32,15 @@
 - [ ] На Docker-стенде подтвердить alias `terminal-backend-proxy` → `10.247.30.11` только через `panel_proxy`. Проверить SSR через локальный Nitro и Nginx, совместимость версии Docker/Compose и недоступность порта 18443 с соседнего хоста.
 - [ ] На Docker-стенде подтвердить схему HTTPS через Caddy, Nginx и Uvicorn и отказ для plain HTTP с поддельным forwarded-протоколом. Сверить ACL, loopback publish, source IP от Docker и содержимое release image. [Процедура проверки](MT5_GATEWAY_BOOTSTRAP_RUNBOOK.md#приёмка-https-reverse-proxy)
 - [ ] Повторить Monitoring Only в Browser и Desktop, включая проверку Origin и ADMIN. Сверить WSS, downloads, SSR, MT5 Bridge, Market Feeder и Balance Ledger.
+
+## Native Account Gateway R3
+
+Статус брокерской приёмки DEMO и REAL — **BLOCKED_RUNTIME**. Локальный интеграционный тест проверяет существующие HTTPS, WSS, Stage 7 и PostgreSQL с синтетическими DEMO и REAL и независимым тестовым подписантом. Приёмку с Exness провести в существующем Terminal после отдельной авторизации. [Интеграция и Definition of Done](MT5_NATIVE_ACCOUNT_GATEWAY_RUNBOOK.md#status-and-release-gates)
+
+- [ ] Подтвердить одно подключение Native Gateway к существующей сети Backend и маршрут HTTPS/WSS. Проверить отключённый по умолчанию сервис, закрытый `/readyz`, отдельные ключи назначений и недоступность учётных данных соседнего счёта.
+- [ ] Добавить два Exness DEMO через Accounts & Brokers с Investor Password. Проверить Vault, эксклюзивное автоматическое назначение, ошибочный пароль и отказ при отсутствии признака Investor. Независимо подтвердить login, server, company, точный тип, Investor Access и привязку к той же WSS-сессии.
+- [ ] Сверить Balance, Equity, Credit, Margin, Free Margin, Margin Level, Floating P&L, позиции, отложенные заявки и полный журнал сделок и ордеров с брокерским источником. Охватить USD, USC и доступные валюты, частичное закрытие, комиссии, swap, денежные операции и два пересекающихся окна UTC. Сопоставить Ledger, историю, тикеты и суммы.
+- [ ] Потерять ACK после коммита, перезапустить Native Gateway, подтвердить исходные sequence и event ID в той же эпохе, отсутствие дублей и восстановление с подтверждённого checkpoint после новой эпохи. Проверить изоляцию второго счёта при rotate, stop, reconnect и disconnect.
+- [ ] Сверить текущие и просроченные данные в двух окнах на страницах Accounts, Account Details, Portfolio, Dashboard, Treasury, Journal, Asset Terminal, Balance Ledger, Risk, Execution Quality и в отчётах, Topbar, Popover и уведомлениях.
+- [ ] Отдельно разрешить и провести контролируемую REAL-приёмку после DEMO. Сверить её собственную брокерскую идентичность, Investor Access, WSS, финансовые значения, портфель, историю, Ledger и изоляцию от DEMO. Оформить отдельный отчёт.
+- [ ] Проверить образы на amd64 и arm64, нагрузку 1/5/10/20/50 сессий, отказы DNS/TCP/TLS, перезапуск Backend и 24-часовой DEMO soak. Записать CPU, RSS, дескрипторы и задержки p50/p95/p99.

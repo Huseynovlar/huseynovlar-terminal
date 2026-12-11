@@ -8,6 +8,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Integer,
@@ -36,6 +37,10 @@ connections = Table(
     Column("desired", String(16), nullable=False),
     Column("actual", String(32), nullable=False),
     Column("epoch", BigInteger, nullable=False),
+    Column("gateway_owner", String(6), nullable=False, server_default="LEGACY"),
+    Column("native_account_mode", String(4)),
+    Column("native_session_binding", String(64)),
+    Column("native_credential_claim", String(36)),
     Column("lease_owner", String(36)),
     Column("lease_expires", BigInteger),
     Column("live_session", String(36)),
@@ -50,6 +55,12 @@ connections = Table(
     Column("credential_version", Integer, nullable=False),
     Column("credential", JSON(none_as_null=True)),
     UniqueConstraint("server", "login", name="uq_monitor_server_login"),
+    CheckConstraint(
+        "(gateway_owner = 'LEGACY' AND native_account_mode IS NULL AND native_session_binding IS NULL "
+        "AND native_credential_claim IS NULL) OR "
+        "(gateway_owner = 'NATIVE' AND native_account_mode IS NOT NULL AND native_account_mode IN ('DEMO', 'REAL'))",
+        name="ck_monitor_gateway_owner",
+    ),
 )
 operations = Table(
     "mt5_monitor_operations",

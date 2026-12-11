@@ -52,7 +52,7 @@ def _make_fake_bin(bin_dir: Path, state_file: Path, log_file: Path, *, fail_heal
 
     # Mock `docker` supporting: load, image/container/network inspection, compose config/up/logs
     docker_script = f"""#!/usr/bin/env python3
-import json, os, re, sys
+import hashlib, io, json, os, re, sys, tarfile
 from pathlib import Path
 
 STATE = Path({str(state_file)!r})
@@ -79,7 +79,14 @@ if args[0] == "load":
         raw = Path(tar_path).read_bytes()
     else:
         raw = sys.stdin.buffer.read()
-    meta = json.loads(raw.decode("utf-8"))
+    if tar_path and Path(tar_path).name == "native-account.tar":
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r") as image:
+            saved, = json.load(image.extractfile("manifest.json"))
+            ref, = saved["RepoTags"]
+            config = image.extractfile(saved["Config"]).read()
+        meta = {{"ref": ref, "digest": "sha256:" + hashlib.sha256(config).hexdigest()}}
+    else:
+        meta = json.loads(raw.decode("utf-8"))
     st = load_state()
     st["images"][meta["ref"]] = meta["digest"]
     save_state(st)
@@ -105,6 +112,10 @@ if args[0] == "image" and len(args) >= 3 and args[1] == "inspect":
     sys.exit(0)
 
 if args[0] == "images":
+    sys.exit(0)
+
+if args[:2] == ["exec", "terminal-postgres"]:
+    print(load_state().get("native_ownership_columns", 4))
     sys.exit(0)
 
 if args[0] == "inspect":
@@ -249,6 +260,8 @@ def _build_release_tgz(
     be_built: bool,
     fe_built: bool,
     include_feeder: bool = False,
+    native_candidate: str | None = None,
+    native_only: bool = False,
     market_ingest_hash: str = "ingesthash-v1\n",
 ) -> bytes:
     files: dict[str, bytes] = {
@@ -282,6 +295,37 @@ def _build_release_tgz(
             "mt5_feeder": {"included": include_feeder},
         },
     }
+    if native_only:
+        manifest.pop("deploy_script_sha256")
+        manifest["delivery"] = "native-account-only"
+        manifest["components"] = {}
+        if native_candidate != "core-content":
+            files.clear()
+    if native_candidate:
+        native_ref = f"huseynovlar-native-account:{tag}"
+        architecture = "arm64" if native_candidate == "wrong-platform" else "amd64"
+        config = json.dumps({"architecture": architecture, "os": "linux"}).encode()
+        saved_ref = native_ref if native_candidate != "wrong-image" else f"huseynovlar-terminal-backend:{tag}"
+        image_tar = io.BytesIO()
+        with tarfile.open(fileobj=image_tar, mode="w") as image:
+            for name, data in (
+                ("manifest.json", json.dumps([{"Config": "config.json", "RepoTags": [saved_ref]}]).encode()),
+                ("config.json", config),
+            ):
+                entry = tarfile.TarInfo(name)
+                entry.size = len(data)
+                image.addfile(entry, io.BytesIO(data))
+        files["native-account.tar"] = image_tar.getvalue()
+        directory = REPO_ROOT / "deploy" / "mt5-native-account"
+        files["native-account.compose.yml"] = (directory / "compose.yml").read_bytes()
+        files["native-account.existing-terminal.yml"] = (directory / "compose.existing-terminal.yml").read_bytes()
+        if native_candidate != "undeclared":
+            archive_sha = "0" * 64 if native_candidate == "wrong-archive" else _sha256_bytes(image_tar.getvalue())
+            manifest["components"]["native_account"] = {
+                "image": native_ref, "digest": "sha256:" + _sha256_bytes(config),
+                "archive_sha256": archive_sha,
+                "enabled": native_candidate == "enabled",
+            }
     files["release-manifest.json"] = json.dumps(manifest, indent=2).encode("utf-8")
 
     if include_feeder:
@@ -418,6 +462,96 @@ def _read_logs(log_file: Path) -> list[dict[str, Any]]:
     if not log_file.is_file():
         return []
     return [json.loads(ln) for ln in log_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+
+@pytest.mark.parametrize("candidate", ["disabled", "enabled", "wrong-image", "undeclared", "pending-schema"])
+def test_native_release_is_staged_disabled_or_refused(tmp_path, candidate):
+    h = _setup_vps_harness(tmp_path)
+    if candidate == "pending-schema":
+        state = json.loads(h["state_file"].read_text()) | {"native_ownership_columns": 0}
+        h["state_file"].write_text(json.dumps(state))
+    protocol = _run_deploy(h, "native-account-capabilities-v1", b"")
+    assert protocol.returncode == 0 and protocol.stdout == b"native-account-stage-v1\n"
+    tag = "bbbb22222222"
+    tgz = _build_release_tgz(
+        tag=tag, commit_sha=tag + "0" * 28, commit_epoch=1700000100,
+        deploy_script_bytes=h["deploy_bytes"], compose_bytes=h["compose_bytes"],
+        be_built=False, fe_built=False, native_candidate=candidate,
+    )
+    result = _run_deploy(h, tag, tgz)
+    staged = h["base_dir"] / "native-account-releases" / tag
+    if candidate != "disabled":
+        assert result.returncode != 0
+        expected = b"migration 0016" if candidate == "pending-schema" else b"Native Account Gateway"
+        assert expected in result.stderr
+        assert not staged.exists() and _read_logs(h["log_file"]) == []
+        return
+    assert result.returncode == 0, result.stderr.decode()
+    assert (staged / "compose.yml").is_file() and (staged / "compose.existing-terminal.yml").is_file()
+    assert "compose.existing-terminal.yml" in (staged / "SHA256SUMS").read_text()
+    assert _run_deploy(h, tag, tgz).returncode == 0
+    entries = _read_logs(h["log_file"])
+    assert [entry["ref"] for entry in entries if entry["cmd"] == "docker_load"] == [
+        f"huseynovlar-native-account:{tag}",
+    ]
+    assert all(not entry["recreated"] and "gateway" not in entry["args"]
+               for entry in entries if entry["cmd"] == "compose_up")
+
+
+@pytest.mark.parametrize(
+    ("candidate", "command", "error"),
+    [
+        ("disabled", "stage-native-account", None),
+        ("disabled", "", b"Use the Native-only receiver command"),
+        ("enabled", "stage-native-account", b"explicitly disabled"),
+        ("core-content", "stage-native-account", b"Unexpected or duplicate member"),
+        ("wrong-archive", "stage-native-account", b"archive SHA-256 differs"),
+        ("wrong-platform", "stage-native-account", b"image archive failed validation"),
+    ],
+)
+def test_native_only_receiver_preserves_terminal_state(tmp_path, candidate, command, error):
+    h = _setup_vps_harness(tmp_path)
+    base = h["base_dir"]
+    state = json.loads(h["state_file"].read_text()) | {"native_ownership_columns": 0}
+    h["state_file"].write_text(json.dumps(state))
+    core_files = {path: path.read_bytes() for path in base.iterdir() if path.is_file()}
+    assert core_files and state["containers"]
+
+    protocol = _run_deploy(h, "native-account-capabilities-v2", b"")
+    assert protocol.returncode == 0 and protocol.stdout == b"native-account-stage-v2\n"
+    assert _read_logs(h["log_file"]) == []
+
+    tag = "bbbb22222222"
+    tgz = _build_release_tgz(
+        tag=tag, commit_sha=tag + "0" * 28, commit_epoch=1700000100,
+        deploy_script_bytes=h["deploy_bytes"], compose_bytes=h["compose_bytes"],
+        be_built=False, fe_built=False, native_candidate=candidate, native_only=True,
+    )
+    request = f"{command} {tag}" if command else tag
+    result = _run_deploy(h, request, tgz)
+    staged = base / "native-account-releases" / tag
+    if error:
+        assert result.returncode != 0
+        assert error in result.stderr
+        assert not staged.exists()
+        assert _read_logs(h["log_file"]) == []
+    else:
+        assert result.returncode == 0, result.stderr.decode()
+        component = json.loads((staged / "release-manifest.json").read_bytes())["components"]["native_account"]
+        receipt = (
+            f"Native-only receipt: image={component['image']} digest={component['digest']} "
+            f"enabled=false terminal_services=untouched path={staged}"
+        )
+        assert receipt in result.stdout.decode().splitlines()
+        retry = _run_deploy(h, request, tgz)
+        assert retry.returncode == 0, retry.stderr.decode()
+        assert receipt in retry.stdout.decode().splitlines()
+        entries = _read_logs(h["log_file"])
+        assert [(entry["cmd"], entry.get("ref")) for entry in entries] == [
+            ("docker_load", f"huseynovlar-native-account:{tag}"),
+        ]
+    assert json.loads(h["state_file"].read_text())["containers"] == state["containers"]
+    assert {path: path.read_bytes() for path in core_files} == core_files
 
 
 def _docker_network(name: str, subnet: str) -> dict[str, Any]:

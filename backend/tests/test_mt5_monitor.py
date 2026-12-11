@@ -794,7 +794,9 @@ def test_history_proof_authenticates_contents_epoch_and_completion():
 
     key = Ed25519PrivateKey.generate()
     settings = SimpleNamespace(mt5_monitor_verifier_key=key.public_key(), mt5_monitor_installation="fixture")
-    grant = SimpleNamespace(connection_id=uuid4(), sub=uuid4(), epoch=2, login="123", server="demo", company="Demo")
+    grant = SimpleNamespace(
+        connection_id=uuid4(), sub=uuid4(), epoch=2, login="123", server="demo", company="Demo", gateway_owner="LEGACY"
+    )
     stamp = int(time.time()) - 300
     manifest, pages = history_manifest(
         {
@@ -849,6 +851,25 @@ def test_history_proof_authenticates_contents_epoch_and_completion():
     grant.epoch += 1
     with pytest.raises(HTTPException):
         history_page(frames[0], grant, settings)
+
+    # A fresh transport lease can replay immutable native capture evidence
+    # signed before the worker or broker socket restarted in the same epoch.
+    grant.epoch -= 1
+    grant.gateway_owner, grant.account_mode = "NATIVE", "DEMO"
+    grant.sub, grant.challenge = uuid4(), "b" * 64
+    prior = jwt.decode(proof, options={"verify_signature": False})
+    prior.update(
+        gateway_owner="NATIVE", account_mode="DEMO", investor_verified=True,
+        credential_claim=str(uuid4()), challenge="a" * 64,
+    )
+    durable = jwt.encode(prior, key, algorithm="EdDSA")
+    native_frame = dict(
+        frames[0], capture_proof=durable, event_id=hashlib.sha256(f"{durable}:0".encode()).hexdigest()
+    )
+    assert history_page(native_frame, grant, settings)[0].event_id == native_frame["event_id"]
+    grant.account_mode = "REAL"
+    with pytest.raises(HTTPException):
+        history_page(native_frame, grant, settings)
 
 
 async def test_later_live_cycles_continue_while_history_waits_for_ack(monkeypatch):

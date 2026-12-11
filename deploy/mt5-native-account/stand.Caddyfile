@@ -1,0 +1,15 @@
+{
+  admin off
+  auto_https disable_redirects
+}
+
+https://stage7-demo.localhost:{$STAGE7_PORT} {
+  tls /run/stage7-cert.pem /run/stage7-key.pem
+  @backend path /api/* /ws/* /healthz /version.json /downloads/*
+  handle @backend {
+    reverse_proxy backend:8000
+  }
+  handle {
+    reverse_proxy frontend:3000
+  }
+}

@@ -25,6 +25,8 @@ export interface ChartMarkerDealLike {
   position_id?: number | null;
   magic_number?: number | null;
   symbol?: string | null;
+  time_msc?: number | null;
+  time_sec?: number | null;
 }
 
 export interface DealsFilterScope {
@@ -111,6 +113,20 @@ export function mergeChartMarkerDeals<T extends ChartMarkerDealLike>(
     byId.set(deal.id, deal);
   }
   return Array.from(byId.values());
+}
+
+export function replaceChartMarkersInWindow<T extends ChartMarkerDealLike>(
+  previous: ReadonlyArray<T>,
+  incoming: ReadonlyArray<T>,
+  window: { from: number; until: number; accountId?: string },
+  scope: Omit<DealsFilterScope, "symbol">,
+): T[] {
+  const retained = previous.filter((deal) => {
+    if (window.accountId && deal.account_id !== window.accountId) return true;
+    const timestamp = deal.time_msc ?? (deal.time_sec == null ? null : deal.time_sec * 1000);
+    return timestamp == null || timestamp < window.from || timestamp >= window.until;
+  });
+  return mergeChartMarkerDeals(retained, incoming, scope);
 }
 
 /**

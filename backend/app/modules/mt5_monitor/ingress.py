@@ -14,7 +14,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.keywrap import InvalidUnwrap
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -28,6 +28,7 @@ from app.modules.balance_ledger.domain import add, money, report_usd
 from app.modules.balance_ledger.flags import capture
 from app.modules.balance_ledger.history_sync import HistoryEvent
 from app.modules.balance_ledger.service import digest, event_payload, record, record_observed_anchor
+from app.modules.mt5_monitor.ownership import NATIVE_KEY_ID, native_key, native_server_modes
 from app.modules.mt5_monitor.router import vault_key
 from app.modules.mt5_monitor.schema_v1 import (
     connections,
@@ -65,20 +66,28 @@ class Permit(BaseModel):
     login: str
     server: str
     company: str | None = None
+    gateway_owner: Literal["LEGACY", "NATIVE"] = "LEGACY"
+    account_mode: Literal["DEMO", "REAL"] | None = None
+    challenge: str | None = None
+    credential_claim: UUID | None = None
+    investor_verified: StrictBool | None = None
 
 
 def authorize(headers, scheme, scope, settings):
-    key = (
-        settings.mt5_monitor_assignment_key
-        if scope in {"credential", "diagnostic", "capacity", "progress"}
-        else settings.mt5_monitor_verifier_key
-    )
-    if not settings.mt5_monitor_enabled or not key or scheme not in {"https", "wss"}:
+    if not settings.mt5_monitor_enabled or scheme not in {"https", "wss"}:
         raise HTTPException(403)
     prefix, _, token = headers.get("authorization", "").partition(" ")
     if prefix != "Bearer" or not token or len(token) > 4096 or not settings.mt5_monitor_installation:
         raise HTTPException(403)
     try:
+        assignment = scope in {"credential", "diagnostic", "capacity", "progress"}
+        native_assignment = assignment and jwt.get_unverified_header(token).get("kid") == NATIVE_KEY_ID
+        if assignment:
+            key = native_key(settings) if native_assignment else settings.mt5_monitor_assignment_key
+        else:
+            key = settings.mt5_monitor_verifier_key
+        if not key:
+            raise ValueError
         claims = jwt.decode(
             token,
             key,
@@ -91,6 +100,21 @@ def authorize(headers, scheme, scope, settings):
     except (ValueError, jwt.PyJWTError):
         raise HTTPException(403) from None
     if permit.scope != scope or not 0 < permit.exp - permit.iat <= 120:
+        raise HTTPException(403)
+    native = permit.gateway_owner == "NATIVE"
+    if assignment and native != native_assignment:
+        raise HTTPException(403)
+    if native and (
+        permit.account_mode is None
+        or native_server_modes(settings).get(permit.server) != permit.account_mode
+        or (not assignment and (
+            permit.investor_verified is not True
+            or permit.credential_claim is None
+            or not permit.company or not permit.capture_digest
+            or not permit.challenge or len(permit.challenge) != 64
+            or any(ch not in "0123456789abcdef" for ch in permit.challenge)
+        ))
+    ):
         raise HTTPException(403)
     return permit
 
@@ -108,6 +132,12 @@ async def locked(db, grant):
         or row["credential"] is None
         or row["login"] != grant.login
         or row["server"] != grant.server
+        or row["gateway_owner"] != grant.gateway_owner
+        or row["native_account_mode"] != grant.account_mode
+        or (
+            grant.gateway_owner == "NATIVE" and grant.scope not in {"credential", "capacity"}
+            and (grant.credential_claim is None or row["native_credential_claim"] != str(grant.credential_claim))
+        )
         or grant.exp <= time.time()
     ):
         raise HTTPException(403)
@@ -119,18 +149,35 @@ async def claim(db, grant):
     now = int(time.time())
     if row["lease_expires"] and row["lease_expires"] > now and row["lease_owner"] != str(grant.sub):
         raise HTTPException(409, "Lease held")
+    if grant.gateway_owner == "NATIVE" and grant.scope != "credential":
+        if row["lease_owner"] != str(grant.sub) or (row["lease_expires"] or 0) <= now:
+            raise HTTPException(403)
+        binding = row["native_session_binding"]
+        if grant.scope == "investor-live" and binding not in {None, grant.challenge}:
+            raise HTTPException(403)
+        if grant.scope == "investor-replay" and (
+            binding != grant.challenge or not row["live_session"]
+            or not 0 <= int(time.time() * 1000) - (row["captured_at_ms"] or 0) <= 30000
+        ):
+            raise HTTPException(403)
     await db.execute(delete(permits).where(permits.c.expires <= now))
     try:
         await db.execute(insert(permits).values(jti=str(grant.jti), expires=grant.exp))
     except IntegrityError:
         raise HTTPException(403) from None
-    values = dict(lease_owner=str(grant.sub), lease_expires=grant.exp)
+    expires = grant.exp
+    if grant.gateway_owner == "NATIVE" and row["lease_owner"] == str(grant.sub):
+        expires = max(expires, row["lease_expires"] or 0)
+    values = dict(lease_owner=str(grant.sub), lease_expires=expires)
     if grant.scope == "investor-replay" and row["history_paused"]:
         raise HTTPException(409, "History paused")
     if grant.scope != "credential":
         values["live_session" if grant.scope == "investor-live" else "stream_session"] = str(grant.jti)
     else:
-        values.update(actual="DISCOVERING_BROKER", stream_session=None, live_session=None)
+        values.update(
+            actual="DISCOVERING_BROKER", stream_session=None, live_session=None, native_session_binding=None,
+            native_credential_claim=str(grant.jti) if grant.gateway_owner == "NATIVE" else None,
+        )
     await db.execute(update(connections).where(connections.c.id == row["id"]).values(**values))
     return row
 
@@ -153,7 +200,10 @@ async def worker_credential(request: Request, db=Depends(get_db), settings=Depen
     except (ValueError, KeyError, InvalidTag, InvalidUnwrap):
         raise HTTPException(503, "Credential unavailable") from None
     await db.commit()
-    return JSONResponse({"investor_password": password}, headers={"Cache-Control": "no-store"})
+    payload = {"investor_password": password}
+    if grant.gateway_owner == "NATIVE":
+        payload["credential_claim"] = str(grant.jti)
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/internal/mt5-monitor/capacity", status_code=204)
@@ -195,6 +245,7 @@ async def bootstrap_progress(
 
 class Diagnostic(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    revoke_unconfirmed_credential: StrictBool = False
     state: Literal[
         "AUTH_FAILED",
         "INVESTOR_ACCESS_UNVERIFIED",
@@ -215,18 +266,31 @@ class Diagnostic(BaseModel):
 async def diagnostic(body: Diagnostic, request: Request, db=Depends(get_db), settings=Depends(get_settings)):
     grant = authorize(request.headers, request.url.scheme, "diagnostic", settings)
     row = await locked(db, grant)
-    if row["lease_owner"] != str(grant.sub):
+    if row["lease_owner"] != str(grant.sub) or (
+        grant.gateway_owner == "NATIVE" and (row["lease_expires"] or 0) <= time.time()
+    ):
+        raise HTTPException(403)
+    if body.revoke_unconfirmed_credential and (
+        grant.gateway_owner != "NATIVE" or body.state != "INVESTOR_ACCESS_UNVERIFIED"
+    ):
         raise HTTPException(403)
     try:
         await db.execute(insert(permits).values(jti=str(grant.jti), expires=grant.exp))
     except IntegrityError:
         raise HTTPException(403) from None
-    await db.execute(
-        update(connections)
-        .where(connections.c.id == row["id"])
-        .values(**({"history_error": body.state} if body.state in {"SPOOL_FULL", "HISTORY_UNAVAILABLE"}
-                   else {"actual": body.state, "live_session": None, "stream_session": None}))
-    )
+    if body.state in {"SPOOL_FULL", "HISTORY_UNAVAILABLE"}:
+        changes = {"history_error": body.state}
+    else:
+        changes = {"actual": body.state, "live_session": None, "stream_session": None, "native_session_binding": None}
+        if grant.gateway_owner == "NATIVE" and body.state == "INVESTOR_ACCESS_UNVERIFIED":
+            changes["lease_expires"] = max(row["lease_expires"], grant.exp)
+            await db.execute(delete(permits).where(permits.c.expires <= int(time.time())))
+    if body.revoke_unconfirmed_credential:
+        changes.update(
+            credential=None, lease_owner=None, lease_expires=None, native_credential_claim=None,
+            epoch=row["epoch"] + 1,
+        )
+    await db.execute(update(connections).where(connections.c.id == row["id"]).values(**changes))
     await db.commit()
 
 
@@ -292,6 +356,10 @@ async def accept_snapshot(db, grant, snapshot, settings):
         or row["lease_owner"] != str(grant.sub)
         or snapshot.connection_id != grant.connection_id
         or snapshot.epoch != grant.epoch
+        or grant.gateway_owner == "NATIVE" and (
+            snapshot.is_demo != (grant.account_mode == "DEMO")
+            or row["native_session_binding"] not in {None, grant.challenge}
+        )
     ):
         raise HTTPException(403)
     age = int(time.time() * 1000) - snapshot.captured_at_ms
@@ -406,6 +474,7 @@ async def accept_snapshot(db, grant, snapshot, settings):
             snapshot=snapshot.model_dump(mode="json"),
             actual="LIVE" if row["history_until"] is not None or row["history_paused"] else "SYNCING_HISTORY",
             captured_at_ms=snapshot.captured_at_ms,
+            native_session_binding=grant.challenge if grant.gateway_owner == "NATIVE" else None,
         )
     )
     await db.flush()
@@ -437,12 +506,13 @@ async def accept_snapshot(db, grant, snapshot, settings):
         payload = {
             "account_id": account.id,
             "account_name": account.name,
+            "is_demo": account.is_demo,
             "currency": account.currency,
             "terminal_connected": True,
             "ts": stamp.isoformat(),
             "portfolio": portfolio,
             "positions": positions,
-            "pending_orders": [order.model_dump() for order in snapshot.orders],
+            "pending_orders": [dict(order.model_dump(), ticket_key=str(order.ticket)) for order in snapshot.orders],
             "open_count": len(positions),
             "source": "MT5_MONITORING",
             "source_epoch": row["source_epoch"] + int(promoting),
@@ -598,12 +668,26 @@ def history_page(wire, grant, settings):
             "scope": "investor-history",
             "connection_id": str(grant.connection_id),
             "epoch": grant.epoch,
-            "sub": str(grant.sub),
             "login": grant.login,
             "server": grant.server,
             "company": grant.company,
         }
         if not grant.company or any(claims.get(k) != v for k, v in expected.items()):
+            raise ValueError
+        if grant.gateway_owner == "NATIVE":
+            # Durable capture retains the old signed worker, credential and
+            # broker binding. accept_batch separately fences the current socket.
+            binding = claims["challenge"]
+            if (
+                claims.get("gateway_owner") != "NATIVE" or claims.get("account_mode") != grant.account_mode
+                or claims.get("investor_verified") is not True
+                or not isinstance(binding, str) or len(binding) != 64
+                or any(ch not in "0123456789abcdef" for ch in binding)
+            ):
+                raise ValueError
+            UUID(claims["sub"])
+            UUID(claims["credential_claim"])
+        elif claims["sub"] != str(grant.sub) or claims.get("gateway_owner", "LEGACY") != "LEGACY":
             raise ValueError
         if not isinstance(manifest, dict) or manifest.get("format") != "history-pages-v1":
             raise ValueError
@@ -639,6 +723,7 @@ async def accept_batch(db, grant, wire, settings):
         or row["lease_owner"] != str(grant.sub)
         or batch.connection_id != grant.connection_id
         or batch.epoch != grant.epoch
+        or grant.gateway_owner == "NATIVE" and row["native_session_binding"] != grant.challenge
     ):
         raise HTTPException(403)
     account = await db.scalar(

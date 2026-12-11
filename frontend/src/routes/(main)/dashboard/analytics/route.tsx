@@ -302,7 +302,7 @@ function AnalyticsLabPage() {
   }, []);
 
   useLiveEvents(
-    ["trade_event", "snapshot"],
+    ["trade_event", "snapshot", "ledger.updated", "welcome"],
     useCallback(() => {
       if (liveRefreshTimerRef.current !== null) return;
       liveRefreshTimerRef.current = window.setTimeout(() => {

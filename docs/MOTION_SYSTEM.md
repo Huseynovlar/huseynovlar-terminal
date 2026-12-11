@@ -69,10 +69,16 @@
 | 10,000+ Row Tables (`DataTable.tsx`) | `--motion-micro` / `--motion-fast` | rAF-coalesced virtualized `onScroll`, `observeResizeRaf` viewport height, rAF-coalesced column resize deferring `localStorage` to `mouseup` | **PASS** |
 | Workspace Splitter (`SplitPane.tsx`) | `0ms` direct drag | rAF-coalesced `pointermove` (native refresh, no 60 FPS cap) + unmount listener cleanup | **PASS** |
 | Charts & Maps (`KLineChartPro`, `ChartCell`, `InteractiveChartCanvas`, `EChartBox`, ECharts wrappers, `global-map`) | `observeResizeRaf` + normative ECharts `240/160ms` | Eliminated synchronous `chart.resize()` / `map.resize()` inside `ResizeObserver` across 10+ chart/map components | **PASS** |
+
+Stage 7 pending-order price levels render from the latest canonical cursor and disappear at freshness expiry or disconnection without an animation. They use the existing chart badge drawing path.
+
+Verified Native DEMO and REAL WSS frames use the same cursor and immediate freshness behavior. [Native account integration](MT5_NATIVE_ACCOUNT_GATEWAY_RUNBOOK.md)
 | Secondary Tauri Windows (`pip.tsx`, `popover.tsx`) | `--motion-micro` / `--motion-fast` | Removed broken `--ease-apple-out` & hardcoded `duration-150`/`duration-200`; synced `prefers-reduced-motion` & `ht_appearance_sync_v1` | **PASS (Code)** / **BLOCKED (Tauri Runtime)** |
 | Lock Screen (`LockScreenOverlay.tsx`) & Auth (`AuthShowcasePanel.tsx`) | `0ms` instant unlock | Removed `blur-md` halo & 500ms hover zoom in `AuthShowcasePanel`; 0ms instant unlock preserved | **PASS** |
 | BMAP Satellites & Alert Ring (`BmapChunk8Overlay.tsx`) | Visibility-aware 250ms + `contain: layout style` | Eliminated 60/120Hz rAF spin-loop; alert ring disabled in `reduced`/`off` | **PASS (Exception Documented)** |
 | Untouched shadcn wrappers (`src/components/ui/*`) | Excluded per `AGENTS.md` | Preserved untouched; governed by global `[data-motion-mode="off"]` / `prefers-reduced-motion` | **EXCLUDED (Policy)** |
+
+Committed history refreshes in Asset Terminal and Execution Quality coalesce account events over 450ms. The interval applies to network refreshes of stored data. Scope changes cancel pending requests and leave live price and position ticks on their existing immediate path.
 
 ---
 

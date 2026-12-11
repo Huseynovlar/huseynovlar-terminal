@@ -12,6 +12,8 @@ Legacy cleanup is an OS administrator procedure. Running python -m app.db.mainte
 
 ## Capture, evidence and projection
 
+Native Account Gateway uses the existing Stage 7 ingress and Ledger identity keyed by canonical account and ticket. A committed ACK advances the Gateway's durable page cursor. Replay preserves the original evidence and event identity across a reconnect in the same account epoch. DEMO and REAL have separate canonical account records and share the existing normalization and reconciliation rules. [Native transport and acceptance](MT5_NATIVE_ACCOUNT_GATEWAY_RUNBOOK.md#native-financial-transport-and-synthetic-acceptance)
+
 BALANCE_LEDGER_ENABLED and BALANCE_LEDGER_READS default to false. BALANCE_LEDGER_ACCOUNTS defaults to an empty comma-separated UUID list. Capture requires the first flag and a listed account. Reading additionally requires the reads flag. Configure these independently in each authorized process. Keep all gates closed in production.
 
 | Table | Contents |
