@@ -9,6 +9,7 @@ import {
   mergeDirectory,
   monitoringFinancials,
   monitoringPollMs,
+  type MonitorConnection,
   pollMonitoringDirectory,
   registeredConnection,
 } from "../routes/(main)/dashboard/accounts/-components/monitor-directory.ts";
@@ -22,6 +23,7 @@ const registration = registeredConnection(
     server: "Exness-MT5",
   },
   "Exness",
+  "REAL",
 );
 const bridge: FinancialAccount = {
   id: "account-id",
@@ -75,7 +77,10 @@ test("accepted registration appears under the connection UUID before a snapshot 
 });
 
 test("bootstrap failure remains a selectable registration without financial data", () => {
-  const failure = { ...registration, actual: "TERMINAL_BOOTSTRAP_FAILED" };
+  const failure: MonitorConnection = {
+    ...registration, actual: "TERMINAL_BOOTSTRAP_FAILED",
+    allowed_actions: ["stop", "disconnect", "rotate", "reconnect"],
+  };
   const [row] = mergeDirectory([], [failure]);
   assert.equal(connectionStatus(failure, stamp), "TERMINAL_BOOTSTRAP_FAILED");
   assert.equal(row.id, registration.id);
@@ -122,18 +127,19 @@ test("unknown amounts stay empty, while observed zero and stale snapshots retain
 });
 
 test("lifecycle controls respect administrator access, current state, and source availability", () => {
-  assert.deepEqual(availableMonitorActions(registration, false), []);
-  assert.deepEqual(availableMonitorActions(registration, true), [
+  const existing = { ...registration, allowed_actions: undefined };
+  assert.deepEqual(availableMonitorActions(existing, false), []);
+  assert.deepEqual(availableMonitorActions(existing, true), [
     "stop",
     "reconnect",
     "pause-history",
     "rotate",
     "disconnect",
   ]);
-  const stopped = { ...registration, desired: "STOPPED", actual: "STOPPED", history_paused: true };
+  const stopped = { ...existing, desired: "STOPPED", actual: "STOPPED", history_paused: true };
   assert.deepEqual(availableMonitorActions(stopped, true), ["start", "resume-history", "rotate", "disconnect"]);
   assert.deepEqual(availableMonitorActions({ ...stopped, password_configured: false }, true), ["rotate"]);
-  const dual = { ...monitorOnly, bridge_available: true, primary_source: "TRADING_BRIDGE" } as const;
+  const dual = { ...monitorOnly, allowed_actions: undefined, bridge_available: true, primary_source: "TRADING_BRIDGE" } as const;
   assert.ok(availableMonitorActions(dual, true, stamp).includes("prefer-monitor"));
   assert.ok(availableMonitorActions(dual, true, stamp).includes("resync"));
   assert.ok(!availableMonitorActions(dual, true, stamp + 30_001).includes("resync"));
@@ -144,6 +150,22 @@ test("lifecycle controls respect administrator access, current state, and source
     availableMonitorActions({ ...dual, primary_source: "MT5_MONITORING" }, true, stamp).includes("prefer-bridge"),
   );
   assert.ok(!availableMonitorActions(monitorOnly, true, stamp).includes("prefer-bridge"));
+});
+
+test("diagnostic and archived lifecycle actions use the Backend decision", () => {
+  const diagnostic: MonitorConnection = {
+    ...registration, actual: "DIAGNOSTIC_OBSERVATION",
+    monitor_status: "DIAGNOSTIC_OBSERVATION", allowed_actions: ["stop", "disconnect"],
+  };
+  assert.deepEqual(availableMonitorActions(diagnostic, true), ["stop", "disconnect"]);
+  assert.deepEqual(availableMonitorActions(diagnostic, false), []);
+  const stopped: MonitorConnection = {
+    ...diagnostic, desired: "STOPPED", password_configured: false, monitor_status: "DISCONNECTED",
+    allowed_actions: ["delete", "rotate"],
+  };
+  assert.equal(connectionStatus(stopped, stamp), "DISCONNECTED");
+  assert.deepEqual(availableMonitorActions(stopped, true), ["delete", "rotate"]);
+  assert.deepEqual(availableMonitorActions({ ...stopped, monitor_status: "ARCHIVED", allowed_actions: [] }, true), []);
 });
 
 test("polling delivers new backend states, reports transient failures, and stops on cleanup", async (context) => {

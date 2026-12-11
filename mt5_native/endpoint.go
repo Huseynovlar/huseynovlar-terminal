@@ -93,20 +93,33 @@ func publicAddress(address netip.Addr) bool {
 	return true
 }
 
+// PublicDNSAnswers rejects an entire result if any answer is unsafe.
+func PublicDNSAnswers(ips []netip.Addr) bool {
+	if len(ips) == 0 || len(ips) > 16 {
+		return false
+	}
+	for _, ip := range ips {
+		if !publicAddress(ip) {
+			return false
+		}
+	}
+	return true
+}
+
 func (e Endpoint) addresses(ctx context.Context) ([]string, error) {
 	if err := e.Validate(); err != nil {
 		return nil, err
 	}
 	host, port, _ := net.SplitHostPort(e.Address)
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return []string{net.JoinHostPort(ip.String(), port)}, nil
+	}
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil || len(ips) == 0 || len(ips) > 16 {
-		return nil, errors.New("mtapi: endpoint DNS unavailable or exceeded address limit")
+	if err != nil || !PublicDNSAnswers(ips) {
+		return nil, errors.New("mtapi: endpoint DNS unavailable or contains a forbidden address")
 	}
 	addresses := make([]string, 0, len(ips))
 	for _, ip := range ips {
-		if !publicAddress(ip) {
-			return nil, errors.New("mtapi: endpoint DNS contains a forbidden address")
-		}
 		addresses = append(addresses, net.JoinHostPort(ip.String(), port))
 	}
 	return addresses, nil

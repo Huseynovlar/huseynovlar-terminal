@@ -31,7 +31,12 @@ from app.modules.balance_ledger.history_sync import HistoryEvent
 from app.modules.balance_ledger.schema_v1 import events as ledger_events
 from app.modules.balance_ledger.service import digest, event_payload, record, record_observed_anchor
 from app.modules.mt5_monitor import history_export, wss_admission
-from app.modules.mt5_monitor.broker_directory import DirectoryDiscovery, native_policy, serialize_updates
+from app.modules.mt5_monitor.broker_directory import (
+    DirectoryDiscovery,
+    native_policy,
+    refresh_endpoints,
+    serialize_updates,
+)
 from app.modules.mt5_monitor.ownership import NATIVE_KEY_ID, WSS_KEY_ID, allows_real_observation, native_key, wss_key
 from app.modules.mt5_monitor.router import secret_body, vault_key
 from app.modules.mt5_monitor.schema_v1 import (
@@ -506,8 +511,8 @@ class NativeSessionReport(BaseModel):
 
 @router.post("/internal/mt5-monitor/directory-candidates", status_code=204, include_in_schema=False)
 async def publish_candidates(request: Request, db=Depends(get_db), settings=Depends(get_settings)):
-    authorize(request.headers, request.url.scheme, "directory-candidates", settings)
-    report = await secret_body(request, DirectoryDiscovery, max_bytes=65536)
+    grant = authorize(request.headers, request.url.scheme, "directory-candidates", settings)
+    report = await secret_body(request, DirectoryDiscovery, max_bytes=65536, expected_digest=grant.capture_digest)
     now = time.time_ns() // 1000000
     if not -5000 <= now - report.observed_at_ms <= 30000:
         raise HTTPException(422, "Invalid directory observation time")
@@ -515,12 +520,19 @@ async def publish_candidates(request: Request, db=Depends(get_db), settings=Depe
     if len(names) != len(report.candidates) or any(
         entry.tls_name not in settings.mt5_monitor_directory_tls_names
         for candidate in report.candidates for entry in candidate.endpoints
+    ) or any(
+        len({(entry.address, entry.tls_name) for entry in candidate.endpoints}) != len(candidate.endpoints)
+        for candidate in report.candidates
     ):
         raise HTTPException(422, "Invalid directory observations")
-    await db.execute(update(directory_candidates).where(
+    await serialize_updates(db)
+    saved = await db.execute(update(directory_candidates).where(
         directory_candidates.c.id == 1,
         directory_candidates.c.observed_at_ms < report.observed_at_ms,
-    ).values(observed_at_ms=report.observed_at_ms, candidates=report.model_dump(mode="json")["candidates"]))
+    ).values(observed_at_ms=report.observed_at_ms, candidates=report.model_dump(mode="json")["candidates"])
+        .returning(directory_candidates.c.id))
+    if saved.scalar_one_or_none() is not None and grant.capture_digest is not None:
+        await refresh_endpoints(db, settings, report)
     await db.commit()
 
 

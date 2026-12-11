@@ -117,6 +117,7 @@ type claims struct {
 	GatewayOwner    string `json:"gateway_owner"`
 	AccountMode     string `json:"account_mode"`
 	CredentialClaim string `json:"credential_claim,omitempty"`
+	CaptureDigest   string `json:"capture_digest,omitempty"`
 }
 
 func newUUID() string {
@@ -128,15 +129,15 @@ func newUUID() string {
 }
 
 func signPermit(key ed25519.PrivateKey, installation, scope string, target identity, claim string, now time.Time) string {
-	return signScopedPermit(key, installation, "mt5-monitor-worker", scope, target, claim, now)
+	return signScopedPermit(key, installation, "mt5-monitor-worker", scope, target, claim, "", now)
 }
 
-func signScopedPermit(key ed25519.PrivateKey, installation, audience, scope string, target identity, claim string, now time.Time) string {
+func signScopedPermit(key ed25519.PrivateKey, installation, audience, scope string, target identity, claim, digest string, now time.Time) string {
 	body, _ := json.Marshal(claims{
 		Audience: audience, Issuer: installation, Scope: scope,
 		Worker: target.Worker, Nonce: newUUID(), Connection: target.Connection, Epoch: target.Epoch,
 		Login: target.Login, Server: target.Server, IssuedAt: now.Unix(), Expires: now.Add(30 * time.Second).Unix(),
-		GatewayOwner: "NATIVE", AccountMode: target.AccountMode, CredentialClaim: claim,
+		GatewayOwner: "NATIVE", AccountMode: target.AccountMode, CredentialClaim: claim, CaptureDigest: digest,
 	})
 	encode := base64.RawURLEncoding.EncodeToString
 	signed := encode([]byte(`{"alg":"EdDSA","kid":"native-account-gateway","typ":"JWT"}`)) + "." + encode(body)

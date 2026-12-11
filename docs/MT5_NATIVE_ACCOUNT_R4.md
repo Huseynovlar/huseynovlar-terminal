@@ -2,6 +2,8 @@
 
 Защищённая выгрузка сделок, расчёт финансовых полей, повторная регистрация и порядок выкладки совместимых версий описаны в [единой приёмке Native Protocol Core](MT5_NATIVE_PROTOCOL_CORE_COMPLETION.md).
 
+Релиз с реализацией каталога и жизненного цикла REAL Standard Cent USC использует [единый порядок поставки, переноса и приёмки](MT5_NATIVE_ACCOUNT_FINAL_INTEGRATION.md).
+
 R4 использует существующие Accounts & Brokers, Stage 7 Registry, Credential Vault, WSS и Balance Ledger. PostgreSQL хранит каталог и lease. Redis, Frontend и потребители финансов продолжают работать в контуре Terminal. Native Gateway хранит одну сессию на назначение и использует существующий профиль Compose `native-account`.
 
 ## Broker Directory
@@ -17,7 +19,7 @@ R4 использует существующие Accounts & Brokers, Stage 7 Reg
 | `POST /api/v1/accounts/monitoring/catalog/withdrawal` | Аудируемый отзыв по каноническому имени и среде. Отзыв и смена точек доступа повышают epoch затронутых Native назначений |
 | `GET /api/v1/accounts/monitoring?view=native` | Выдаёт только допущенные назначения Native с ожидаемой компанией и одобренными точками доступа |
 
-Каталог читается прямо из PostgreSQL. Изменения видны со следующего опроса с интервалом пять секунд. Redis-кэш и отдельный процесс синхронизации для каталога не требуются. Одобрение действует 30 дней. Повторное одобрение обновляет срок. `availability=UNKNOWN` означает отсутствие проверки доступности этого сервера. Настройки R3 продолжают действовать как `INSTALLATION_CONFIG` со статусом `CONFIGURED`. Имена, для которых конфигурация R3 не описывает среду, доступны в режиме «Настроенные».
+Каталог читается прямо из PostgreSQL. Изменения видны со следующего опроса с интервалом пять секунд. Одобрение действует 30 дней и продлевается подписанной проверкой под тем же набором TLS-имён. Краткий сбой discovery сохраняет последнюю действующую запись до истечения срока. `availability=UNKNOWN` означает отсутствие отдельной проверки текущей доступности. Явно типизированная статическая запись действует до переноса в PostgreSQL. С этого момента строка каталога имеет приоритет и при истечении срока или отзыве. Статические записи без среды не используются для новой регистрации.
 
 Оператор задаёт точные проверенные TLS-имена в `MT5_MONITOR_DIRECTORY_TLS_NAMES` на Backend и `directory_tls_names` в JSON Gateway. После этого можно обновлять записи под этими TLS-именами без перезапуска. Администратор передаёт в одобрение следующие поля.
 
@@ -34,13 +36,13 @@ R4 использует существующие Accounts & Brokers, Stage 7 Reg
 }
 ```
 
-Добавьте `profile_id` с UUID существующего подходящего профиля, если серверу нужен профиль компании, отличный от общего `MT5_MONITOR_EXNESS_PROFILE_ID`. Ни ручной ввод, ни список alias не задают URL, IP, порт или SNI. Для нового одобрения Gateway дополнительно проверяет собственный список TLS-имён, публичность всех результатов DNS и сертификат до входа по WSS. Параметр `MT5_MONITOR_NATIVE_REAL_ENABLED=false` оставляют до отдельной runtime-приёмки. Возможность выбрать REAL в интерфейсе доступна во время ожидания допуска.
+Добавьте `profile_id` с UUID существующего подходящего профиля, если серверу нужен профиль компании, отличный от общего `MT5_MONITOR_EXNESS_PROFILE_ID`. В форме регистрации доступны только точное имя и утверждённый alias. Gateway проверяет собственный список TLS-имён, публичность всех результатов DNS и сертификат до входа по WSS. В режиме WSS-only ключ Gateway позволяет защищённое наблюдение REAL с обоими флагами внешнего финансового режима в состоянии `false`. Для финансовой публикации требуется индивидуальный допуск.
 
 ### Подтверждённые серверы и источники
 
 Exness показывает точный сервер в личном кабинете. Публичная документация не предоставляет проверенный полный машиночитаемый список точек доступа и соответствующих TLS-имён. Операторский DEMO-прогон подтвердил обмен на `Exness-MT5Trial15` и сборку 6230. Отчёт TLS фиксирует успешный Upgrade, а MetaQuotes возвращает четыре неподтверждённые точки доступа. В первом отчёте пары адрес и TLS-имя не привязаны к имени сервера. Проверка сохранённых кандидатов сопоставляет их с DNS утверждённого оператором TLS-имени и портом до Upgrade без credentials. [Доказательства и следующий прогон](MT5_NATIVE_ACCOUNT_R4_RUNTIME.md) · [Серверы Exness](https://get.exness.help/hc/en-us/articles/12232298502684-Available-trading-servers) · [Данные счёта Exness](https://get.exness.help/hc/en-us/articles/360012578619-Trading-account-login-and-server-details)
 
-Gateway каждые 15 минут ищет точные имена Exness у MetaQuotes. Он сопоставляет публичные адреса с DNS доверенных TLS-имён и проверяет WebSocket Upgrade без входа в аккаунт. Кандидаты доступны администратору 30 минут. Поле MetaQuotes `is_demo` было нулевым даже для подтверждённого DEMO-сервера. Сверяйте среду с данными счёта Exness. В Accounts & Brokers выберите ручной ввод и откройте **Проверить точки доступа**. Подтвердите каноническое имя, среду и доступ по независимому источнику и укажите ссылку на доказательство. При отсутствии кандидата можно внести проверенную точку вручную.
+Gateway каждые 15 минут ищет точные имена Exness у MetaQuotes. Он сопоставляет публичные адреса с DNS доверенных TLS-имён и проверяет WebSocket Upgrade без входа в аккаунт. Кандидаты доступны администратору через защищённый API 30 минут. Поле MetaQuotes `is_demo` было нулевым даже для подтверждённого DEMO-сервера. Сверяйте среду с данными счёта Exness. В Accounts & Brokers выбор среды и точное имя запускают автоматическую проверку допуска. Одобрение проводит администратор через `catalog/approval` по официальному источнику и с проверенным `evidence_ref`.
 
 ## WSS и доказательства полей
 
@@ -208,11 +210,13 @@ docker exec -i terminal-postgres pg_restore --list < "$backup/terminal.pg.dump" 
 sha256sum "$backup/terminal.pg.dump" > "$backup/terminal.pg.dump.sha256"
 printf 'Backup: %s\n' "$backup"
 
-sudo install -m 0600 /usr/local/bin/huseynovlar-terminal-deploy "$backup/receiver-before-r4.sh"
-sudo /usr/local/sbin/huseynovlar-install-deploy-script --from-file "$transfer/deploy.sh" --expected-sha256 "$receiver_sha"
-test "$(SSH_ORIGINAL_COMMAND=native-account-capabilities-v4 /usr/local/bin/huseynovlar-terminal-deploy)" = native-account-stage-v4
-test "$(SSH_ORIGINAL_COMMAND=r4-application-capabilities /usr/local/bin/huseynovlar-terminal-deploy)" = r4-application-v1
-
+receiver_ready() {
+  local native_cap app_cap
+  native_cap="$(SSH_ORIGINAL_COMMAND=native-account-capabilities-v4 /usr/local/bin/huseynovlar-terminal-deploy)" &&
+    app_cap="$(SSH_ORIGINAL_COMMAND=r4-application-capabilities /usr/local/bin/huseynovlar-terminal-deploy)" &&
+    test "$native_cap" = native-account-stage-v4 &&
+    test "$app_cap" = r4-application-v1
+}
 revision() {
   docker exec terminal-postgres sh -ec \
     'PGPASSWORD="$POSTGRES_PASSWORD" psql -XAtw -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "SELECT version_num FROM alembic_version"'
@@ -225,6 +229,11 @@ revision() {
     0019_monitor_native_wss) migration= ;;
     *) printf 'Unexpected Alembic revision: %s\n' "$before" >&2; exit 1 ;;
   esac
+  if ! receiver_ready; then
+    sudo install -m 0600 /usr/local/bin/huseynovlar-terminal-deploy "$backup/receiver-before-r4.sh"
+    sudo /usr/local/sbin/huseynovlar-install-deploy-script --from-file "$transfer/deploy.sh" --expected-sha256 "$receiver_sha"
+    receiver_ready
+  fi
   if [ -n "$migration" ]; then
     docker exec -i terminal-postgres sh -ec \
       'PGPASSWORD="$POSTGRES_PASSWORD" psql -Xw -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' \

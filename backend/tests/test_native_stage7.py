@@ -35,6 +35,7 @@ from app.modules.balance_ledger import schema_v1 as ledger
 from app.modules.mt5_monitor import schema_v1 as monitor
 from app.modules.mt5_monitor.ownership import native_key
 from app.modules.mt5_monitor.transfer_gateway import transfer
+from app.modules.mt5_monitor.vault import seal
 
 ROOT = Path(__file__).resolve().parents[2]
 DIRECTORY = "/api/v1/accounts/monitoring"
@@ -76,8 +77,13 @@ async def test_stopped_owner_transfer_fences_and_preserves_history(pg_engine, te
     cid, canonical, release_record = uuid4(), str(uuid4()), uuid4()
     table = monitor.connections
     key = table.c.id == str(cid)
+    vault_key = os.urandom(32)
+    test_settings.mt5_monitor_installation = "transfer-fixture"
+    test_settings.mt5_monitor_kek_file = private_file(tmp_path / "transfer-vault", vault_key)
+    envelope = seal("fixture-only", vault_key, connection=str(cid), version=3,
+                    installation=test_settings.mt5_monitor_installation, key_id="fixture")
     retained = {
-        "credential": {"fixture": True}, "credential_version": 3, "account_id": canonical,
+        "credential": envelope, "credential_version": 3, "account_id": canonical,
         "history_from": 10, "history_until": 20, "source_epoch": 4, "projection_cursor": 9,
         "published_cursor": 9, "source_override": "MT5_MONITORING", "snapshot": {"fixture": True},
     }
@@ -124,6 +130,7 @@ async def test_stopped_owner_transfer_fences_and_preserves_history(pg_engine, te
         native = (await db.execute(select(table).where(key))).mappings().one()
         assert (native["gateway_owner"], native["native_account_mode"], native["epoch"]) == ("NATIVE", "DEMO", 13)
         assert {field: native[field] for field in retained} == retained
+    native_public_key = test_settings.mt5_monitor_native_assignment_key
     test_settings.mt5_monitor_native_assignment_key = ""
     restored = await change("NATIVE", "LEGACY", 13, confirmed=True)
     async with factory.begin() as db:
@@ -133,6 +140,31 @@ async def test_stopped_owner_transfer_fences_and_preserves_history(pg_engine, te
     assert (legacy["gateway_owner"], legacy["native_account_mode"], legacy["desired"]) == ("LEGACY", None, "STOPPED")
     assert {field: legacy[field] for field in retained} == retained
     assert sorted(item.details["epoch"] for item in audits) == [13, 14]
+
+    real_server = "Exness-MT5Real50"
+    test_settings.mt5_monitor_native_assignment_key = native_public_key
+    test_settings.mt5_monitor_native_wss_key = signer(tmp_path / "wss.pem").decode()
+    test_settings.mt5_monitor_directory_tls_names = ["fixture.example.invalid"]
+    async with factory.begin() as db:
+        await db.execute(update(table).where(key).values(server=real_server))
+        await db.execute(insert(monitor.broker_directory).values(
+            server_key=real_server.casefold(), server=real_server, company="Fixture", account_mode="REAL",
+            aliases=[], account_types=["STANDARD_CENT"], enabled=True, verified_at=int(time.time()),
+            evidence_ref="test-only", endpoints=[{"address": "8.8.8.8:443", "tls_name": "fixture.example.invalid"}],
+        ))
+        report = await transfer(db, test_settings, cid, "LEGACY", "NATIVE", 14,
+                                release_record=release_record, account_mode="REAL", apply=True)
+        row = (await db.execute(select(table).where(key))).mappings().one()
+        assert report["mode"] == "REAL" and not report["replacement_required"]
+        assert row["id"] == str(cid) and row["credential"] == envelope and row["epoch"] == 15
+        assert row["actual"] == "STOPPED"
+
+    await set_state(gateway_owner="LEGACY", native_account_mode=None, credential={"format": 0})
+    async with factory.begin() as db:
+        result = await transfer(db, test_settings, cid, "LEGACY", "NATIVE", 15, account_mode="REAL",
+                                release_record=release_record, apply=True)
+        row = (await db.execute(select(table).where(key))).mappings().one()
+        assert result["replacement_required"] and row["credential"] is None and row["epoch"] == 16
     assert {item.details["release_record"] for item in audits} == {str(release_record)}
 
 
@@ -274,10 +306,11 @@ async def exercise(client, directory, cert, origin, binary, factory, transport_f
     registered = []
     for login, server in (("101", "Broker-Demo"), ("202", "Broker-Real")):
         payload = dict(
-            login=login, server=server, name=f"Fixture {login}", investor_password="test-only-investor"
+            login=login, server=server, name=f"Fixture {login}", investor_password="test-only-investor",
+            account_mode="REAL" if server == "Broker-Real" else "DEMO",
         )
         if server == "Broker-Real":
-            await post(DIRECTORY, payload, status=503)
+            await post(DIRECTORY, payload, status=409)
             settings.mt5_monitor_native_real_enabled = True
         operation = str(uuid4())
         row = await post(DIRECTORY, payload, operation)
@@ -285,9 +318,14 @@ async def exercise(client, directory, cert, origin, binary, factory, transport_f
         await post(DIRECTORY, payload, status=409)
         registered.append(row["connection_id"])
     first, second = registered
-    legacy = (await post(DIRECTORY, {
-        "login": "303", "server": "Legacy-Demo", "investor_password": "test-only-investor",
-    }))["connection_id"]
+    await post(DIRECTORY, {"login": "303", "server": "Legacy-Demo", "investor_password": "fixture-only"},
+               status=422)
+    legacy = str(uuid4())
+    async with factory.begin() as db:
+        await db.execute(insert(monitor.connections).values(
+            id=legacy, login="303", server="Legacy-Demo", name="Existing legacy",
+            gateway_owner="LEGACY", desired="RUNNING", actual="PROVISIONING", epoch=1, credential_version=1,
+        ))
 
     async def directory_view(view):
         response = await client.get(DIRECTORY, headers=auth, params={"view": view} if view else None)
@@ -506,7 +544,10 @@ async def exercise_gateway(client, directory, binary, path, auth, rows, post, pe
         disconnected = await rows()
         assert disconnected[first]["desired"] == "STOPPED" and not disconnected[first]["password_configured"]
         assert disconnected[second]["actual"] == "LIVE"
-        registration = {"login": "101", "server": "Broker-Demo", "investor_password": "test-only-investor"}
+        projections = await client.get(f"{DIRECTORY}/financial-snapshot", headers=auth)
+        assert {row["account_id"] for row in projections.json()["accounts"]} == {live[second]["account_id"]}
+        registration = {"login": "101", "server": "Broker-Demo", "account_mode": "DEMO",
+                        "investor_password": "test-only-investor"}
         restore_key = str(uuid4())
         restored = await post(DIRECTORY, registration, restore_key)
         assert restored["connection_id"] == first
@@ -518,6 +559,12 @@ async def exercise_gateway(client, directory, binary, path, auth, rows, post, pe
         await post(f"{DIRECTORY}/{first}/disconnect")
         async with factory() as db:
             assert await db.scalar(select(func.count()).select_from(TradingAccount)) == 2
+            assert await db.scalar(select(func.count()).select_from(ledger.events)) == 4
+        await post(f"{DIRECTORY}/{first}/delete")
+        archived = (await rows())[first]
+        assert archived["actual"] == "ARCHIVED" and archived["allowed_actions"] == []
+        async with factory() as db:
+            assert await db.get(TradingAccount, canonical) is not None
             assert await db.scalar(select(func.count()).select_from(ledger.events)) == 4
         deleted = await client.delete(f"/api/v1/accounts/{canonical}", headers=auth)
         assert deleted.status_code == 204, deleted.text

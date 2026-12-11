@@ -389,7 +389,7 @@ export async function apiRequestRaw(path: string, init: RequestInit = {}): Promi
   if (init.signal?.aborted) {
     throw makeAbortError();
   }
-  if (path.startsWith("/accounts/monitoring") && init.body) {
+  if (path.startsWith("/accounts/monitoring") && (init.body || !["GET", "HEAD"].includes(init.method ?? "GET"))) {
     const endpoint = new URL(`${API_BASE}${path}`, window.location.href);
     if (endpoint.protocol !== "https:") throw new Error("Для подключения MT5 требуется HTTPS.");
     init = { ...init, redirect: "error", cache: "no-store" };

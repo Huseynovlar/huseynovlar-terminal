@@ -10,13 +10,15 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import case, insert, select, text, update
 
-from app.db.models import ExnessProfile
+from app.db.models import AuditLog, ExnessProfile
 from app.modules.mt5_monitor.ownership import allows_real_observation, native_key, native_server_modes
-from app.modules.mt5_monitor.schema_v1 import broker_directory, connections
+from app.modules.mt5_monitor.schema_v1 import broker_directory, connections, native_wss_admissions
 
 AccountMode = Literal["DEMO", "REAL"]
+BrokerID = Literal["EXNESS"]
 SERVER_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
 DNS_NAME = r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?"
+PRIVATE_SUFFIXES = {"local", "localhost", "internal", "onion", "arpa"}
 VERIFICATION_MAX_AGE = 30 * 24 * 60 * 60
 
 
@@ -31,6 +33,7 @@ class ServerLookup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     server: str = Field(min_length=1, max_length=128)
     account_mode: AccountMode
+    broker_id: BrokerID = "EXNESS"
 
     @field_validator("server")
     @classmethod
@@ -43,6 +46,13 @@ class AccessPoint(BaseModel):
     address: str = Field(max_length=257)
     tls_name: str = Field(max_length=253, pattern=f"^{DNS_NAME}$")
 
+    @field_validator("tls_name")
+    @classmethod
+    def public_tls_name(cls, value):
+        if value.rsplit(".", 1)[-1] in PRIVATE_SUFFIXES:
+            raise ValueError("Expected public TLS name")
+        return value
+
     @field_validator("address")
     @classmethod
     def public_https(cls, value):
@@ -54,7 +64,8 @@ class AccessPoint(BaseModel):
         try:
             ip = ip_address(host)
         except ValueError:
-            if not re.fullmatch(DNS_NAME, host) or host != value[:-4]:
+            if (not re.fullmatch(DNS_NAME, host) or host != value[:-4]
+                    or host.rsplit(".", 1)[-1] in PRIVATE_SUFFIXES):
                 raise ValueError("Expected public access point") from None
         else:
             if not ip.is_global or ip.is_multicast or ip.is_reserved or getattr(ip, "scope_id", None) is not None:
@@ -122,10 +133,12 @@ def configured_rows(settings):
             "account_mode": mode, "verification": "CONFIGURED", "availability": "UNKNOWN",
             "source": "INSTALLATION_CONFIG", "verified_at": None, "account_types": [], "region": None,
             "aliases": [alias for alias, target in settings.mt5_monitor_server_aliases.items() if target == server],
-            "admitted": mode is None or admitted.get(server) == mode,
+            "admitted": admitted.get(server) == mode,
+            "broker_id": "EXNESS", "protocol": "MT5_WEBTERMINAL",
         }
         for server in sorted(configured_servers(settings))
         for mode in [settings.mt5_monitor_native_server_modes.get(server)]
+        if mode is not None
     ]
 
 
@@ -163,29 +176,58 @@ async def directory_rows(db):
 
 
 async def public_catalog(db, settings):
-    return configured_rows(settings) + [
-        public_entry(row, settings) for row in await directory_rows(db)
-        if directory_name_available(row, settings)
-    ]
+    rows = await directory_rows(db)
+    persisted = {(row["server_key"], row["account_mode"]) for row in rows}
+    return [
+        entry for entry in configured_rows(settings)
+        if (entry["server"].lower(), entry["account_mode"]) not in persisted
+    ] + [public_entry(row, settings) for row in rows]
+
+
+def static_policy(settings, server, mode):
+    if mode is not None and native_server_modes(settings).get(server) == mode:
+        return {"company": settings.mt5_monitor_companies[server], "endpoints": None, "profile_id": None}
+    return None
+
+
+async def assignment_policies(db, settings):
+    rows = await directory_rows(db)
+    persisted = {(row["server_key"], row["account_mode"]) for row in rows}
+    policies = {(server, mode): static_policy(settings, server, mode)
+                for server, mode in native_server_modes(settings).items()
+                if (server.lower(), mode) not in persisted}
+    for row in rows:
+        if admitted(row, settings):
+            policies[row["server"], row["account_mode"]] = row
+    return policies
 
 
 async def native_policy(db, settings, server, mode):
-    if native_server_modes(settings).get(server) == mode and mode is not None:
-        return {"company": settings.mt5_monitor_companies[server], "endpoints": None, "profile_id": None}
     if mode is None or native_key(settings) is None or mode == "REAL" and not allows_real_observation(settings):
         return None
     row = (await db.execute(select(broker_directory).where(
         broker_directory.c.server_key == server.lower(), broker_directory.c.account_mode == mode,
     ))).mappings().one_or_none()
-    if row and row["server"] == server and directory_name_available(row, settings) and admitted(row, settings):
-        return row
-    return None
+    if row is not None:
+        return row if row["server"] == server and admitted(row, settings) else None
+    return static_policy(settings, server, mode)
 
 
 def directory_name_available(row, settings):
-    reserved = {name.lower() for name in configured_servers(settings)}
-    reserved.update(name.lower() for name in settings.mt5_monitor_server_aliases)
-    return row["server_key"] not in reserved and not reserved.intersection(name.lower() for name in row["aliases"])
+    server = row["server"]
+    servers = {name.lower(): name for name in configured_servers(settings)}
+    aliases = {alias.lower(): target for alias, target in settings.mt5_monitor_server_aliases.items()}
+    configured = servers.get(row["server_key"])
+    if configured is not None and (
+        configured != server
+        or settings.mt5_monitor_companies.get(server, "Exness") != row["company"]
+        or settings.mt5_monitor_native_server_modes.get(server) not in (None, row["account_mode"])
+        or settings.mt5_monitor_profile_by_server.get(server, row["profile_id"]) != row["profile_id"]
+    ):
+        return False
+    return row["server_key"] not in aliases and all(
+        name.lower() not in servers and aliases.get(name.lower(), server) == server for name in row["aliases"]
+    )
 
 
 async def serialize_updates(db):
@@ -201,14 +243,32 @@ async def fence_connections(db, server, mode):
     ).values(
         epoch=connections.c.epoch + 1, lease_owner=None, lease_expires=None,
         native_credential_claim=None, native_session_binding=None, live_session=None, stream_session=None,
+        published_cursor=case(
+            (connections.c.projection["source"].as_string() == "MT5_MONITORING", connections.c.projection_cursor),
+            else_=connections.c.published_cursor,
+        ),
         actual=case((connections.c.desired == "RUNNING", "PROVISIONING"), else_=connections.c.actual),
     ))
+
+
+async def revoke_server_admissions(db, server, mode):
+    await db.execute(update(native_wss_admissions).where(
+        native_wss_admissions.c.connection_id.in_(select(connections.c.id).where(
+            connections.c.server == server, connections.c.native_account_mode == mode,
+            connections.c.gateway_owner == "NATIVE",
+        )),
+        native_wss_admissions.c.revoked_reason.is_(None),
+    ).values(revoked_reason="SERVER_POLICY_CHANGED"))
 
 
 async def approve(db, settings, body):
     await serialize_updates(db)
     server_key = body.server.lower()
-    values = body.model_dump(mode="json", exclude={"server", "account_mode"})
+    values = body.model_dump(mode="json", exclude={"server", "account_mode", "broker_id"})
+    values["aliases"] = list(dict.fromkeys([
+        *values["aliases"],
+        *(alias for alias, target in settings.mt5_monitor_server_aliases.items() if target == body.server),
+    ]))
     values.update(server=body.server, server_key=server_key, account_mode=body.account_mode,
                   verified_at=int(time.time()), enabled=True)
     if not directory_name_available(values, settings):
@@ -221,8 +281,8 @@ async def approve(db, settings, body):
         ExnessProfile.id == str(body.profile_id), ExnessProfile.is_archived.is_(False),
     )) is None:
         raise HTTPException(422, "Broker profile unavailable")
-    names = {server_key, *(alias.lower() for alias in body.aliases)}
-    if len(names) != 1 + len(body.aliases):
+    names = {server_key, *(alias.lower() for alias in values["aliases"])}
+    if len(names) != 1 + len(values["aliases"]):
         raise HTTPException(422, "Duplicate server name or alias")
     prior = None
     for row in await directory_rows(db):
@@ -239,8 +299,14 @@ async def approve(db, settings, body):
         ).values(**values))
         if not prior["enabled"] or prior["endpoints"] != values["endpoints"]:
             await fence_connections(db, body.server, body.account_mode)
+        if ({point["tls_name"] for point in prior["endpoints"]}
+                != {point["tls_name"] for point in values["endpoints"]}):
+            await revoke_server_admissions(db, body.server, body.account_mode)
     else:
         await db.execute(insert(broker_directory).values(**values))
+        if static_policy(settings, body.server, body.account_mode):
+            await fence_connections(db, body.server, body.account_mode)
+            await revoke_server_admissions(db, body.server, body.account_mode)
     return values
 
 
@@ -256,4 +322,36 @@ async def withdraw(db, body):
             broker_directory.c.server_key == row["server_key"], broker_directory.c.account_mode == row["account_mode"],
         ).values(enabled=False))
         await fence_connections(db, row["server"], row["account_mode"])
+        await revoke_server_admissions(db, row["server"], row["account_mode"])
     return dict(row, enabled=False)
+
+
+async def refresh_endpoints(db, settings, report):
+    """Accept fresh points only under the SNI approved for this exact server."""
+    candidates = {entry.server: entry for entry in report.candidates}
+    for row in await directory_rows(db):
+        candidate = candidates.get(row["server"])
+        if not candidate or not verified(row, settings) or report.observed_at_ms // 1000 < row["verified_at"]:
+            continue
+        trusted = {point["tls_name"] for point in row["endpoints"]}
+        observed = [point.model_dump() for point in candidate.endpoints if point.tls_name in trusted]
+        if {point["tls_name"] for point in observed} != trusted:
+            continue
+        try:
+            for point in observed:
+                ip_address(point["address"].rsplit(":", 1)[0].strip("[]"))
+        except ValueError:
+            continue
+        points = [point for point in row["endpoints"] if point in observed]
+        points.extend(point for point in observed if point not in points)
+        await db.execute(update(broker_directory).where(
+            broker_directory.c.server_key == row["server_key"],
+            broker_directory.c.account_mode == row["account_mode"],
+        ).values(endpoints=points, verified_at=min(int(time.time()), report.observed_at_ms // 1000)))
+        if points != row["endpoints"]:
+            await fence_connections(db, row["server"], row["account_mode"])
+            db.add(AuditLog(
+                user_name="Native Gateway", action="monitor.catalog.refresh", resource_type="mt5_broker_server",
+                resource_id=row["server"], client_type="Gateway", verification_method="Signed discovery",
+                details={"account_mode": row["account_mode"], "evidence_ref": row["evidence_ref"]},
+            ))

@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 import sqlite3
 import time
@@ -15,8 +17,8 @@ from worker.mt5_monitor.probe import inspect_session
 from worker.mt5_monitor.spool import Spool
 
 from app.core.database import get_session_factory
-from app.db.models import User
-from app.modules.mt5_monitor.schema_v1 import connections, directory_candidates, metadata
+from app.db.models import AuditLog, User
+from app.modules.mt5_monitor.schema_v1 import broker_directory, connections, directory_candidates, metadata
 from app.modules.mt5_monitor.vault import load_key, seal, unseal
 
 
@@ -87,6 +89,11 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
     test_settings.mt5_monitor_installation = "fixture"
     test_settings.mt5_monitor_key_id = "test-key"
     test_settings.mt5_monitor_servers = "Exness-Test"
+    test_settings.mt5_monitor_companies = {"Exness-Test": "Exness"}
+    test_settings.mt5_monitor_native_server_modes = {"Exness-Test": "DEMO"}
+    test_settings.mt5_monitor_native_assignment_key = Ed25519PrivateKey.generate().public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode()
     test_settings.mt5_monitor_server_aliases = {"DemoAlias": "Exness-Test"}
     key = tmp_path / "kek"
     key.write_bytes(os.urandom(32))
@@ -96,6 +103,8 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
         await (await db.connection()).run_sync(metadata.create_all)
         await db.commit()
     registration = dict(login="101", name="Fixture", server="DemoAlias", investor_password="fixture-only")
+    assert (await client.post(path, headers=headers, json=registration)).status_code == 422
+    registration["account_mode"] = "DEMO"
     assert (await client.post(path.replace("https:", "http:"), headers=headers, json=registration)).status_code == 403
     invalid = await client.post(path, headers=headers, json={**registration, "login": "invalid"})
     assert invalid.status_code == 422 and "fixture-only" not in invalid.text
@@ -104,7 +113,7 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
     assert (await client.post(path, headers=headers, json=registration)).json() == result.json()
     assert (await client.post(path, headers=headers, json={**registration, "name": "other"})).status_code == 409
     cid = result.json()["connection_id"]
-    item, = (await client.get(path, headers=headers)).json()
+    item, = (await client.get(f"{path}?view=terminal", headers=headers)).json()
     assert item["id"] == cid and item["account_id"] is None
     assert item["actual"] == "PROVISIONING" and item["desired"] == "RUNNING"
     assert item["financial"] is None and item["captured_at_ms"] is None
@@ -114,15 +123,15 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
     assert status.json()["server"] == "Exness-Test"
     assert status.json()["actual"] == "PROVISIONING" and "credential" not in status.text
     async with get_session_factory()() as db:
-        await db.execute(update(connections).where(connections.c.id == cid).values(actual="TERMINAL_BOOTSTRAP_FAILED"))
+        await db.execute(update(connections).where(connections.c.id == cid).values(actual="DIAGNOSTIC_OBSERVATION"))
         await db.commit()
-    failed, = (await client.get(path, headers=headers)).json()
-    assert failed["id"] == cid and failed["actual"] == "TERMINAL_BOOTSTRAP_FAILED"
+    failed, = (await client.get(f"{path}?view=terminal", headers=headers)).json()
+    assert failed["id"] == cid and failed["actual"] == "DIAGNOSTIC_OBSERVATION"
     assert failed["account_id"] is None and failed["financial"] is None and failed["access_status"] is None
     async with get_session_factory()() as db:
         await db.execute(update(User).where(User.username == "owner").values(role="OPERATOR"))
         await db.commit()
-    assert (await client.get(path, headers=headers)).status_code == 200
+    assert (await client.get(f"{path}?view=terminal", headers=headers)).status_code == 200
     assert (await client.post(f"{path}/{cid}/stop", headers=headers)).status_code == 403
     assert (await client.post(path, headers=headers, json=registration)).status_code == 403
     async with get_session_factory()() as db:
@@ -133,18 +142,45 @@ async def test_monitor_control_plane(client, test_settings, tmp_path):
         assert (await client.post(f"{path}/{cid}/{action}", headers=headers)).status_code == 202
         state = (await client.get(f"{path}/{cid}/status", headers=headers)).json()
         assert state["desired"] == "RUNNING" and state["history_paused"] is paused
-    for action in ("stop", "rotate", "start", "reconnect", "disconnect"):
+    for action in ("stop", "rotate", "start", "reconnect"):
         headers["Idempotency-Key"] = str(uuid4())
         body = {"investor_password": "replacement-fixture"} if action == "rotate" else None
         response = await client.post(f"{path}/{cid}/{action}", headers=headers, json=body)
         assert response.status_code == 202
+    async with get_session_factory()() as db:
+        await db.execute(update(connections).where(connections.c.id == cid).values(
+            actual="DIAGNOSTIC_OBSERVATION", lease_owner=str(uuid4()), lease_expires=int(time.time()) + 30,
+            native_credential_claim=str(uuid4()), native_session_binding="e" * 64,
+        ))
+        await db.commit()
+    active, = (await client.get(f"{path}?view=terminal", headers=headers)).json()
+    assert active["monitor_status"] == "DIAGNOSTIC_OBSERVATION" and "disconnect" in active["allowed_actions"]
+    headers["Idempotency-Key"] = str(uuid4())
+    response = await client.post(f"{path}/{cid}/disconnect", headers=headers)
+    assert response.status_code == 202
+    assert (await client.post(f"{path}/{cid}/disconnect", headers=headers)).json() == response.json()
     headers["Idempotency-Key"] = str(uuid4())
     assert (await client.post(f"{path}/{cid}/start", headers=headers)).status_code == 409
-    stopped, = (await client.get(path, headers=headers)).json()
+    stopped, = (await client.get(f"{path}?view=terminal", headers=headers)).json()
     assert stopped["actual"] == "STOPPED" and stopped["password_configured"] is False
     async with get_session_factory()() as db:
         row = (await db.execute(select(connections))).mappings().one()
         assert row["credential"] is None and row["epoch"] == 8
+        assert all(row[field] is None for field in (
+            "lease_owner", "lease_expires", "native_credential_claim", "native_session_binding",
+        ))
+
+    assert stopped["monitor_status"] == "DISCONNECTED"
+    assert "delete" in stopped["allowed_actions"]
+    headers["Idempotency-Key"] = str(uuid4())
+    deleted = await client.post(f"{path}/{cid}/delete", headers=headers)
+    assert deleted.status_code == 202
+    assert (await client.post(f"{path}/{cid}/delete", headers=headers)).json() == deleted.json()
+    assert (await client.get(f"{path}/{cid}/status", headers=headers)).status_code == 404
+    async with get_session_factory()() as db:
+        assert await db.scalar(select(AuditLog.id).where(
+            AuditLog.resource_id == cid, AuditLog.action == "monitor.delete",
+        )) is not None
 
 
 async def test_native_directory_approval_modes_and_lease(client, test_settings, tmp_path):
@@ -160,7 +196,9 @@ async def test_native_directory_approval_modes_and_lease(client, test_settings, 
     ).decode()
     test_settings.mt5_monitor_installation = "fixture"
     test_settings.mt5_monitor_key_id = "fixture"
-    test_settings.mt5_monitor_directory_tls_names = ["access.example.invalid"]
+    test_settings.mt5_monitor_directory_tls_names = ["access.example.invalid", "other.example.invalid"]
+    test_settings.mt5_monitor_servers = "Fixture-Exness"
+    test_settings.mt5_monitor_companies = {"Fixture-Exness": "Fixture Exness"}
     key = tmp_path / "vault"
     key.write_bytes(os.urandom(32))
     key.chmod(0o600)
@@ -176,19 +214,29 @@ async def test_native_directory_approval_modes_and_lease(client, test_settings, 
     }
     candidate = {"server": broker["server"], "metaquotes_demo_hint": False, "endpoints": broker["endpoints"]}
     now = int(time.time())
-    discovery_token = jwt.encode({
+    discovery_claims = {
         "iss": "fixture", "aud": "mt5-monitor-worker", "sub": str(uuid4()), "iat": now, "exp": now + 30,
         "jti": str(uuid4()), "connection_id": str(uuid4()), "epoch": 1,
         "server": "", "login": "", "scope": "directory-candidates", "gateway_owner": "NATIVE", "account_mode": "DEMO",
-    }, signer, algorithm="EdDSA", headers={"kid": "native-account-gateway"})
-    assert (await client.post("https://testserver/api/v1/internal/mt5-monitor/directory-candidates",
-                              headers={"Authorization": "Bearer " + discovery_token}, json={
-                                  "observed_at_ms": now * 1000, "candidates": [candidate],
-                              })).status_code == 204
+    }
+
+    async def publish(entry, offset, *, signed=False, tampered=False):
+        payload = json.dumps({"observed_at_ms": now * 1000 + offset, "candidates": [entry]}).encode()
+        claims = dict(discovery_claims)
+        if signed:
+            claims["capture_digest"] = hashlib.sha256(payload).hexdigest()
+        if tampered:
+            payload += b" "
+        token = jwt.encode(claims, signer, algorithm="EdDSA", headers={"kid": "native-account-gateway"})
+        return await client.post("https://testserver/api/v1/internal/mt5-monitor/directory-candidates",
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                                 content=payload)
+
+    assert (await publish(candidate, 0)).status_code == 204
     for mode in ("DEMO", "REAL"):
         data = {"server": broker["server"], "account_mode": mode}
         assert (await client.post(f"{path}/catalog/candidate", headers=headers, json=data)).json() == candidate
-        assert (await client.post(f"{path}/discover", headers=headers, json=data)).status_code == 404
+        assert (await client.post(f"{path}/discover", headers=headers, json=data)).status_code == 409
     for invalid in ("https://untrusted.example", "127.0.0.1", "169.254.169.254", "10.0.0.1"):
         assert (await client.post(f"{path}/discover", headers=headers, json={
             "server": invalid, "account_mode": "DEMO",
@@ -257,6 +305,45 @@ async def test_native_directory_approval_modes_and_lease(client, test_settings, 
     inactive, = (await client.get(f"{path}?view=terminal", headers=headers)).json()
     assert inactive["epoch"] == assigned["epoch"] + 1
     assert inactive["account_id"] is None and inactive["financial"] is None
+    assert inactive["monitor_status"] == "DIRECTORY_UNAVAILABLE"
+
+    updated = {**candidate, "endpoints": [{"address": "8.8.8.8:443", "tls_name": "access.example.invalid"}]}
+    unrelated = {**candidate, "endpoints": [{"address": "9.9.9.9:443", "tls_name": "other.example.invalid"}]}
+    # A discovery hint from an old Gateway cannot update an approved binding.
+    assert (await publish(updated, 1000)).status_code == 204
+    async with get_session_factory()() as db:
+        real_points = select(broker_directory.c.endpoints).where(broker_directory.c.account_mode == "REAL")
+        assert await db.scalar(real_points) == broker["endpoints"]
+    assert (await publish(updated, 2000, signed=True, tampered=True)).status_code == 403
+    assert (await publish(unrelated, 2500, signed=True)).status_code == 204
+    async with get_session_factory()() as db:
+        assert await db.scalar(real_points) == broker["endpoints"]
+    # Use the signed result issued after the operator's approval.
+    assert (await publish(updated, 3000, signed=True)).status_code == 204
+    async with get_session_factory()() as db:
+        assert await db.scalar(real_points) == updated["endpoints"]
+        demo_points = select(broker_directory.c.endpoints).where(broker_directory.c.account_mode == "DEMO")
+        assert await db.scalar(demo_points) == broker["endpoints"]
+
+    real = {**broker, "server": "Exness-MT5Real50", "account_mode": "REAL", "aliases": []}
+    assert (await client.put(f"{path}/catalog/approval", headers=headers, json=real)).status_code == 200
+    headers["Idempotency-Key"] = str(uuid4())
+    registered = await client.post(path, headers=headers, json={
+        "login": "202", "server": real["server"], "broker_id": "EXNESS", "account_mode": "REAL",
+        "investor_password": "fixture-only",
+    })
+    assert registered.status_code == 202, registered.text
+    item, = (await client.get(f"{path}?view=native", headers=headers)).json()
+    assert item["id"] == registered.json()["connection_id"]
+    assert (item["gateway_owner"], item["native_account_mode"]) == ("NATIVE", "REAL")
+    assert (await client.get(f"{path}/financial-snapshot", headers=headers)).json() == {"accounts": []}
+    test_settings.mt5_monitor_servers += ",Conflicting-Server"
+    test_settings.mt5_monitor_native_server_modes = {"Conflicting-Server": "REAL"}
+    test_settings.mt5_monitor_companies["Conflicting-Server"] = "Fixture Exness"
+    test_settings.mt5_monitor_server_aliases = {real["server"].lower(): "Conflicting-Server"}
+    assert (await client.post(f"{path}/discover", headers=headers, json={
+        "server": real["server"], "account_mode": "REAL",
+    })).status_code == 409
 
 
 def test_slot_reconciliation_and_expired_assignment(tmp_path):

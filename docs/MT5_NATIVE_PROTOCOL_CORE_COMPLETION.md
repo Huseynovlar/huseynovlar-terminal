@@ -147,9 +147,9 @@ WSS-only допускает каждый счёт после независим�
 | --- | --- |
 | Add и Restore | Повторное Add после Disconnect восстанавливает существующий UUID, если точные server/login, owner и mode совпадают, статус desired STOPPED и credential отсутствует. Транзакция повышает epoch/version, очищает сессионные связи и сохраняет проверенные финансовые данные и историю. Уже активная или остановленная с сохранённым credential регистрация возвращает 409. |
 | Replace Investor Password, Start, Stop, Reconnect, Resync History | Действующие команды и audit Stage 7, через HTTPS и существующий Inspector. Финансовый Resync зависит от LIVE и verified history. |
-| Disconnect, Delete, Edit и Archive | Disconnect отзывает credential и сохраняет регистрацию. Существующий Delete канонического счёта по умолчанию отсоединяет исторические проводки и сохраняет Ledger. Edit и Archive канонического счёта остаются в меню Accounts & Brokers. Отдельные Edit, Delete и Archive регистрации до канонической привязки требуют дальнейшей реализации. |
+| Disconnect, Delete и Archive | Disconnect отзывает credential и назначение. Delete удаляет только остановленную диагностическую регистрацию без канонического счёта и финансовых зависимостей. При зависимостях она архивируется с сохранением истории и аудита. |
 | Diagnostics и Gateway Report | Поддержаны новые необязательные поля и старый R4 отчёт. Последнее наблюдение и самое свежее непустое окно отображаются отдельно при наличии отличий. Для ответа видны время захвата и распределение по raw codes. Строки RU/EN/AZ. |
-| Server Selection, Manual Server Entry, REAL/DEMO | Используют существующий каталог, поиск точного имени и Admin approval. Форма сохраняет fencing и известность режима. |
+| Server Selection, Manual Server Entry, REAL/DEMO | Единая форма автоматически проверяет точное имя или alias в выбранном режиме. Одобрение привязки доступно администратору через защищённый API. |
 
 Registry уже публикует eligible NATIVE assignments. Если `connection_ids` пуст, Pool принимает разрешённые назначения автоматически в рамках `max_sessions` от 1 до 50. Одна сессия и credential claim на каноническое назначение, отдельные reconnect/backoff, общая ограниченная history lane. Установка с `max_sessions=1` и явным фильтром требует согласованной настройки ёмкости. Справедливость подключения и per-broker limits на сыром трафике требуют измерений.
 
@@ -183,7 +183,7 @@ Accounts & Brokers, Dashboard, Portfolio, Topbar и Profile Popover должны
 
 ## Поставка и откат
 
-Один утверждённый SHA из `main` проходит через существующие Native-only и R4 application этапы Receiver v4. Требуется ревизия базы 0019. Используйте текущий Compose project и текущий deployment lock. [Команды поставки и отката](MT5_NATIVE_ACCOUNT_R4.md#поставка-wss-only-на-установленный-r4)
+Один утверждённый SHA из `main` проходит через существующие Native-only и R4 application этапы Receiver v4. Требуется ревизия базы 0019. Используйте текущий Compose project и текущий deployment lock. [Поставка, перенос и откат REAL Standard Cent](MT5_NATIVE_ACCOUNT_FINAL_INTEGRATION.md)
 
 ### Единая приёмка в Terminal
 

@@ -15,6 +15,8 @@ import httpx
 import pytest
 import uvicorn
 import yaml
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI, Request, WebSocket
 from sqlalchemy import update
 from websockets.asyncio.client import connect as websocket_connect
@@ -29,7 +31,7 @@ CADDYFILE = ROOT / "deploy/caddy/terminal.Caddyfile"
 NGINX_CONFIG = ROOT / "deploy/nginx/terminal.conf"
 FORWARD_HEADERS = ROOT / "deploy/nginx/terminal-proxy-headers.conf"
 MONITORING = "/api/v1/accounts/monitoring"
-REGISTRATION = {"login": "101", "server": "Exness-Test", "investor_password": "fixture-only"}
+REGISTRATION = {"login": "101", "server": "Exness-Test", "account_mode": "DEMO", "investor_password": "fixture-only"}
 ORIGIN = "https://terminal.huseynovlar.org"
 
 
@@ -85,6 +87,11 @@ async def monitoring(test_settings, tmp_path):
     test_settings.mt5_monitor_installation = "proxy-fixture"
     test_settings.mt5_monitor_key_id = "fixture-key"
     test_settings.mt5_monitor_servers = "Exness-Test"
+    test_settings.mt5_monitor_companies = {"Exness-Test": "Exness"}
+    test_settings.mt5_monitor_native_server_modes = {"Exness-Test": "DEMO"}
+    test_settings.mt5_monitor_native_assignment_key = Ed25519PrivateKey.generate().public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode()
     key = tmp_path / "kek"
     key.write_bytes(os.urandom(32))
     key.chmod(0o600)
@@ -144,6 +151,16 @@ async def check_registration_and_lifecycle(browser, desktop):
             async with get_session_factory()() as db:
                 await db.execute(update(connections).where(connections.c.id == connection_id).values(actual="LIVE"))
                 await db.commit()
+        if action == "disconnect":
+            async with get_session_factory()() as db:
+                await db.execute(update(connections).where(connections.c.id == connection_id).values(
+                    actual="DIAGNOSTIC_OBSERVATION",
+                ))
+                await db.commit()
+            status = await browser.get(base + "/status")
+            assert status.json()["monitor_status"] == "DIAGNOSTIC_OBSERVATION"
+            denied = await browser.post(base + "/disconnect", headers=request_headers())
+            assert (denied.status_code, denied.json()["detail"]) == (403, "Invalid request origin")
         body = {"investor_password": "fixture-rotation"} if action == "rotate" else None
         headers = request_headers(**({"Origin": ORIGIN} if caller is browser else {}))
         response = await caller.post(base + "/" + action, headers=headers, json=body)

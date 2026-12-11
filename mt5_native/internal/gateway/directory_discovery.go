@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -25,7 +27,9 @@ type directoryCandidate struct {
 func (p *Pool) refreshDirectory(ctx context.Context) {
 	ticker := time.NewTicker(15 * time.Minute)
 	defer ticker.Stop()
-	client := &http.Client{Timeout: 10 * time.Second}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
 	defer client.CloseIdleConnections()
 	for ctx.Err() == nil {
 		query, cancel := context.WithTimeout(ctx, 45*time.Second)
@@ -59,8 +63,9 @@ func (p *Pool) publishDirectoryCandidates(ctx context.Context, candidates []dire
 		return
 	}
 	id := newUUID()
-	token := signPermit(p.cfg.key, p.cfg.Installation, "directory-candidates",
-		identity{Connection: id, Worker: id, Epoch: 1, AccountMode: "DEMO"}, "", time.Now())
+	digest := sha256.Sum256(payload)
+	token := signScopedPermit(p.cfg.key, p.cfg.Installation, "mt5-monitor-worker", "directory-candidates",
+		identity{Connection: id, Worker: id, Epoch: 1, AccountMode: "DEMO"}, "", hex.EncodeToString(digest[:]), time.Now())
 	_, _ = p.backend.request(ctx, http.MethodPost, "/api/v1/internal/mt5-monitor/directory-candidates",
 		token, payload, http.StatusNoContent, 0)
 }
@@ -75,7 +80,7 @@ func discoverAccessPoints(
 		request, cancel := context.WithTimeout(ctx, 2*time.Second)
 		ips, err := resolve(request, "ip", name)
 		cancel()
-		if err != nil || len(ips) > 16 {
+		if err != nil || !mtapi.PublicDNSAnswers(ips) {
 			continue
 		}
 		for _, ip := range ips {

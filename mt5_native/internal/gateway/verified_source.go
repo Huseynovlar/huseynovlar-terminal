@@ -233,7 +233,7 @@ func (v *verifiedSource) call(
 	if err != nil {
 		return errVerification
 	}
-	permit := signScopedPermit(v.signer, v.installation, "mt5-native-verifier", endpoint, target, claim, time.Now())
+	permit := signScopedPermit(v.signer, v.installation, "mt5-native-verifier", endpoint, target, claim, "", time.Now())
 	data, err := v.api.request(ctx, http.MethodPost, "/v1/mt5-native/"+endpoint, permit, body, http.StatusOK, limit)
 	if err != nil {
 		return errVerification

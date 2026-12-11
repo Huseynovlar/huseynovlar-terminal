@@ -9,7 +9,8 @@ export type AccountMode = "DEMO" | "REAL";
 export interface MonitorServer {
   server: string;
   company: string;
-  account_mode: AccountMode | null;
+  account_mode: AccountMode;
+  broker_id?: "EXNESS";
   aliases: string[];
   admitted: boolean;
 }
@@ -18,6 +19,7 @@ export interface MonitorCatalog {
   servers: string[];
   companies?: Record<string, string>;
   entries?: MonitorServer[];
+  brokers?: { id: string; name: string }[];
   monitoring_enabled?: boolean;
   real_admission?: boolean;
 }
@@ -33,6 +35,8 @@ export interface MonitorConnection {
   broker_id: string | null;
   is_demo: boolean | null;
   actual: string;
+  monitor_status?: string;
+  allowed_actions?: MonitorAction[];
   desired: string;
   gateway_owner?: "NATIVE" | "LEGACY";
   captured_at_ms: number | null;
@@ -61,14 +65,16 @@ export interface MonitorRegistration {
   server: string;
 }
 
-export function registeredConnection(id: string, fields: MonitorRegistration, broker: string): MonitorConnection {
+export function registeredConnection(id: string, fields: MonitorRegistration, broker: string, mode: AccountMode): MonitorConnection {
   return {
     ...fields,
     id,
     broker,
     account_id: null,
     broker_id: null,
-    is_demo: null,
+    is_demo: mode === "DEMO",
+    gateway_owner: "NATIVE",
+    allowed_actions: [],
     actual: "PROVISIONING",
     desired: "RUNNING",
     captured_at_ms: null,
@@ -154,10 +160,11 @@ export function matchesDirectory<T extends AccountIdentity>(
 }
 
 export function connectionStatus(connection: MonitorConnection, nowMs = Date.now()): string {
-  const receiving = connection.actual === "LIVE" || connection.actual === "SYNCING_HISTORY";
+  const state = connection.monitor_status ?? connection.actual;
+  const receiving = state === "LIVE" || state === "SYNCING_HISTORY";
   return receiving && !isLiveDataFresh({ connected: true, lastUpdatedAt: connection.captured_at_ms, nowMs })
     ? "STALE"
-    : connection.actual;
+    : state;
 }
 
 export interface FinancialAccount extends AccountIdentity {
@@ -206,6 +213,7 @@ export type MonitorAction =
   | "resume-history"
   | "rotate"
   | "disconnect"
+  | "delete"
   | "prefer-monitor"
   | "prefer-bridge";
 
@@ -215,6 +223,11 @@ export function availableMonitorActions(
   nowMs = Date.now(),
 ): MonitorAction[] {
   if (!isAdmin) return [];
+  if (connection.allowed_actions) {
+    return connectionStatus(connection, nowMs) === "STALE"
+      ? connection.allowed_actions.filter((action) => action !== "resync" && action !== "prefer-monitor")
+      : connection.allowed_actions;
+  }
   const running = connection.desired === "RUNNING";
   const live = connectionStatus(connection, nowMs) === "LIVE";
   const actions: MonitorAction[] = [];

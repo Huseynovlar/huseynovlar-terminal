@@ -1,6 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { Combobox, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import { notify } from "@/components/ui/toast";
 import { FormField, MISSING_VALUE, SegmentedControl, StatusIndicator, TerminalButton, TerminalInput } from "@/design-system";
 import { apiRequestRaw } from "@/framework/api-client";
@@ -86,116 +85,6 @@ function InvestorPassword({ id }: { id: string }) {
   );
 }
 
-type DirectoryPoint = { address: string; tls_name: string };
-
-function MonitorDirectoryApproval({ server, mode, onApproved }: {
-  server: string;
-  mode: AccountMode;
-  onApproved: (entry: MonitorServer) => void;
-}) {
-  const { t } = useI18n();
-  const copy = t.monitorCatalogApproval;
-  const id = useId();
-  const [reviewing, setReviewing] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [canonical, setCanonical] = useState(server);
-  const [points, setPoints] = useState<DirectoryPoint[]>([]);
-  const [message, setMessage] = useState("");
-
-  async function lookup() {
-    setReviewing(true);
-    setPending(true);
-    setMessage("");
-    try {
-      const response = await apiRequestRaw(`${monitoringPath}/catalog/candidate`, {
-        method: "POST", body: JSON.stringify({ server, account_mode: mode }),
-      });
-      if (response.status === 404) setMessage(copy.manual);
-      else if (!response.ok) throw new Error("Directory lookup failed");
-      else {
-        const candidate = (await response.json()) as { server: string; endpoints: DirectoryPoint[] };
-        setCanonical(candidate.server);
-        setPoints(candidate.endpoints);
-        setMessage(copy.candidate);
-      }
-    } catch {
-      setMessage(t.monitorDirectory.requestFailed);
-    } finally {
-      setPending(false);
-      setLoaded(true);
-    }
-  }
-
-  async function approve(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    const data = new FormData(event.currentTarget);
-    const endpoints = Array.from({ length: 3 }, (_, index) => ({
-      address: String(data.get(`address-${index}`) ?? "").trim(),
-      tls_name: String(data.get(`tls-${index}`) ?? "").trim(),
-    })).filter((point) => point.address || point.tls_name);
-    setPending(true);
-    setMessage("");
-    try {
-      const response = await apiRequestRaw(`${monitoringPath}/catalog/approval`, {
-        method: "PUT", body: JSON.stringify({
-          server: canonical, account_mode: mode, company: String(data.get("company")).trim(), endpoints,
-          evidence_ref: String(data.get("evidence")).trim(),
-        }),
-      });
-      if (!response.ok) throw new Error("Directory approval failed");
-      onApproved((await response.json()) as MonitorServer);
-      setReviewing(false);
-      notify.success(copy.approved);
-    } catch {
-      setMessage(copy.rejected);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <section className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-2">
-      {!reviewing ? (
-        <TerminalButton size="sm" variant="secondary" onClick={() => void lookup()}>{copy.review}</TerminalButton>
-      ) : (
-        <form onSubmit={approve} className="flex flex-col gap-2">
-          <p>{canonical} · {mode}</p>
-          {message && <p role="status">{message}</p>}
-          {loaded && (
-            <fieldset className="flex flex-col gap-2" disabled={pending}>
-              <FormField label={copy.company} htmlFor={`${id}-company`}>
-                <TerminalInput id={`${id}-company`} name="company" maxLength={256} required />
-              </FormField>
-              {Array.from({ length: 3 }, (_, index) => (
-                <div className="grid grid-cols-2 gap-2" key={index}>
-                  <FormField label={copy.address} htmlFor={`${id}-address-${index}`}>
-                    <TerminalInput id={`${id}-address-${index}`} name={`address-${index}`}
-                      defaultValue={points[index]?.address} placeholder="host:443" maxLength={257} required={index === 0} />
-                  </FormField>
-                  <FormField label={copy.tlsName} htmlFor={`${id}-tls-${index}`}>
-                    <TerminalInput id={`${id}-tls-${index}`} name={`tls-${index}`}
-                      defaultValue={points[index]?.tls_name} maxLength={253} required={index === 0} />
-                  </FormField>
-                </div>
-              ))}
-              <FormField label={copy.evidence} htmlFor={`${id}-evidence`}>
-                <TerminalInput id={`${id}-evidence`} name="evidence" maxLength={120} required />
-              </FormField>
-              <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" required className="size-4 accent-[var(--color-primary)]" />
-                {copy.confirm}
-              </label>
-              <TerminalButton type="submit" size="sm" variant="primary">{copy.approve}</TerminalButton>
-            </fieldset>
-          )}
-        </form>
-      )}
-    </section>
-  );
-}
-
 export function MonitorRegistrationForm({
   catalog,
   onRegistered,
@@ -207,124 +96,97 @@ export function MonitorRegistrationForm({
   const copy = t.monitorDirectory;
   const id = useId();
   const { run, busy, error, clearError } = useMonitorMutation();
-  const entries = catalog.entries ?? catalog.servers.map((server) => ({
-    server, company: catalog.companies?.[server] ?? "Exness", account_mode: null, admitted: true, aliases: [],
-  }));
-  const legacyAvailable = entries.some((entry) => entry.account_mode == null && entry.admitted);
-  const [mode, setMode] = useState<AccountMode | "LEGACY">(
-    catalog.entries?.some((entry) => entry.account_mode !== null) || !legacyAvailable ? "DEMO" : "LEGACY",
-  );
-  const [manual, setManual] = useState(false);
+  const brokers = catalog.brokers ?? [{ id: "EXNESS", name: "Exness" }];
+  const [broker, setBroker] = useState(brokers[0]?.id ?? "EXNESS");
+  const [mode, setMode] = useState<AccountMode>("DEMO");
   const [entered, setEntered] = useState("");
-  const [selected, setSelected] = useState<MonitorServer | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [lookupError, setLookupError] = useState("");
-  const candidates = entries.filter((entry) => entry.account_mode === (mode === "LEGACY" ? null : mode));
-  const ready = selected?.admitted === true && (mode !== "REAL" || catalog.real_admission === true);
+  const [check, setCheck] = useState<{ query: string; status: number; entry?: MonitorServer }>();
+  const name = entered.trim();
+  const query = name ? JSON.stringify([broker, mode, name]) : "";
+  const result = check?.query === query ? check : undefined;
+  const selected = result?.entry;
+  const checking = Boolean(query && !result);
+  const servers = catalog.entries?.filter((entry) =>
+    entry.account_mode === mode && (entry.broker_id ?? "EXNESS") === broker && entry.admitted,
+  ) ?? [];
 
-  function clearSelection() {
-    setSelected(null);
-    setLookupError("");
-    clearError();
-  }
-
-  async function verifyServer() {
-    if (checking || mode === "LEGACY" || !entered.trim()) return;
-    clearSelection();
-    setChecking(true);
-    try {
-      const response = await apiRequestRaw(`${monitoringPath}/discover`, {
-        method: "POST",
-        body: JSON.stringify({ server: entered.trim(), account_mode: mode }),
-      });
-      if (response.ok) setSelected((await response.json()) as MonitorServer);
-      else if (response.status === 404) setLookupError(copy.serverUnverified);
-      else if (response.status === 409) setLookupError(copy.serverUnavailable);
-      else if (response.status === 422) setLookupError(copy.serverMismatch);
-      else if (response.status === 403) setLookupError(copy.forbidden);
-      else setLookupError(copy.requestFailed);
-    } catch {
-      setLookupError(copy.requestFailed);
-    } finally {
-      setChecking(false);
-    }
-  }
+  useEffect(() => {
+    if (!query) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await apiRequestRaw(`${monitoringPath}/discover`, {
+          method: "POST",
+          body: JSON.stringify({ broker_id: broker, server: name, account_mode: mode }),
+          signal: controller.signal,
+        });
+        const entry: MonitorServer | undefined = response.ok ? await response.json() : undefined;
+        if (!controller.signal.aborted) setCheck({ query, status: response.status, entry });
+      } catch {
+        if (!controller.signal.aborted) setCheck({ query, status: 0 });
+      }
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, broker, name, mode]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || checking || !ready || !selected) return;
+    if (busy || !selected?.admitted) return;
     const form = event.currentTarget;
     const values = new FormData(form);
     const login = String(values.get("login") ?? "");
-    const name = String(values.get("name") ?? "").trim() || `MT5 ${login}`;
-    const server = selected.server;
-    const fields = { name, login, server };
-    const request = mode === "LEGACY" ? fields : { ...fields, account_mode: mode };
-    const result = await run(monitoringPath, request, takePassword(form));
-    if (result) {
-      onRegistered(registeredConnection(result.connection_id, fields, selected.company));
+    const label = String(values.get("name") ?? "").trim() || `MT5 ${login}`;
+    const fields = { name: label, login, server: selected.server };
+    const registered = await run(monitoringPath, { ...fields, broker_id: broker, account_mode: mode }, takePassword(form));
+    if (registered) {
+      onRegistered(registeredConnection(registered.connection_id, fields, selected.company, mode));
       notify.success(copy.registered);
     }
   }
 
-  return (<>
+  const lookupError = result && !selected
+    ? ({
+        403: copy.forbidden,
+        404: copy.serverUnverified,
+        409: copy.serverUnavailable,
+        422: copy.serverMismatch,
+      } as Record<number, string>)[result.status] ?? copy.requestFailed
+    : null;
+
+  return (
     <form onSubmit={submit} className="flex flex-col gap-3">
-      <fieldset className="flex flex-col gap-3" disabled={busy || checking}>
+      <fieldset className="flex flex-col gap-3" disabled={busy}>
+        <p className="text-sm text-[var(--text-secondary)]">{copy.mt5ReadOnly}</p>
+        <FormField label={t.monitorBootstrap.broker} htmlFor={`${id}-broker`}>
+          <select id={`${id}-broker`} value={broker}
+            className="h-[var(--control-md)] w-full rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-control)] px-2 text-sm"
+            onChange={(event) => { setBroker(event.target.value); setEntered(""); setCheck(undefined); clearError(); }}>
+            {brokers.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select>
+        </FormField>
         <FormField label={copy.environment}>
-          <SegmentedControl<AccountMode | "LEGACY">
+          <SegmentedControl<AccountMode>
             aria-label={copy.environment}
             value={mode}
-            onChange={(value) => {
-              setMode(value);
-              setManual(false);
-              setEntered("");
-              clearSelection();
-            }}
-            items={[
-              { id: "DEMO", label: "DEMO" },
-              { id: "REAL", label: "REAL" },
-              ...(legacyAvailable ? [{ id: "LEGACY" as const, label: copy.configuredServers }] : []),
-            ]}
+            onChange={(value) => { setMode(value); setEntered(""); setCheck(undefined); clearError(); }}
+            items={[{ id: "DEMO", label: "DEMO" }, { id: "REAL", label: "REAL" }]}
           />
         </FormField>
-        {mode === "REAL" && !catalog.real_admission && <p role="status">{copy.realUnavailable}</p>}
         <FormField label={t.monitorBootstrap.server} htmlFor={`${id}-server`}>
-          {manual ? (
-            <TerminalInput id={`${id}-server`} value={entered} maxLength={128} spellCheck={false} autoComplete="off"
-              onChange={(event) => { setEntered(event.target.value); clearSelection(); }} />
-          ) : (
-            <Combobox inline open disabled={busy || checking} items={candidates} value={selected} onValueChange={setSelected}
-              itemToStringLabel={(entry) => entry.server}
-              isItemEqualToValue={(entry, value) => entry.server === value.server}
-              filter={(entry, query) => [entry.server, entry.company, ...entry.aliases]
-                .some((name) => name.toLowerCase().includes(query.trim().toLowerCase()))}>
-              <ComboboxInput id={`${id}-server`} showTrigger={false} showClear placeholder={copy.chooseServer} />
-              <div className="group/combobox-content rounded-[var(--radius-control)] border border-[var(--border-default)]">
-                <ComboboxEmpty className="block empty:hidden">{copy.noServers}</ComboboxEmpty>
-                <ComboboxList className="max-h-28">
-                  {(entry: MonitorServer) => (
-                    <ComboboxItem key={entry.server} value={entry} disabled={!entry.admitted}>{entry.server}</ComboboxItem>
-                  )}
-                </ComboboxList>
-              </div>
-            </Combobox>
-          )}
+          <TerminalInput id={`${id}-server`} list={`${id}-servers`} value={entered} maxLength={128}
+            placeholder={copy.chooseServer} spellCheck={false} autoComplete="off" required
+            onChange={(event) => { setEntered(event.target.value); setCheck(undefined); clearError(); }} />
+          <datalist id={`${id}-servers`}>
+            {servers.flatMap((entry) => [entry.server, ...entry.aliases]).map((server) =>
+              <option key={server} value={server} />,
+            )}
+          </datalist>
         </FormField>
-        {mode !== "LEGACY" && (
-          <div className="flex flex-wrap items-center gap-2">
-            <TerminalButton type="button" variant="secondary" size="sm" onClick={() => {
-              setManual(!manual);
-              setEntered("");
-              clearSelection();
-            }}>
-              {manual ? copy.chooseServer : copy.manualServer}
-            </TerminalButton>
-            {manual && <TerminalButton type="button" variant="secondary" size="sm" disabled={!entered.trim()}
-              loading={checking} onClick={() => void verifyServer()}>{copy.verifyServer}</TerminalButton>}
-          </div>
-        )}
-        {manual && selected && <p role="status">{selected.server} · {selected.company}</p>}
-        {!manual && selected && <p className="text-sm text-[var(--text-secondary)]">{selected.company} · MT5</p>}
+        {checking && <p role="status">{copy.checkingServer}</p>}
+        {selected && <p role="status">{selected.server} · {selected.company}</p>}
         {lookupError && <p role="alert" className="text-sm text-[var(--color-loss)]">{lookupError}</p>}
         <FormField label={copy.login} htmlFor={`${id}-login`}>
           <TerminalInput id={`${id}-login`} name="login" inputMode="numeric" pattern="[1-9][0-9]{0,19}" required />
@@ -333,23 +195,13 @@ export function MonitorRegistrationForm({
         <FormField label={copy.accountName} htmlFor={`${id}-name`}>
           <TerminalInput id={`${id}-name`} name="name" maxLength={120} />
         </FormField>
-        {error && (
-          <p role="alert" className="text-sm text-[var(--color-loss)]">
-            {error}
-          </p>
-        )}
-        <TerminalButton type="submit" variant="primary" loading={busy} disabled={!ready}>
+        {error && <p role="alert" className="text-sm text-[var(--color-loss)]">{error}</p>}
+        <TerminalButton type="submit" variant="primary" loading={busy} disabled={!selected?.admitted}>
           {copy.register}
         </TerminalButton>
       </fieldset>
     </form>
-    {manual && mode !== "LEGACY" && entered.trim() && !selected && (
-      <MonitorDirectoryApproval key={`${mode}:${entered.trim()}`} mode={mode} server={entered.trim()} onApproved={(entry) => {
-        setLookupError(entry.admitted ? "" : copy.serverUnavailable);
-        setSelected(entry);
-      }} />
-    )}
-  </>);
+  );
 }
 
 export function sourceLabel(source: MonitorConnection["primary_source"]) {
@@ -370,7 +222,7 @@ export function MonitorStatus({ connection, now }: { connection: MonitorConnecti
   const warning = [
     "STALE", "WAITING_CAPACITY", "DISCONNECTED", "INVESTOR_ACCESS_UNVERIFIED",
     "FINANCIAL_DATA_UNAVAILABLE", "LEASE_HELD", "LEASE_EXPIRED", "CREDENTIAL_UNAVAILABLE",
-    "BACKEND_UNAVAILABLE", "BROKER_DISCONNECTED", "BROKER_TIMEOUT",
+    "BACKEND_UNAVAILABLE", "BROKER_DISCONNECTED", "BROKER_TIMEOUT", "DIRECTORY_UNAVAILABLE",
   ].includes(status);
   return (
     <StatusIndicator
@@ -394,10 +246,13 @@ export function MonitorTime({ ms }: { ms: number | null }) {
 }
 
 const confirmations = new Set<MonitorAction>([
+  "start",
   "stop",
+  "reconnect",
   "resync",
   "rotate",
   "disconnect",
+  "delete",
   "prefer-monitor",
   "prefer-bridge",
 ]);
@@ -420,6 +275,7 @@ type NativeReport = {
   lease_active: boolean;
   broker_connected?: boolean;
   investor_mode?: boolean;
+  financial_admission_approved?: boolean;
   directory_approved: boolean;
   investor_verified: boolean;
   financial_snapshot_current: boolean;
@@ -550,6 +406,9 @@ function MonitorNativeReport({ id }: { id: string }) {
           <div><dt>{copy.directory}</dt><dd>{report.directory_approved ? t.monitorDirectory.verified : t.monitorDirectory.unverified}</dd></div>
           <div><dt>{copy.connected}</dt><dd>{report.broker_connected ? copy.active : MISSING_VALUE}</dd></div>
           <div><dt>{copy.investorMode}</dt><dd>{report.investor_mode ? t.monitorDirectory.verified : t.monitorDirectory.unverified}</dd></div>
+          <div><dt>{t.monitorDirectory.financialAdmission}</dt><dd>{report.financial_admission_approved
+            ? t.monitorDirectory.verified
+            : report.investor_mode ? t.monitorDirectory.awaitingReconciliation : MISSING_VALUE}</dd></div>
           <div><dt>{copy.financial}</dt><dd>{report.financial_snapshot_current
             ? (report.state === "LIVE" ? copy.financialLive : copy.historySync)
             : MISSING_VALUE}</dd></div>
@@ -631,7 +490,7 @@ export function MonitorConnectionInspector({
         key={id}
         size="sm"
         disabled={busy}
-        variant={id === "disconnect" ? "destructive" : "secondary"}
+        variant={id === "disconnect" || id === "delete" ? "destructive" : "secondary"}
         onClick={() => {
           clearError();
           if (confirmations.has(id)) setAction(id);
@@ -711,7 +570,7 @@ export function MonitorConnectionInspector({
           {connection.history_error === "SPOOL_FULL" ? copy.spoolFull : copy.historyUnavailable}
         </p>
       )}
-      {isAdmin && connection.gateway_owner === "NATIVE" && (
+      {isAdmin && connection.gateway_owner === "NATIVE" && connection.desired === "RUNNING" && (
         <>
           <MonitorHistoryExport key={`history-${connection.id}`} id={connection.id} />
           <MonitorNativeReport key={connection.id} id={connection.id} />
@@ -734,7 +593,7 @@ export function MonitorConnectionInspector({
               className="flex flex-col gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
-                void perform(currentAction, event.currentTarget);
+                if (currentAction === "rotate") void perform(currentAction, event.currentTarget);
               }}
             >
               <p>
@@ -745,11 +604,12 @@ export function MonitorConnectionInspector({
               <div className="flex flex-wrap gap-1.5">
                 <TerminalButton
                   size="sm"
-                  type="submit"
+                  type={currentAction === "rotate" ? "submit" : "button"}
+                  onClick={currentAction === "rotate" ? undefined : () => void perform(currentAction)}
                   loading={busy}
-                  variant={currentAction === "disconnect" ? "destructive" : "primary"}
+                  variant={currentAction === "disconnect" || currentAction === "delete" ? "destructive" : "primary"}
                 >
-                  {t.common.confirm}
+                  {t.monitorActions[currentAction]}
                 </TerminalButton>
                 <TerminalButton
                   size="sm"

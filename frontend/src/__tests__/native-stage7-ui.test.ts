@@ -68,7 +68,7 @@ test("Accounts & Brokers consumes the native Mock Gateway lifecycle and financia
   ) as Scenario;
 
   const { login, name, server, broker } = pending[first];
-  const optimistic = registeredConnection(first, { login, name, server }, broker);
+  const optimistic = registeredConnection(first, { login, name, server }, broker, "DEMO");
   assert.equal(connectionStatus(optimistic), "PROVISIONING");
   assert.equal(monitoringFinancials(mergeDirectory([], [optimistic])[0]).balance, null);
 
@@ -105,8 +105,8 @@ test("Accounts & Brokers consumes the native Mock Gateway lifecycle and financia
   const resumed = mergeDirectory(accounts, Object.values(recovered));
   assert.equal(resumed.length, 2);
   assert.equal(resumed.find((row) => row.connection?.id === first)?.id, original.id);
-  assert.equal(connectionStatus(disconnected[first]), "STOPPED");
-  assert.deepEqual(availableMonitorActions(disconnected[first], true), ["rotate"]);
+  assert.equal(connectionStatus(disconnected[first]), "DISCONNECTED");
+  assert.deepEqual(availableMonitorActions(disconnected[first], true), ["delete", "rotate"]);
   assert.equal(connectionStatus(disconnected[second], disconnected[second].captured_at_ms ?? 0), "LIVE");
 
   // Render the existing form, table columns and Inspector with these same API
@@ -143,7 +143,8 @@ test("Accounts & Brokers consumes the native Mock Gateway lifecycle and financia
   assert.match(inspector(approved[first], stamp), /title="LIVE"/);
   assert.match(inspector(approved[first], stamp + 30_001), /title="STALE"/);
   assert.match(inspector(authFailure[first], stamp), /title="BROKER_AUTH_FAILED"/);
-  assert.match(inspector(disconnected[first], stamp), /title="STOPPED"/);
+  assert.match(inspector(disconnected[first], stamp), /title="DISCONNECTED"/);
+  assert.ok(inspector(disconnected[first], stamp).includes(getDictionary("ru").monitorActions.delete));
 
   const columns = accountDirectoryColumns(
     [{ id: "last_balance_usd", header: "Balance" }],
